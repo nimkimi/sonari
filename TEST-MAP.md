@@ -9,7 +9,10 @@ tree, both from `/Users/Nima.Hakimi/Projects/private/sonari` (the repo all the `
 worktrees share):
 
 - **207** `.py` files under `tests/` (199 collecting test functions, ~8 conftest/support/fixture
-  shims), **1816 test functions** (`pytest --collect-only`) — **1869 after the fix wave** (1863 passed + 1 skipped + 5 xfailed on `build/fix-wave`).
+  shims), **1816 test functions** (`pytest --collect-only`) — **1870 after the fix wave** on
+  `build/fix-wave` (1865 passed + 5 xfailed). The suite line also reports 1 skipped: a
+  MODULE-level collection skip (`test_kokoro.py`, no numpy) that contributes zero collected
+  functions, so it is not part of a `--collect-only` count (delta review D-2).
 - Full suite: **1815 passed, 1 failed, 1 skipped**. The one failure
   (`test_concurrency_guards.py::test_stress_no_lost_duplicated_or_resurrected_item`) is the same
   pre-existing timing-sensitive flake both P4-REPORT.md and P4B-REPORT.md independently
@@ -93,11 +96,11 @@ Mutation: **scored, PENDING triage** — see §Mutation below.
 
 | File(s) | Tests | Tier | Src module(s) |
 |---|---|---|---|
-| `test_cli_doctor.py`, `test_doctor_fault_log.py`, `test_doctor_reachability.py`, `test_doctor_restore_health.py`, `test_doctor_speaks.py`, `test_doctor_speech_path.py`, `test_doctor_supervision.py`, `test_doctor_verdict_delivery.py`, `test_doctor_voice_row.py`, `test_macos_supervisor_hotkeyd_row.py` | ~77 | D | `cli/doctor.py` |
+| `test_cli_doctor.py`, `test_doctor_fault_log.py`, `test_doctor_reachability.py`, `test_doctor_restore_health.py`, `test_doctor_speaks.py`, `test_doctor_speech_path.py`, `test_doctor_supervision.py`, `test_doctor_verdict_delivery.py`, `test_doctor_voice_row.py`, `test_macos_supervisor_hotkeyd_row.py` | 80 | D | `cli/doctor.py` |
 | `test_doctor_no_side_effects.py` | 2 | **S** | asserts doctor never calls `ensure_running` — a guard on the diagnostic's own side-effect-free contract |
 | `test_status_diagnostics.py` | 10 | D | `cli/doctor.py`, `daemon/host.py` (speaker_held / wedge rows) |
 
-Note: `test_doctor_speech_path.py` alone carries 22 of the cluster's ~62 tests (43%) — flagged by
+Note: `test_doctor_speech_path.py` alone carries 24 of the cluster's 80 tests (30%) — flagged by
 Phase 1 as a duplication-smell candidate; not resolved by this audit wave, still worth a look.
 Mutation: **PENDING, not started** — scope resolved (30 files), no mutmut run yet.
 
@@ -122,7 +125,7 @@ Mutation: `sessions.py` **PENDING / IN FLIGHT** — see §Mutation.
 | `test_speaker.py`, `test_speaker_cancel_2b.py`, `test_speaker_no_overlap.py`, `test_speaker_transient.py` | 41 | U | `speaker.py` |
 | `test_queue.py` | 28 | U | `queue.py` |
 | `test_speak_failure_cue.py`, `test_speak_failure_memo.py`, `test_speak_failure_amplification.py`, `test_failure_tones.py`, `test_daemon_speak_resilience.py` | 47 | D | `speaker.py`, `daemon/features/*.py` failure-fallback paths |
-| `test_voiceout_direct.py`, `test_voiceout_routing.py`, `test_voice_per_utterance.py`, `test_spearcon.py` (audible half) | ~32 | D | `cli/voiceout.py`, `spearcon.py` |
+| `test_voiceout_direct.py`, `test_voiceout_routing.py`, `test_voice_per_utterance.py`, `test_spearcon.py` (audible half) | ~33 | D | `cli/voiceout.py`, `spearcon.py` |
 | `test_repeat_last.py` | 8 | D | replay-last-utterance path |
 
 Mutation: **both CLOSED** — see §Mutation (`queue.py`, `speaker.py`).

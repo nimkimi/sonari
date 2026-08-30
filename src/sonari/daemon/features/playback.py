@@ -11,10 +11,12 @@ def voice_leaves(host, session) -> None:
     Otherwise its remainder strands in the muted queue -- a phantom "unheard"
     count for where-am-I, and lines that speak unprompted the next time the
     voice lands there without a queue clear (SET_FOREGROUND before its FLUSH on
-    the next prompt). Called BEFORE sessions.focus()/set_foreground() by every
-    mover: ctrl-cmd-J, the chooser commit, crossed nav, crossed ctrl-cmd-D, and
-    the Policy-A voice take. A live (un-muted) stream is untouched. Caller holds
-    the daemon lock (whole-branch reviews, 2026-08-30)."""
+    the next prompt). Called BEFORE the move by every one of the five deliberate
+    movers: ctrl-cmd-J, the chooser commit, crossed nav and crossed ctrl-cmd-D
+    (all sessions.focus()), the ctrl-cmd-S START fork (a bare
+    sessions.set_speaker() -- delta review D-1, 2026-08-30), and the Policy-A
+    voice take (set_foreground()). A live (un-muted) stream is untouched. Caller
+    holds the daemon lock (whole-branch reviews, 2026-08-30)."""
     st = host._streams.get(session) if session is not None else None
     if st is not None and st.stopped:
         host._end_through_mute(st)
@@ -160,6 +162,12 @@ def on_stop_session(ctx, msg):
         # next turn boundary flush them forward=True and drag the frontier over them.
         st.stopped = False
         ctx.host.voice_state = "flowing"
+        # The fifth deliberate mover (delta review D-1): this fork takes the voice
+        # with a bare set_speaker, so a muted read it moves OFF must end here too --
+        # the queue clear on the next line is fg's, never the old speaker's, and the
+        # abandoned remainder would keep counting as "waiting"/"unheard" for
+        # where-am-I. A no-op in the un-crossed case (speaker() is already fg).
+        voice_leaves(ctx.host, sessions.speaker())
         sessions.set_speaker(fg)
         ctx.host._drop_pending(st.queue.clear())
         st.prose_buffer = []

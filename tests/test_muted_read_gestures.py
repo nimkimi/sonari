@@ -544,3 +544,21 @@ def test_set_foreground_onto_a_stranded_muted_read_does_not_resume_it():
         daemon._speak_loop_once()
     assert not any("old line" in s for s in speaker.spoken)
     assert _remainder(daemon) == []
+
+
+def test_crossed_stop_session_start_off_a_muted_read_ends_the_read():
+    """Delta review D-1: the FIFTH deliberate mover. ⌃⌘S on a muted session the
+    keyboard is on takes the asymmetric START fork, which moves the voice with a
+    bare `sessions.set_speaker(fg)` -- not a `focus()` call, so it was missed by
+    the four-mover sweep. The muted read it takes the voice from strands: two
+    lines nothing can ever deliver, still counted as 'waiting'/'unheard' by
+    where-am-I. (The queue clear on the next line clears the STARTED session's
+    queue, never the old speaker's.)"""
+    daemon, _, speaker, sessions, _ = make_daemon(foreground="B")
+    _muted_read_in_progress(daemon, sessions, speaker)
+    _muted(daemon, sessions, "C", "/x/charlie")
+    sessions.set_foreground("C")       # the keyboard is on the muted C ...
+    sessions.set_speaker("B")          # ... while the voice still reads B
+    daemon.handle_message(_msg(MsgType.STOP_SESSION, "C"))
+    assert sessions.speaker() == "C"
+    assert _remainder(daemon) == []

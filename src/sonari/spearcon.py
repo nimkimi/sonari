@@ -23,6 +23,11 @@ from pathlib import Path
 # unique, so concurrent renders can never share (and corrupt) one .part inode.
 _RENDER_SEQ = itertools.count()
 
+# path_for()'s "use whatever is published now" default. A distinct sentinel, not
+# None: None is a REAL voice value (say's system default), and the two must key
+# the same file only by the key formula, never by a defaulting accident.
+_PUBLISHED = object()
+
 
 def _default_voice_lister() -> str:
     """Run `say -v '?'` and return stdout. Raises on any error (non-zero / missing)."""
@@ -82,10 +87,15 @@ class SpearconCache:
         self._rate = rate
         self._popen = popen or subprocess.Popen
         self._lister = voice_lister or _default_voice_lister
-        self._voice = None
-        self._voice_available = False
-        self.renderable = True
+        self._published = (None, False, True)
         self.set_voice(voice)
+
+    @property
+    def renderable(self) -> bool:
+        """Whether `say` can render this cache's voice at all (False for a Kokoro
+        main voice). Read off the published triple, so it can never disagree with
+        the voice and availability a render is keyed under -- see `set_voice`."""
+        return self._published[2]
 
     def set_voice(self, voice) -> None:
         """Point the cache at *voice* -- THE configured main voice (one voice for
@@ -105,29 +115,40 @@ class SpearconCache:
             # omits -v.
             renderable = True
             available = voice is not None and _voice_is_available(voice, self._lister)
-        # Publish AFTER the (blocking) probe, all three fields together: this runs
-        # on the speak-loop thread while handlers read get()/path_for() under the
+        # Publish AFTER the (blocking) probe, as ONE attribute store: this runs on
+        # the speak-loop thread while handlers read get()/path_for() under the
         # daemon lock, and a half-published state (new voice, old availability)
         # would key a render under the new voice without its -v flag -- a wrong-
-        # voice file cached for good (whole-branch review, 2026-08-30).
-        self._voice, self._voice_available, self.renderable = voice, available, renderable
+        # voice file cached for good (whole-branch review, 2026-08-30). A tuple
+        # assignment to three attributes is three sequential STORE_ATTRs (_voice
+        # first) and publishes exactly that state in between, so the triple lives
+        # under ONE name and every reader takes it in a single LOAD_ATTR; assigning
+        # _voice last would only move the tear to (old voice, new availability),
+        # which caches a wrong-voice file under the OLD key (delta review N-1).
+        self._published = (voice, available, renderable)
 
-    def _key(self, label: str) -> str:
+    def _key(self, label: str, voice) -> str:
         short = spearcon_label(label)
-        raw = "{0}|{1}|{2}".format(self._voice or "", self._rate, short)
+        raw = "{0}|{1}|{2}".format(voice or "", self._rate, short)
         return hashlib.sha256(raw.encode("utf-8")).hexdigest()[:16]
 
-    def path_for(self, label: str) -> Path:
-        return self._dir / (self._key(label) + ".aiff")
+    def path_for(self, label: str, voice=_PUBLISHED) -> Path:
+        """The cache file *label* is keyed under for *voice* -- by default the
+        currently published one. A caller already holding a snapshot passes its own
+        voice, so the file it publishes is keyed under the voice it spoke with."""
+        if voice is _PUBLISHED:
+            voice = self._published[0]
+        return self._dir / (self._key(label, voice) + ".aiff")
 
     def get(self, label: str) -> "str | None":
         """Cached audio path if it EXISTS, else kick off background generation
         (non-blocking) and return None. Never blocks; never on the hot path.
         A Kokoro main voice makes the cache unrenderable (`say` cannot render
         it): always a miss, and no doomed generation is ever kicked."""
-        if not self.renderable:
+        voice, _available, renderable = self._published    # ONE read (N-1)
+        if not renderable:
             return None
-        p = self.path_for(label)
+        p = self.path_for(label, voice)
         if p.exists():
             return str(p)
         self.generate(label)
@@ -143,17 +164,20 @@ class SpearconCache:
         of one label race benignly: each mv publishes a COMPLETE file, last
         writer wins. Any spawn error is swallowed (the caller falls back to
         speech). Returns the proc, or None."""
+        # ONE read: the voice that keys the file is the voice it speaks with, even
+        # if a SET_VOICE lands inside the mkdir below (delta review N-1).
+        voice, available, renderable = self._published
         short = spearcon_label(label)
-        if not short or not self.renderable:
+        if not short or not renderable:
             return None
         try:
             self._dir.mkdir(parents=True, exist_ok=True)
-            p = self.path_for(label)
+            p = self.path_for(label, voice)
             tmp = p.parent / "{}.{}-{}.part".format(p.name, os.getpid(),
                                                     next(_RENDER_SEQ))
             cmd = ["say"]
-            if self._voice_available:
-                cmd += ["-v", self._voice]
+            if available:
+                cmd += ["-v", voice]
             cmd += ["-r", str(self._rate), "-o", str(tmp), short]
             script = "{0} && mv {1} {2}".format(
                 " ".join(shlex.quote(c) for c in cmd),

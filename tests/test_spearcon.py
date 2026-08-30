@@ -306,3 +306,42 @@ def test_generate_carries_a_multi_word_voice_flag(tmp_path):
                           voice_lister=lambda: _VOICE_LIST_MULTIWORD)
     cache.generate("backend")
     assert "-v 'Voice 1'" in calls[0][2]
+
+
+def test_generate_renders_one_published_snapshot_across_a_mid_flight_set_voice(tmp_path):
+    """Delta review N-1: `set_voice` publishes (voice, availability, renderable)
+    for readers on ANOTHER thread, so `generate` must take all three in ONE read.
+    Reading them at different points -- `renderable` before the directory mkdir,
+    the voice and its `-v` flag after -- lets a `sonari voice` landing in that
+    window key the file under the NEW voice while the render speaks with the old
+    one's flag (or, switching to a Kokoro voice, none at all): a wrong-voice file
+    cached for good, exactly the state set_voice's comment claims to prevent. The
+    mkdir is the widest such window (a syscall), so driving it deterministically
+    pins the whole class."""
+    calls, popen = _recording()
+    cache = SpearconCache(tmp_path, voice="Samantha", rate=525, popen=popen,
+                          voice_lister=lambda: _VOICE_LIST_WITH_SAMANTHA)
+    samantha_path = cache.path_for("backend")
+
+    class _StraddledDir:
+        """`tmp_path`, except mkdir() re-points the cache first -- the handler
+        thread landing inside generate()'s one syscall."""
+        def __init__(self, real):
+            self._real = real
+
+        def mkdir(self, **kw):
+            cache.set_voice("af_heart")     # Kokoro: unrenderable, availability False
+            self._real.mkdir(**kw)
+
+        def __truediv__(self, other):
+            return self._real / other
+
+    cache._dir = _StraddledDir(tmp_path)
+    cache.generate("backend")
+
+    assert len(calls) == 1
+    script = calls[0][2]
+    assert "-v Samantha" in script, (
+        "the render dropped the -v it was keyed under: {0}".format(script))
+    assert str(samantha_path) in script, (
+        "the render published under a voice it never spoke with: {0}".format(script))
