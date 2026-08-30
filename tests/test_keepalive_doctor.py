@@ -106,3 +106,21 @@ def test_the_threshold_is_the_overlap_invariant_and_not_a_free_number():
     from sonari.daemon.keepalive import SILENCE_S, KeepAliveManager
 
     assert KEEPALIVE_MAX_PLAYER_AGE_S == SILENCE_S + KeepAliveManager.OVERLAP_S
+
+
+def test_keepalive_stall_message_is_exact_for_a_900s_stall():
+    """Pins the row's whole spoken sentence byte-for-byte at a value chosen
+    to expose two separate arithmetic mistakes at once: 900 // 60 (15) and
+    900 // 61 (14) disagree, so a wrong divisor changes the number the owner
+    hears; and the trailing 'Run: sonari keepalive off, then sonari
+    keepalive on.' is the literal restart command he is meant to type, not
+    decoration -- a corrupted copy of it is a real defect, not cosmetic."""
+    from sonari.cli.doctor import _keepalive_row
+
+    row = _keepalive_row(
+        {"keepalive": "running", "keepalive_oldest_player_age_s": 900.0})
+    assert row == ("keepalive", False,
+                    "the oldest silent player has held the audio device for "
+                    "15 minutes - the overlap chain stalled and Bluetooth "
+                    "clipping will come back. Run: sonari keepalive off, "
+                    "then sonari keepalive on.")
