@@ -34,3 +34,10 @@ def test_quiet_flag_overrides_a_tty():
 def test_quiet_wins_if_both_given():
     with mock.patch("sys.stdout.isatty", return_value=True):
         assert doctor_cmd.should_speak(_args(speak=True, quiet=True)) is False
+
+
+def test_silent_when_isatty_raises():
+    """A detached/raising sys.stdout.isatty() (e.g. a closed stream) must not
+    break doctor -- and must default to SILENT, not speak-by-default."""
+    with mock.patch("sys.stdout.isatty", side_effect=OSError("not a terminal")):
+        assert doctor_cmd.should_speak(_args()) is False

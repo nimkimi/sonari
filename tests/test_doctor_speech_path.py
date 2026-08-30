@@ -143,6 +143,59 @@ def test_a_memo_with_a_future_mtime_is_not_treated_as_fresh(tmp_path):
     assert "idle" in detail
 
 
+def test_speak_fail_freshness_window_is_exactly_24h_not_25h(tmp_path):
+    """SPEAK_FAIL_FRESH_S is exactly 24h (86400s). A memo aged 86401s -- one
+    second past that window -- must NOT fail the row. A real-mtime test can't
+    hit this exact edge (clock drift between file-write and read), so the
+    clock is frozen."""
+    import os
+    memo = tmp_path / "speak.fail_memo"
+    memo.write_text("")
+    fixed_now = 2_000_000_000.0
+    stale_mtime = fixed_now - 86401.0
+    os.utime(memo, (stale_mtime, stale_mtime))
+    with mock.patch.object(paths, "SPEAK_FAIL_MEMO_PATH", memo), \
+         mock.patch("time.time", return_value=fixed_now):
+        ok, detail = _rows({"ok": True, "current_item": False,
+                            "last_drain_age_s": 86400.0})["speech path"]
+    assert ok is True, detail
+    assert "speech failure recorded" not in detail, detail
+
+
+def test_memo_freshness_lower_and_upper_bounds_are_inclusive_exclusive(tmp_path):
+    """Lower bound '0 <= fail_age' is inclusive: a memo written the instant
+    doctor runs (age exactly 0.0) still fails the row. Upper bound
+    'fail_age < SPEAK_FAIL_FRESH_S' is exclusive: a memo exactly at the window
+    edge (86400.0s) has gone stale. Neither exact edge is reachable with a
+    real mtime (clock drift between file-write and read), so the clock is
+    frozen."""
+    import os
+    fixed_now = 2_000_000_000.0
+
+    def _memo_at(age_s):
+        memo = tmp_path / "speak.fail_memo"
+        memo.write_text("")
+        mtime = fixed_now - age_s
+        os.utime(memo, (mtime, mtime))
+        return memo
+
+    memo = _memo_at(0.0)
+    with mock.patch.object(paths, "SPEAK_FAIL_MEMO_PATH", memo), \
+         mock.patch("time.time", return_value=fixed_now):
+        ok, detail = _rows({"ok": True, "current_item": False,
+                            "last_drain_age_s": 86400.0})["speech path"]
+    assert ok is False, detail
+    assert "speech failure recorded" in detail, detail
+
+    memo = _memo_at(cli.doctor.SPEAK_FAIL_FRESH_S)
+    with mock.patch.object(paths, "SPEAK_FAIL_MEMO_PATH", memo), \
+         mock.patch("time.time", return_value=fixed_now):
+        ok, detail = _rows({"ok": True, "current_item": False,
+                            "last_drain_age_s": 86400.0})["speech path"]
+    assert ok is True, detail
+    assert "speech failure recorded" not in detail, detail
+
+
 def test_no_memo_is_byte_identical_to_todays_row(tmp_path):
     """The healthy branches must stay byte-identical when no memo exists."""
     memo = tmp_path / "speak.fail_memo"     # never created
@@ -181,6 +234,54 @@ def test_stalled_speech_path_names_plural_items_and_sessions():
     assert (name, ok) == ("speech path", False)
     assert detail.startswith(
         "2 items are waiting in 2 live sessions and nothing has been spoken")
+
+
+def test_wedge_threshold_pins_the_exact_value_and_the_boundary_operator():
+    """WEDGE_S is exactly 120.0s. Existing tests only pin the operator's
+    direction (900.0s wedges, 0.5s doesn't) -- far from the boundary, so a
+    shifted constant (121.0) or a flipped operator (>=) survives them both."""
+    from sonari.cli.doctor import _speech_path_row
+
+    st_over = {"current_item": True, "last_drain_age_s": 120.5}
+    name, ok, detail = _speech_path_row(st_over, memo_row=None)
+    assert (name, ok) == ("speech path", False), detail
+
+    st_exact = {"current_item": True, "last_drain_age_s": 120.0}
+    assert _speech_path_row(st_exact, memo_row=None)[1] is True
+
+
+def test_wedge_hold_threshold_pins_the_exact_value_and_the_boundary_operator():
+    """WEDGE_HOLD_S is exactly 300.0s, same edge-value gap as WEDGE_S above,
+    for the held-live-streams branch."""
+    from sonari.cli.doctor import _speech_path_row
+
+    sessions = [{"session": "A", "queue_len": 3, "stopped": False, "live": True}]
+    st_over = {"current_item": False, "voice_state": "flowing",
+               "last_drain_age_s": 300.5, "sessions": sessions}
+    name, ok, detail = _speech_path_row(st_over, memo_row=None)
+    assert (name, ok) == ("speech path", False), detail
+
+    st_exact = {"current_item": False, "voice_state": "flowing",
+                "last_drain_age_s": 300.0, "sessions": sessions}
+    assert _speech_path_row(st_exact, memo_row=None)[1] is True
+
+
+def test_stalled_speech_path_names_the_total_item_count_and_minutes_waited():
+    """`n` (the summed queue_len across held sessions) and the '{age//60}
+    minutes' wording are both otherwise unpinned: other tests check only that
+    SOME count/duration appears, never the specific numbers."""
+    from sonari.cli.doctor import _speech_path_row
+
+    st = {"current_item": False, "voice_state": "flowing",
+          "last_drain_age_s": 900.0,
+          "sessions": [
+              {"session": "A", "queue_len": 3, "stopped": False, "live": True},
+              {"session": "B", "queue_len": 2, "stopped": False, "live": True},
+          ]}
+    name, ok, detail = _speech_path_row(st, memo_row=None)
+    assert (name, ok) == ("speech path", False), detail
+    assert "5 items" in detail, detail
+    assert "15 minutes" in detail, detail
 
 
 def test_speech_path_fails_when_live_streams_hold_and_nothing_drains():

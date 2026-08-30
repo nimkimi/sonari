@@ -65,6 +65,7 @@ def test_keepalive_fails_on_a_player_older_than_305s():
     assert (name, ok) == ("keepalive", False)
     assert "overlap chain stalled" in detail
     assert "sonari keepalive off" in detail
+    assert "15 minutes" in detail, detail
 
 
 def test_keepalive_stays_green_inside_the_overlap_invariant():
@@ -88,6 +89,17 @@ def test_stalled_chain_names_the_oldest_player_with_a_plural_minute():
     assert ok is False
     assert detail.startswith(
         "the oldest silent player has held the audio device for 6 minutes")
+
+
+def test_keepalive_stays_green_exactly_at_the_max_player_age_boundary():
+    """KEEPALIVE_MAX_PLAYER_AGE_S is exactly 305.0s -- existing tests use 120
+    and 900, far from the boundary, so a flipped operator (>=) or a shifted
+    constant survives them both."""
+    from sonari.cli.doctor import _keepalive_row
+
+    assert _keepalive_row(
+        {"keepalive": "running",
+         "keepalive_oldest_player_age_s": 305.0})[1] is True
 
 
 def test_the_threshold_is_the_overlap_invariant_and_not_a_free_number():
