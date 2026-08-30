@@ -294,6 +294,31 @@ def test_snapshot_restore_round_trip_and_behavior_decisions():
     assert speaker.spoken == [] and speaker.earcons == [] and speaker.cancels == 0
 
 
+def test_snapshot_state_saves_saved_wall_under_its_real_key():
+    """_restore_state's OWN staleness-drop guard reads data.get("saved_wall");
+    a corrupted key would make that always None, permanently disabling §4.4's
+    bounded-staleness drop-on-load feature -- opposite-direction (keeps too
+    much, never drops), but genuinely untested until now."""
+    from tests.daemon_helpers import make_daemon
+    daemon, *_ = make_daemon(foreground=None)
+    with daemon._lock:
+        data = daemon._snapshot_state()
+    assert isinstance(data.get("saved_wall"), float)
+
+
+def test_restore_next_id_defaults_to_zero_when_the_key_is_absent():
+    """A malformed/partial restored state file missing "next_id" entirely
+    (every real save via _snapshot_state always includes it) must fall back
+    to 0, not 1."""
+    from tests.daemon_helpers import make_daemon
+    daemon, *_ = make_daemon(foreground=None)
+    data = {"version": STATE_VERSION, "sessions": {}, "streams": {},
+            "history": {}}     # no "next_id" key at all
+    daemon._store.save(data)
+    daemon._restore_state()
+    assert daemon._state._next_id == 0
+
+
 def test_restore_fail_open_on_corrupt_and_version_mismatch():
     from tests.daemon_helpers import make_daemon
     for content in ("{ not json", json.dumps({"version": 999, "sessions": {}})):

@@ -277,6 +277,20 @@ def test_a_raising_sampler_fails_open_and_logs_once(capsys):
     assert daemon._keepalive_reported is False
 
 
+def test_a_parseable_sample_does_not_log_the_unparseable_diagnostic(capsys):
+    """The "HID idle sample unparseable" diagnostic must fire only when
+    parsing genuinely failed (idle is None) -- not on every good sample. Its
+    own fire-once latch means a wrongly-fired message here would also
+    silently spend the budget the REAL unparseable case needs."""
+    daemon, queue, speaker, sessions, config = make_daemon(foreground=None)
+    _seam(daemon)
+    _hid(daemon, idle=5.0)          # a real, parseable sample
+    _live(daemon)
+    capsys.readouterr()             # drop construction/SESSION_START noise
+    daemon._keepalive_recheck(reap=True)
+    assert capsys.readouterr().err == ""
+
+
 def test_an_unparseable_sample_fails_open():
     """`ioreg` ran but nothing matched (a macOS release renames the key): None is
     "I do not know", and not-knowing holds the stream."""

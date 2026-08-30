@@ -47,6 +47,19 @@ def test_alarm_fires_once_past_the_timeout_queue_bypassing():
     assert speaker.spoken == [] and speaker.earcons == []   # NOT Speaker, NOT the queue
 
 
+def test_a_fresh_ping_stays_silent_and_unarmed():
+    """The recently-pinged branch itself, not the handler's own alarmed=False
+    side effect: every OTHER test here stales _witness_last_ping BEFORE calling
+    _check_witness, so this branch's own `<=` comparison and its `_witness_alarmed
+    = False` write have never actually run under test."""
+    daemon, queue, speaker, sessions, config = make_daemon()
+    calls = _arm(daemon)
+    daemon.handle_message(_msg(MsgType.WITNESS_PING))   # fresh -- no staling
+    daemon._check_witness()
+    assert calls == []
+    assert daemon._witness_alarmed is False
+
+
 def test_ping_recovery_rearms():
     daemon, queue, speaker, sessions, config = make_daemon()
     calls = _arm(daemon)

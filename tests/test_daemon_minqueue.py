@@ -18,6 +18,15 @@ def _drain(queue):
         out.append(it.text)
 
 
+def test_a_malformed_minqueue_config_falls_back_to_one():
+    """_minqueue()'s except-clause fallback: a non-numeric config value must
+    degrade to 1 (read immediately, the safe direction) -- not silently hold
+    on some other value."""
+    daemon, queue, speaker, *_ = make_daemon(foreground="fg")
+    daemon.config["minqueue"] = "not-a-number"
+    assert daemon._minqueue() == 1
+
+
 def test_prose_held_below_threshold_then_flushes_all_at_once():
     daemon, queue, speaker, *_ = make_daemon(foreground="fg")
     daemon.config["minqueue"] = 3

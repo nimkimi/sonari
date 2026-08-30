@@ -111,3 +111,33 @@ def test_a_failed_raise_is_announced_on_a_muted_session():
     for _ in range(3):
         daemon._speak_loop_once()
     assert any("forward to type" in (s or "") for s in speaker.spoken)
+
+
+def test_a_failed_raise_enqueue_is_not_marked_a_decision():
+    """is_decision=False at the raise_failed enqueue: True would wrongly
+    attach a folder call-sign prelude (the _enqueue is_decision branch,
+    reachable only on a spearcon cache HIT -- masked here on the default
+    cache-miss seam) to "Bring it forward to type." and exempt the item from
+    backlog-cap eviction. Spied directly at the call site so the pin holds
+    regardless of the spearcon cache's own hit/miss state."""
+    daemon, _, speaker, sessions, _ = make_daemon(foreground="A")
+    sessions.register("B", cwd="/x/bravo")
+    daemon._stream("B").stopped = True
+    calls = []
+    real_enqueue = daemon._enqueue
+    daemon._enqueue = lambda *a, **kw: (calls.append((a, kw)), real_enqueue(*a, **kw))[1]
+    daemon._raise_failed("B", "bravo")
+    args, kwargs = calls[-1]
+    assert args[3] is False, "is_decision must be False for the raise-failed notice"
+
+
+def test_a_failed_raise_notice_jumps_to_the_front_of_the_queue():
+    """at_front=True: the urgent "bring it forward" notice must jump the
+    queue, not land behind whatever backlog already exists."""
+    daemon, _, speaker, sessions, _ = make_daemon(foreground="A")
+    sessions.register("B", cwd="/x/bravo")
+    daemon._stream("B").stopped = True
+    daemon._enqueue("B", "prose", "already queued", False)
+    daemon._raise_failed("B", "bravo")
+    popped = daemon._stream("B").queue.pop_next()
+    assert popped.text == "Bring bravo forward to type."

@@ -90,6 +90,22 @@ def test_learn_mode_intercepts_at_the_handle_message_chokepoint(timers, monkeypa
     assert item.control_cue
 
 
+def test_teach_line_enqueue_is_not_marked_a_decision(timers):
+    """is_decision=False at the teach-line enqueue: True would wrongly attach
+    a folder call-sign prelude (the _enqueue is_decision branch, reachable
+    only on a spearcon cache HIT -- masked on the default cache-miss seam)
+    and exempt the item from backlog-cap eviction. Spied at the call site so
+    the pin holds regardless of the spearcon cache's own hit/miss state."""
+    daemon, queue, speaker, sessions, config = make_daemon(foreground="fg")
+    daemon.handle_message({"type": "learn_mode"})          # ON
+    calls = []
+    real_enqueue = daemon._enqueue
+    daemon._enqueue = lambda *a, **kw: (calls.append((a, kw)), real_enqueue(*a, **kw))[1]
+    daemon.handle_message({"type": "where_am_i"})           # taught, not dispatched
+    args, kwargs = calls[-1]
+    assert args[3] is False, "is_decision must be False for a teach line"
+
+
 def test_hotkey_press_teaches_via_delegation(timers, monkeypatch):
     # The hotkey path (_dispatch_hotkey) inherits interception by delegating to
     # handle_message. Spy on the registry dispatch (interception now lives above
@@ -179,6 +195,71 @@ def test_stale_timer_after_rearm_is_a_noop(timers):
     first.fn()                                             # fire the STALE (T1) callback
     assert daemon._learn_mode is True                      # not killed by the stale timer
     assert daemon._learn_timer is timers[-1]               # the live timer (T2) is intact
+
+
+# --- The learn-timer's own state machine: __init__/_arm_learn_timer/
+# _learn_mode_expired driven directly, not just through the handler above. ---
+
+def test_learn_timer_is_marked_a_daemon_thread(timers):
+    """A non-daemon idle timer can block clean process exit (run()'s teardown
+    never explicitly cancels _learn_timer)."""
+    daemon, queue, speaker, sessions, config = make_daemon(foreground="fg")
+    daemon._set_learn_mode(True)
+    assert daemon._learn_timer.daemon is True
+
+
+def test_toggling_learn_mode_off_then_on_again_does_not_crash(timers):
+    """After a cancel(), _learn_timer must actually become None -- anything
+    else (e.g. a leftover non-None sentinel) makes the NEXT _set_learn_mode
+    call try to .cancel() it and crash."""
+    daemon, queue, speaker, sessions, config = make_daemon(foreground="fg")
+    daemon._set_learn_mode(True)
+    daemon._set_learn_mode(False)   # cancels the timer, must clear it to None
+    daemon._set_learn_mode(True)    # must not crash re-cancelling a corrupted value
+    assert daemon._learn_mode is True
+
+
+def test_learn_mode_survives_expiry_then_reentry(timers):
+    """Same crash shape as the toggle above, but via the timer's OWN idle-
+    expiry callback (_learn_mode_expired) instead of the manual toggle."""
+    daemon, queue, speaker, sessions, config = make_daemon(foreground="fg")
+    daemon._set_learn_mode(True)
+    timer = daemon._learn_timer
+    daemon._learn_mode_expired(timer)          # simulate the idle timer firing
+    assert daemon._learn_mode is False
+    daemon._set_learn_mode(True)               # must not crash re-cancelling
+    assert daemon._learn_mode is True
+
+
+def test_learn_mode_expiry_enqueue_is_not_marked_a_decision(timers):
+    """is_decision=False at the LEARN_OFF enqueue: True would wrongly attach
+    a folder call-sign prelude (reachable only on a spearcon cache HIT) and
+    exempt the item from backlog-cap eviction. Spied at the call site so the
+    pin holds regardless of the spearcon cache's own hit/miss state."""
+    daemon, queue, speaker, sessions, config = make_daemon(foreground="fg")
+    daemon._set_learn_mode(True)
+    timer = daemon._learn_timer
+    calls = []
+    real_enqueue = daemon._enqueue
+    daemon._enqueue = lambda *a, **kw: (calls.append((a, kw)), real_enqueue(*a, **kw))[1]
+    daemon._learn_mode_expired(timer)
+    args, kwargs = calls[-1]
+    assert args[3] is False, "is_decision must be False for LEARN_OFF"
+
+
+def test_learn_mode_expiry_on_a_muted_workspace_is_still_discoverable_as_a_control_cue(timers):
+    """control_cue=True on the LEARN_OFF confirmation: its target (workspace())
+    can be muted. With control_cue=False the confirmation would be buried in
+    that muted queue forever -- the mode genuinely turns off, but the user
+    never hears it did."""
+    daemon, queue, speaker, sessions, config = make_daemon(foreground="fg")
+    daemon._stream("fg").stopped = True        # the workspace happens to be muted
+    daemon._set_learn_mode(True)
+    timer = daemon._learn_timer
+    daemon._learn_mode_expired(timer)
+    with daemon._lock:
+        cue = daemon._pop_held_control_cue()
+    assert cue is not None and cue.text == "Learn mode off."
 
 
 # --- Task 11: first-encounter hints -------------------------------------------

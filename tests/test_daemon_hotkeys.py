@@ -1,5 +1,6 @@
 """The daemon owns the in-process hotkey thread: run() starts it, stop() stops it,
 and a fire is routed through the same handle_message() as a socket command."""
+import os
 import time
 
 from tests.daemon_helpers import make_daemon
@@ -103,6 +104,51 @@ def test_reload_keymap_delegates_to_backend_reload(monkeypatch):
     # The reload runs on a short-lived thread (off the daemon lock), so wait for it.
     assert _wait_until(lambda: pb.hotkey.reloaded is not None)
     assert callable(pb.hotkey.reloaded)   # backend.reload(dispatch) was invoked
+
+
+def test_start_hotkeys_honors_a_real_no_hotkeys_file(monkeypatch):
+    """A REAL ~/.sonari/no_hotkeys file, actually created on disk (not a
+    blanket os.path.exists stub that ignores its own argument -- the exact
+    masking shape that let a corrupted path silently pass every existing
+    test)."""
+    pb = _FakePlatform()
+    monkeypatch.setattr("sonari.platform.get_platform", lambda: pb)
+    monkeypatch.delenv("SONARI_DISABLE_HOTKEYS", raising=False)
+    daemon = make_daemon()[0]
+    flag_dir = os.path.join(os.path.expanduser("~"), ".sonari")
+    os.makedirs(flag_dir, exist_ok=True)
+    open(os.path.join(flag_dir, "no_hotkeys"), "w").close()
+    daemon._start_hotkeys()
+    assert pb.hotkey.started is None
+
+
+def test_start_hotkeys_honors_the_disable_env_var(monkeypatch):
+    """Mirrors test_reload_keymap_honors_kill_switch, but for _start_hotkeys'
+    OWN env-var gate -- the analogous _reload_hotkeys check is covered, this
+    one (boot-time) was not."""
+    pb = _FakePlatform()
+    monkeypatch.setattr("sonari.platform.get_platform", lambda: pb)
+    monkeypatch.setenv("SONARI_DISABLE_HOTKEYS", "1")
+    daemon = make_daemon()[0]
+    daemon._start_hotkeys()
+    assert pb.hotkey.started is None
+
+
+def test_reload_hotkeys_honors_a_real_no_hotkeys_file(monkeypatch):
+    """Sibling of the _start_hotkeys file-flag pin above, at the _reload_hotkeys
+    call site -- and (via the crash path) the flag-construction line itself:
+    a forced flag=None makes os.path.exists(None) raise TypeError with no
+    try/except around it, silently killing every live keymap reload."""
+    pb = _FakePlatform()
+    monkeypatch.setattr("sonari.platform.get_platform", lambda: pb)
+    monkeypatch.delenv("SONARI_DISABLE_HOTKEYS", raising=False)
+    daemon = make_daemon(foreground="fg")[0]
+    flag_dir = os.path.join(os.path.expanduser("~"), ".sonari")
+    os.makedirs(flag_dir, exist_ok=True)
+    open(os.path.join(flag_dir, "no_hotkeys"), "w").close()
+    daemon._reload_hotkeys()
+    assert pb.hotkey.reloaded is None
+    assert pb.hotkey.stopped is True
 
 
 def test_reload_keymap_honors_kill_switch(monkeypatch):

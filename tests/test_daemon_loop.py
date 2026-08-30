@@ -109,6 +109,20 @@ def test_speak_loop_afplays_an_audio_path_item():
     assert speaker.spoken == ["backend."]                # text carried (fallback label)
 
 
+def test_speak_loop_once_passes_a_captured_cancel_epoch_for_ordinary_content():
+    """The main (non-control-cue) branch captures cancel_epoch atomically with
+    the item claim, under the same lock, per the code's own comment ("so a
+    cancel() arriving during speak() is detected -- the pop->speak gap"). A
+    None here would make Speaker.speak() silently fall back to reading its OWN
+    _cancel_epoch, reopening exactly that race window."""
+    daemon, queue, speaker, sessions, config = make_daemon(foreground="fg")
+    queue.enqueue(SpeechItem(id=1, session="fg", kind="prose", text="hello",
+                             is_decision=False))
+    daemon._speak_loop_once()
+    assert speaker.spoken == ["hello"]
+    assert speaker.epochs[-1] is not None   # captured under the lock, not None
+
+
 def _make_inet_daemon(tmp_path):
     """Start a daemon with its accept + speak loops on a localhost TCP port.
 
