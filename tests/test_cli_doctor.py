@@ -321,3 +321,21 @@ def test_doctor_voice_row_fails_open_when_the_neural_probe_raises(monkeypatch):
     assert rows["voice"][0] is True
     assert rows["neural voices"][0] is False and "error" in rows["neural voices"][1]
     assert calls == []
+
+
+def test_doctor_voice_row_falls_back_to_local_kokoro_when_venv_is_not_provisioned(monkeypatch):
+    """Companion to test_doctor_probes_neural_health_at_most_once_per_run:
+    with the venv NOT provisioned (neural_enabled() returns False, no
+    exception), doctor's own neural_ok defaults to "unknown" and hands that
+    straight to _voice_row, whose OWN lazy probe (_neural_ok(), which also
+    checks a locally-importable kokoro package) must still get a chance to
+    run -- "the venv isn't there" must not silently become "the voice is
+    broken" when kokoro works locally."""
+    from sonari import kokoro
+    monkeypatch.setattr(kp, "neural_enabled", lambda: False)
+    monkeypatch.setattr(kokoro, "is_installed", lambda: True)
+    pb = fake_platform(supervisor=FakeSupervisor(), hotkey=FakeHotkey(ok=True, detail="ok"))
+    monkeypatch.setattr(cli, "_platform", lambda: pb)
+    with mock.patch("sonari.client.send", return_value={"ok": True, "voice": "af_heart"}):
+        rows = {n: (ok, d) for n, ok, d in cli.doctor.doctor()}
+    assert rows["voice"] == (True, "af_heart")
