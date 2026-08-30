@@ -10,17 +10,6 @@ from tests.daemon_helpers import make_daemon
 from sonari.daemon.keepalive import KeepAliveManager
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="BUG-9 (pre-existing at 073b82b -- git show confirms "
-           "on_set_keepalive, _keepalive_recheck's reap-gated set_enabled "
-           "call, and set_enabled's False->True-edge-only forgiveness are "
-           "all byte-identical at base): the prescribed 'keepalive off' "
-           "then 'keepalive on' recovery does nothing when both land inside "
-           "one utterance -- no speak-loop recheck runs between them, so "
-           "the manager never observes the edge that forgives a give-up; "
-           "awaiting owner fix decision -- see HUNT dossier finding 17.",
-)
 def test_bug9_keepalive_off_then_on_landing_in_one_utterance_silently_does_nothing():
     """BUG-9 (CONFIRMED, finding 17, severity medium).
 
@@ -68,23 +57,17 @@ def test_bug9_keepalive_off_then_on_landing_in_one_utterance_silently_does_nothi
 
     # BOTH toggles land while a single utterance is in flight -- no recheck
     # (reap=True) runs between them, exactly as when the voice is reading.
-    config["keepalive_enabled"] = False
-    config["keepalive_enabled"] = True
+    from sonari.protocol import MsgType, PROTOCOL_VERSION
+    daemon.handle_message({"v": PROTOCOL_VERSION, "type": MsgType.SET_KEEPALIVE,
+                           "session": "A", "enabled": False})
+    daemon.handle_message({"v": PROTOCOL_VERSION, "type": MsgType.SET_KEEPALIVE,
+                           "session": "A", "enabled": True})
     daemon._keepalive_recheck(reap=True)     # the FIRST recheck after both writes
 
     # RATIFIED: the prescribed off-then-on recovery must actually recover.
     assert daemon.keepalive.status() == "running"
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="BUG-14 (pre-existing at 073b82b -- `git show "
-           "073b82b:src/sonari/daemon/keepalive.py` confirms _spawn_locked's "
-           "except-Exception handling is byte-identical at base): a spawn "
-           "that cannot even start gives up "
-           "immediately, bypassing the spec's own 5-strike bound entirely; "
-           "awaiting owner fix decision -- see HUNT dossier finding 16.",
-)
 def test_bug14_one_failed_spawn_gives_up_immediately_bypassing_the_five_strike_bound():
     """BUG-14 (CONFIRMED via DOWNGRADED verdict; finding 16, corrected
     severity low, corrected from medium).

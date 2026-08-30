@@ -288,14 +288,20 @@ def on_set_keepalive(ctx, msg):
     # ctx.host.keepalive directly — KeepAliveManager.set_enabled(False) reaps
     # on the CALLING thread, and a handler-side reap would stall every socket
     # message, hotkey and speak-loop claim behind the daemon lock on a hung
-    # child. Config mutation + persistence ONLY; the lock-free speak-loop
-    # site (`_keepalive_recheck`'s `if reap:` branch) is the ONLY writer that
-    # applies this value to the manager.
+    # child. Config mutation + persistence + an OFF-edge record ONLY; the
+    # lock-free speak-loop site (`_keepalive_recheck`'s `if reap:` branch) is
+    # the ONLY writer that applies this value to the manager.
     v = msg.get("enabled")
     if not isinstance(v, bool):
         return None
     ctx.host.config["keepalive_enabled"] = v
     save_config(ctx.host.config)
+    if not v:
+        # BUG-9: an OFF press must survive to the loop's next reaping recheck
+        # even when the ON follows inside the same utterance. Recording a
+        # sequence number (not a level) keeps single-writer discipline: the
+        # manager is still touched only by _keepalive_recheck.
+        ctx.host._keepalive_off_seq += 1
     return None
 
 

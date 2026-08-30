@@ -315,13 +315,17 @@ def test_stale_overlap_timer_callback_does_not_double_spawn():
     assert len(spawned) == 2                      # identity check rejects it
 
 
-def test_spawn_failure_goes_degraded_not_raise():
+def test_spawn_failure_is_one_strike_and_five_strikes_degrade():
     FakeTimer.instances = []
     def popen(cmd):
         raise OSError("no afplay")
     mgr = KeepAliveManager(popen=popen, timer_factory=FakeTimer,
                            clock=lambda: 0.0)
     mgr.set_active(True)                          # must not raise
+    assert mgr._fast_deaths == 1
+    assert mgr.status() == "running"
+    for _ in range(KeepAliveManager.GIVEUP_N - 1):
+        mgr.set_active(True)                      # ensure-branch retries, one strike each
     assert mgr.status() == "degraded"
 
 
