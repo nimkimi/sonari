@@ -132,6 +132,31 @@ def test_keep_going_still_adopts_a_pending_stream():
     assert any(s and "Resumed." in s for s in speaker.spoken)
 
 
+def test_keep_going_resume_word_enqueue_flags():
+    """D2 §6.3's implicit lift: SESSION_END on a quiet-held speaker arms
+    _mark_keep_going_resume, and the NEXT keep-going adoption enqueues
+    "Resumed." at the front, is_decision=False, control_cue=True -- spied at
+    the real call site (not a hand-rolled _enqueue) so the pin exercises the
+    actual production trigger, not a stand-in."""
+    daemon, queue, speaker, sessions, config = make_daemon(foreground="A")
+    sessions.register("B", cwd="/x/B")
+    daemon._enqueue("B", "prose", "b content", False)
+    daemon.voice_state = "quiet-hold"
+    calls = []
+    real_enqueue = daemon._enqueue
+    daemon._enqueue = lambda *a, **kw: (calls.append((a, kw)), real_enqueue(*a, **kw))[1]
+    daemon.handle_message(_msg(MsgType.SESSION_END, "A"))
+    assert daemon._mark_keep_going_resume is True
+    daemon._speak_loop_once()                      # keep-going adopts B, fires the mark
+    resumed_calls = [(a, kw) for a, kw in calls if a[2] == "Resumed."]
+    assert len(resumed_calls) == 1
+    args, kwargs = resumed_calls[0]
+    assert args[3] is False, "is_decision must be False for the Resumed. word"
+    assert kwargs.get("control_cue") is True
+    assert kwargs.get("at_front") is True
+    assert any(s and "Resumed." in s for s in speaker.spoken)
+
+
 def test_keep_going_skips_evicted_backlog(monkeypatch):
     """Dead by steal evidence (tty recycled onto a fresh session) is skipped;
     complements tests/test_identity_eviction.py:162's jump-side pin."""

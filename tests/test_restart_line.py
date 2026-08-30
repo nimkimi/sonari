@@ -205,6 +205,22 @@ def test_announce_restored_fallback_lands_the_line_on_the_audible_session_not_th
     )
 
 
+def test_announce_restored_enqueue_flags():
+    """is_decision=False and control_cue=True on the restore-line enqueue --
+    spied at the real _announce_restored call site."""
+    src, *_ = make_daemon(foreground=None)
+    _seed_pile(src, "s1")
+    dst, speaker, sessions = _restore_only(src)
+    calls = []
+    real_enqueue = dst._enqueue
+    dst._enqueue = lambda *a, **kw: (calls.append((a, kw)), real_enqueue(*a, **kw))[1]
+    dst._announce_restored()
+    assert len(calls) == 1
+    args, kwargs = calls[0]
+    assert args[3] is False, "is_decision must be False for the restore line"
+    assert kwargs.get("control_cue") is True
+
+
 def test_all_muted_line_also_delivers_on_session_start():
     src, *_ = make_daemon(foreground=None)
     src.sessions.register("ws", cwd="/x/ws")
