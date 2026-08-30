@@ -120,5 +120,12 @@ def test_set_voice_repoints_the_spearcon_cache():
     sessions.register("A", cwd="/x/a")
     daemon.handle_message({"v": PROTOCOL_VERSION, "type": MsgType.SET_VOICE,
                            "session": "A", "voice": "Alex"})
-    assert daemon._spearcons.voices == ["Alex"]
     assert config["voice"] == "Alex"
+    # The re-point probes `say -v ?` (blocking, up to 5 s): never under the
+    # daemon lock the handler holds. The speak loop's lock-free top applies it
+    # -- the same single-writer idiom _keepalive_recheck uses for SET_KEEPALIVE.
+    assert daemon._spearcons.voices == []
+    daemon._speak_loop_once()
+    assert daemon._spearcons.voices == ["Alex"]
+    daemon._speak_loop_once()
+    assert daemon._spearcons.voices == ["Alex"]      # applied once, not per tick
