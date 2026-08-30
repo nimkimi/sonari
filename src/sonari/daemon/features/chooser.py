@@ -134,6 +134,7 @@ def _restore_and_clear(host):
         # enqueue site subject to the enqueue-time reasoning above.
         host._enqueue(c.session, c.kind, c.text, c.is_decision,
                       entry=st.captured_entry, control_cue=c.control_cue,
+                      through_mute=c.through_mute,
                       names_session=c.names_session,
                       audio_path=c.audio_path, forward=c.forward, at_front=True,
                       prelude=c.prelude)

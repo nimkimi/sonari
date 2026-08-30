@@ -13,8 +13,6 @@ multi-item transcript body.
 See /Users/Nima.Hakimi/projects/private/claude-tts/scratchpad/e3-review/test-audit/HUNT-RESULTS.json
 findings 0 and 4 for the full adjudication.
 """
-import pytest
-
 from tests.daemon_helpers import make_daemon
 from sonari.protocol import MsgType, PROTOCOL_VERSION
 
@@ -23,13 +21,6 @@ def msg(t, session, **kw):
     return {"v": PROTOCOL_VERSION, "type": t, "session": session, **kw}
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="BUG-1 (new-in-receipts): a muted session's whole-response nav "
-           "replay is control_cue wholesale, so it starves an unrelated LIVE "
-           "session's already-queued blocking decision indefinitely; awaiting "
-           "owner fix decision -- see HUNT dossier finding 0.",
-)
 def test_bug1_muted_sessions_control_cue_backlog_starves_a_live_sessions_blocking_decision():
     """BUG-1 (CONFIRMED, finding 0, severity high).
 
@@ -90,13 +81,6 @@ def test_bug1_muted_sessions_control_cue_backlog_starves_a_live_sessions_blockin
     assert "B needs an answer now" in heard
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="BUG-3 (new-in-receipts): ctrl-cmd-M does not silence a muted "
-           "session's nav-triggered backlog -- most of it plays anyway, and "
-           "'All stopped.' arrives after the leak, not before it; awaiting "
-           "owner fix decision -- see HUNT dossier finding 4.",
-)
 def test_bug3_ctrl_cmd_m_does_not_silence_a_muted_sessions_nav_replay():
     """BUG-3 (CONFIRMED, finding 4, severity high).
 

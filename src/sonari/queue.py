@@ -14,6 +14,12 @@ class SpeechItem:
     control_cue: bool = False  # the answer to a deliberate press: never
                                # folder-prefixed, and voiced by the held branch
                                # even while its stream is stopped
+    through_mute: bool = False  # a deliberate read's CONTENT on a muted stream
+                                # (navigation's seek-and-play): delivered by the
+                                # ordinary speaker-path pop while its stream is
+                                # the speaker, never by the held branch. Not a
+                                # control cue: prefixed, captured for repeat,
+                                # dropped by stop-all, never re-queued on a cut.
     names_session: bool = False  # text already speaks the session's folder (jump cue)
     audio_path: "str | None" = None  # when set, the speak loop afplays this file (spearcon) instead of say
     forward: bool = False  # SP4 provenance: True only at forward-readout enqueue sites (prose/decision/
@@ -133,6 +139,11 @@ class SpeechQueue:
             if item.control_cue:
                 return item.id
         return None
+
+    def head_through_mute(self) -> bool:
+        """True iff the head item is a through-mute read item -- the speak
+        loop's hold check on a STOPPED speaker lets exactly that pop through."""
+        return bool(self._items) and self._items[0].through_mute
 
     def remove_by_id(self, item_id: int) -> "SpeechItem | None":
         """Remove and return the queued item with id *item_id*, else None. The
