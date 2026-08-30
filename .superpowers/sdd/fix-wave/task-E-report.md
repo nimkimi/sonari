@@ -2,7 +2,7 @@
 
 **Worktree:** `/Users/Nima.Hakimi/Projects/private/sonari-fw-e`, branch `fw/e-skip-pile`, based on `build/fix-wave` @ `1edac62`.
 
-**Status: DONE**
+**Status: DONE_WITH_CONCERNS**
 
 ## Summary
 
@@ -200,8 +200,24 @@ pytest invocation including the red-probe run below: `0` every time.
    comment-only / 0 deleted tests vs. 3 source lines across 2 files, plus one
    generated README row-move).
 
-## Concerns for the owner (not blocking)
+## Concerns for the owner (neither blocks the merge)
 
-- None beyond what's already disclosed above as deviations. The fix is
-  scoped exactly to Task E's file list plus the two forced pre-existing-test
-  casualties, both now accurate to the new default.
+1. **Red-probe flagged `tests/test_cli_control.py` as HOLLOW** (passes
+   against base). This is a false positive on a comment-only edit: my only
+   change to that file is the stale-comment fix in Deviation #1 — the
+   assertion itself (`"unbound" in out`) is byte-identical to base
+   (verify: `git diff build/fix-wave -- tests/test_cli_control.py`). It
+   cannot and should not fail against base since no test behavior changed. Not
+   rewritten to force a false failure.
+2. **`tests/test_frontier.py` rewrite required judgment beyond the plan's
+   text.** The plan's file list for Task E doesn't mention this file; I found
+   it broken by the fix (see Deviation #1) and rewrote its assertions myself
+   rather than following plan-given test bodies. The old test's
+   custom-binding leg (`resolve_keymap({"skip_pile": binding})` with a
+   borrowed `where_am_i` chord, proving `skip_pile` was bindable via
+   `keymap.json` despite having no default) was dropped as redundant once
+   `skip_pile` has a real default of its own — that specific custom-binding
+   claim isn't independently re-covered elsewhere, but it was a device for
+   proving resolvability with no default, which is now moot; the file's other
+   `skip_pile`-behavior tests (`test_skip_pile_advances_frontier_and_announces_count`
+   etc.) are untouched and still cover the feature's actual runtime behavior.
