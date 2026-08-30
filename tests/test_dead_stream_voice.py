@@ -593,12 +593,16 @@ def test_learn_mode_idle_auto_exit_on_a_dead_workspace_is_voiced(monkeypatch):
 #     drop doctrine meet. Rule 3 keeps a dead speaker's pile ("the release
 #     silences, it never destroys") because that pile stays discoverable via
 #     where-am-I and readable via catch-up. A READ THROUGH THE MUTE is the one
-#     kind of queued item that is neither: it was composed FROM history for one
-#     read (⌃⌘R and catch-up reach the same lines through history, not through
-#     this queue), and once the voice leaves it nothing can ever deliver it. It
-#     must die with the release, exactly as it dies at the five deliberate
-#     movers (playback.voice_leaves) -- otherwise ⌃⌘W counts lines that cannot
-#     be spoken. ---
+#     kind of queued item that is neither: it is a RENDERING of lines that
+#     already live in history, composed for one delivery, and once the voice
+#     leaves it nothing can ever deliver it. Navigation re-composes those lines
+#     from history and catch-up serves them; ⌃⌘R does NOT (it replays the last
+#     completed utterance, never this queue). So it must die with the release,
+#     exactly as it dies at the five deliberate movers (playback.voice_leaves)
+#     -- otherwise ⌃⌘W counts as "waiting" lines that cannot be spoken. The
+#     SECOND half of the rule is the boundary: ONLY the through-mute items go.
+#     Rule 3's ordinary pile is preserved, decisions above all (SpeechQueue.
+#     enqueue: "Decision items ... are EXEMPT -- never silently dropped"). ---
 def test_a_muted_read_ends_when_the_dead_speaker_releases_the_voice(monkeypatch):
     dead = set()
     _liveness(monkeypatch, dead)
@@ -614,6 +618,7 @@ def test_a_muted_read_ends_when_the_dead_speaker_releases_the_voice(monkeypatch)
     daemon.history.end_message("B")
     daemon.handle_message(_msg("nav", "B", to="prev_response"))
     _drain(daemon, 2)                                    # "Oldest response.", "old line 0"
+    daemon._enqueue("B", "prose", "ordinary tail", False, forward=True)
     remainder = [it.text for it in daemon._stream("B").queue._items if it.through_mute]
     assert remainder == ["old line 1", "old line 2"], remainder
     assert sessions.speaker() == "B"
@@ -621,8 +626,13 @@ def test_a_muted_read_ends_when_the_dead_speaker_releases_the_voice(monkeypatch)
     dead.add("/dev/ttysB")                               # the terminal closes MID-READ
     daemon._speak_loop_once()                            # the release turn
 
-    assert sessions.speaker() != "B"
+    assert sessions.speaker() is None                    # rule 3's release, not a hand-off
     assert [it.text for it in daemon._stream("B").queue._items if it.through_mute] == [], (
         "the muted read's remainder outlived the voice: nothing can deliver it, "
         "but where-am-I still counts it as waiting"
+    )
+    assert [it.text for it in daemon._stream("B").queue._items
+            if not it.through_mute] == ["ordinary tail"], (
+        "rule 3: the release silences, it never destroys -- only the through-mute "
+        "rendering goes, never the ordinary pile"
     )
