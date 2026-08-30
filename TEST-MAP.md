@@ -113,7 +113,7 @@ Mutation: **PENDING, not started** — scope resolved (30 files), no mutmut run 
 
 | File(s) | Tests | Tier | Src module(s) |
 |---|---|---|---|
-| `test_sessions.py` | 47 | U | `sessions.py` |
+| `test_sessions.py` | 48 | U | `sessions.py` |
 | `test_persistence.py` | 37 | D/U | `daemon/persistence.py` |
 | `test_atomicio.py` | 5 | U | `atomicio.py` |
 | `test_history.py` | 31 | U | `history.py` |

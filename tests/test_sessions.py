@@ -131,6 +131,18 @@ def test_register_records_cwd_basename_trailing_x_is_not_truncated():
     assert sm.folder("s1") == "projectX"
 
 
+def test_register_records_cwd_basename_with_a_trailing_separator():
+    # The other half of _basename's rstrip("/"): the pin above proves it strips
+    # ONLY "/", this one proves it strips it at all. Without the rstrip a cwd
+    # ending in a separator resolves to no folder, and the folder label vanishes
+    # from every announce and where-am-I readout for that session -- a change the
+    # whole session family passed silently before this test existed (independent
+    # hollow-pin audit of the p4c wave, 2026-08-30).
+    sm = SessionManager()
+    sm.register("s1", cwd="/Users/nima/myapp/")
+    assert sm.folder("s1") == "myapp"
+
+
 def test_register_cwd_with_no_path_separator_does_not_crash():
     # A normalized cwd with no separator at all (root "/", or a bare relative
     # name) must resolve to no folder, never raise.
