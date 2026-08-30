@@ -180,6 +180,25 @@ def test_config_is_applied_only_on_the_reaping_tick():
     assert applied == [False]
 
 
+def test_speak_loop_once_reaches_keepalive_recheck_with_reap_true():
+    """_speak_loop_once's own "ONE reaping caller" comment, pinned at its actual
+    call site. Every other keep-alive test in this file calls
+    daemon._keepalive_recheck(reap=True) directly ("the speak-loop site") --
+    the real wiring INSIDE _speak_loop_once itself has no coverage."""
+    daemon, queue, speaker, sessions, config = make_daemon(foreground=None)
+    _seam(daemon)
+    calls = []
+    real_recheck = daemon._keepalive_recheck
+
+    def spy(reap=False):
+        calls.append(reap)
+        return real_recheck(reap=reap)
+
+    daemon._keepalive_recheck = spy
+    daemon._speak_loop_once()
+    assert calls == [True]
+
+
 def test_recheck_logs_the_first_failure_then_stays_silent(monkeypatch, capsys):
     """A silent swallow at 10 Hz is undiagnosable; a traceback at 10 Hz is a log
     flood. Fire once, like _witness_alarmed."""

@@ -126,6 +126,85 @@ def test_a_held_control_cue_on_a_background_stream_preempts_a_live_speaker():
     )
 
 
+def test_current_item_is_claimed_while_a_control_cue_is_mid_play():
+    """The claim under the lock (self._state._current_item = item) is a THIRD
+    PARTY's (e.g. a concurrent STATUS query's) only view of "what's playing"
+    while a control cue is on the wire -- note_spoken resets it to None right
+    after, so the window only shows up inside speak() itself."""
+    daemon, _, speaker, sessions, _ = make_daemon(foreground="A")
+    sessions.register("B", cwd="/x/bravo")
+    daemon._stream("B").stopped = True
+    sessions.set_speaker(None)
+    daemon._enqueue("B", "prose", "bravo.", False, control_cue=True)
+    seen = []
+    orig_speak = speaker.speak
+
+    def spying_speak(text=None, audio_path=None, cancel_epoch=None, voice=None):
+        seen.append(daemon._state._current_item)
+        return orig_speak(text=text, audio_path=audio_path,
+                          cancel_epoch=cancel_epoch, voice=voice)
+
+    speaker.speak = spying_speak
+    daemon._speak_loop_once()
+    assert len(seen) == 1
+    assert seen[0] is not None and seen[0].text == "bravo."
+
+
+def test_a_control_cue_carrying_a_voice_is_actually_spoken_not_swallowed():
+    """catchup.py sets both control_cue=True and voice=voice on every render
+    segment; any of those that drains via the held branch (its destination
+    stream stopped/muted) must reach speaker.speak with a real voice kwarg,
+    not raise and get swallowed into an error earcon."""
+    daemon, _, speaker, sessions, _ = make_daemon(foreground="A")
+    sessions.register("B", cwd="/x/bravo")
+    daemon._stream("B").stopped = True
+    sessions.set_speaker(None)
+    daemon._enqueue("B", "prose", "summary segment", False, control_cue=True,
+                    voice="Alex")
+    daemon._speak_loop_once()
+    assert speaker.spoken == ["summary segment"]
+    assert speaker.earcons == []
+
+
+def test_a_failed_control_cue_prelude_aborts_the_whole_item():
+    """ATOMIC UNIT (the control-cue branch's own docstring rule): a prelude
+    that fails/cancels must abandon the main content too, not speak it
+    anyway."""
+    daemon, _, speaker, sessions, _ = make_daemon(foreground="A")
+    sessions.register("B", cwd="/x/bravo")
+    daemon._stream("B").stopped = True
+    sessions.set_speaker(None)
+    daemon._enqueue("B", "prose", "bravo.", False, control_cue=True,
+                    prelude=("/pre.wav",))
+    calls = []
+
+    def failing_prelude_speak(text=None, audio_path=None, cancel_epoch=None,
+                              voice=None):
+        calls.append((text, audio_path))
+        return False   # the prelude itself fails/is cancelled
+
+    speaker.speak = failing_prelude_speak
+    daemon._speak_loop_once()
+    assert calls == [(None, "/pre.wav")], (
+        "the main content's speak() ran even though the prelude failed"
+    )
+
+
+def test_a_control_cue_carrying_audio_path_is_actually_spoken():
+    """A control cue with a pre-recorded audio segment must reach
+    speaker.speak with that audio_path -- not be dropped to silence."""
+    daemon, _, speaker, sessions, _ = make_daemon(foreground="A")
+    sessions.register("B", cwd="/x/bravo")
+    daemon._stream("B").stopped = True
+    sessions.set_speaker(None)
+    daemon._enqueue("B", "prose", "bravo.", False, control_cue=True,
+                    audio_path="/clip.wav")
+    daemon._speak_loop_once()
+    assert speaker.audio_paths == ["/clip.wav"], (
+        "the control-cue branch's audio_path speak() call never ran"
+    )
+
+
 def test_a_non_stopped_background_stream_is_untouched():
     """KEEP-GREEN sanity check, NOT part of the RED set.
 
