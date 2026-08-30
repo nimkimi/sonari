@@ -93,6 +93,151 @@ def test_history_cap_comes_from_config():
     assert daemon.history._cap == config["history_cap"] == 200
 
 
+def _direct_daemon(**cfg_overrides):
+    """A SpeechDaemon built WITHOUT make_daemon's blanket config, so a
+    NON-DEFAULT config value actually distinguishes real wiring from a
+    hardcoded fallback that happens to coincide with config.DEFAULTS."""
+    from sonari.config import DEFAULTS
+    from sonari.daemon import SpeechDaemon
+    from sonari.sessions import SessionManager
+    from tests.daemon_helpers import FakeSpeaker
+
+    config = {k: (v.copy() if isinstance(v, dict) else v) for k, v in DEFAULTS.items()}
+    config["summarizer"] = "off"
+    config.update(cfg_overrides)
+    daemon = SpeechDaemon(FakeSpeaker(), SessionManager(), config)
+    daemon._voices_provider = lambda: []
+    return daemon
+
+
+def test_history_cap_honors_a_non_default_config_value():
+    """config.DEFAULTS also happens to be 200 (the hardcoded __init__ fallback),
+    so the test above can't distinguish real config wiring from a fallback that
+    coincidentally matches. A non-default value can."""
+    daemon = _direct_daemon(history_cap=42)
+    assert daemon.history._cap == 42
+
+
+def test_backlog_cap_honors_a_non_default_config_value():
+    """Sibling of the history_cap pin above: the ONE existing backlog_cap test
+    (test_daemon_streams.py) sets daemon._backlog_cap directly post-construction,
+    bypassing __init__'s own config.get(...) line entirely."""
+    daemon = _direct_daemon(backlog_cap=42)
+    assert daemon._backlog_cap == 42
+
+
+def test_backlog_cap_is_an_int_not_none_on_default_config():
+    """queue.py treats cap=None as UNBOUNDED. __init__'s int(config.get(...))
+    call must actually run -- a dropped int() coercion would silently make
+    every session's backlog unbounded even under the DEFAULT config."""
+    daemon = _direct_daemon()
+    assert daemon._backlog_cap == 200
+    assert isinstance(daemon._backlog_cap, int)
+
+
+def test_restore_max_age_hours_honors_a_non_default_config_value():
+    """Sibling of the history_cap/backlog_cap pins: restore_max_age_hours also
+    reads via config.get(...) with a hardcoded-24 fallback that config.DEFAULTS
+    coincidentally matches too. Per the staleness check's own comment, the
+    measure is "AT THE LAST SAVE" -- how far the pile's newest entry trails a
+    FRESH saved_wall, i.e. a session untouched across restarts while the file
+    keeps getting re-saved. A 2h-untouched pile survives the DEFAULT (24h)
+    window but must be DROPPED under a configured, aggressive 1h window --
+    round-tripped through the real StateStore (_restore_state reads no
+    argument; it loads from self._store)."""
+    import time
+
+    daemon = _direct_daemon(restore_max_age_hours=1)
+    fresh_save = time.time()
+    stale_entry = fresh_save - 2 * 3600.0   # untouched for 2h as of THIS save
+    data = {
+        "version": 1,
+        "sessions": {},
+        "streams": {},
+        "history": {
+            "ghost": {
+                "msg_id": 1, "group_seq": 1, "turn_id": 1,
+                "entries": [{"text": "hi", "kind": "prose", "msg_id": 1,
+                            "seq": 0, "turn_id": 0, "heard": False,
+                            "wall_stamp": stale_entry}],
+            },
+        },
+        "saved_wall": fresh_save,
+        "next_id": 5,
+    }
+    daemon._store.save(data)
+    daemon._restore_state()
+    assert daemon.history.session_ids() == []
+
+
+# --- _installed_voices: every OTHER test masks this via make_daemon's blanket
+# `_voices_provider = lambda: []` hermeticity override (SP5), so the real
+# provider/cache branches below have never run under test. -----------------
+
+class _FakeTts:
+    def __init__(self, voices=None, raises=False):
+        self._voices = voices if voices is not None else ["Alex", "Samantha"]
+        self._raises = raises
+        self.calls = 0
+
+    def list_voices(self):
+        self.calls += 1
+        if self._raises:
+            raise RuntimeError("say -v ? failed")
+        return self._voices
+
+
+class _FakePlatform:
+    def __init__(self, tts):
+        self.tts = tts
+
+
+def _pristine_voices_daemon(**cfg_overrides):
+    """Like _direct_daemon, but does NOT touch _voices_provider/_voices_cache
+    after construction -- exercises the raw __init__ defaults, which
+    _direct_daemon (and make_daemon) both blanket-override for hermeticity
+    before any test ever sees this path."""
+    from sonari.config import DEFAULTS
+    from sonari.daemon import SpeechDaemon
+    from sonari.sessions import SessionManager
+    from tests.daemon_helpers import FakeSpeaker
+
+    config = {k: (v.copy() if isinstance(v, dict) else v) for k, v in DEFAULTS.items()}
+    config["summarizer"] = "off"
+    config.update(cfg_overrides)
+    return SpeechDaemon(FakeSpeaker(), SessionManager(), config)
+
+
+def test_installed_voices_uses_the_provider_override_not_the_cache_path(monkeypatch):
+    daemon = _direct_daemon()
+    daemon._voices_provider = lambda: ["Provided"]
+    tts = _FakeTts()
+    monkeypatch.setattr("sonari.platform.get_platform", lambda: _FakePlatform(tts))
+    assert daemon._installed_voices() == ["Provided"]
+    assert tts.calls == 0   # the provider branch must never reach list_voices()
+
+
+def test_installed_voices_provider_and_cache_start_unset_and_populate(monkeypatch):
+    """__init__'s PRISTINE defaults, nothing overwriting them afterward."""
+    daemon = _pristine_voices_daemon()
+    assert daemon._voices_provider is None
+    assert daemon._voices_cache is None
+    tts = _FakeTts(voices=["Alex", "Samantha"])
+    monkeypatch.setattr("sonari.platform.get_platform", lambda: _FakePlatform(tts))
+    assert daemon._installed_voices() == ["Alex", "Samantha"]
+    assert tts.calls == 1
+    # Second call reuses the cache -- list_voices() must not run again.
+    assert daemon._installed_voices() == ["Alex", "Samantha"]
+    assert tts.calls == 1
+
+
+def test_installed_voices_falls_back_to_empty_list_on_a_raising_backend(monkeypatch):
+    daemon = _pristine_voices_daemon()
+    tts = _FakeTts(raises=True)
+    monkeypatch.setattr("sonari.platform.get_platform", lambda: _FakePlatform(tts))
+    assert daemon._installed_voices() == []
+
+
 # --- per-stream accumulation (was: voice continuity / capture) --------------
 
 # Removed test_foreground_session_acquires_free_voice: voice-acquisition concept
