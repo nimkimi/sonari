@@ -117,12 +117,14 @@ class MacHotkeyBackend:
         #  - between-response nav = ⌃⌘↑ / ⌃⌘↓ (frees the old ⌃⌘⇧←/→ chord),
         #  - the session chooser  = ⌃⌘Tab (step next) / ⌃⌘⇧Tab (step prev); digits/commit/
         #    cancel are hotkeyd-FSM-internal, not keymap actions.
+        #  - pile-skip = ⌃⌘⇧↓ (Decision 5, 2026-08-30: drain the pile, stay quiet)
         base = list(self.default_mods())
         return {
             "nav_prev_response": {"key": "up", "mods": list(base)},
             "nav_next_response": {"key": "down", "mods": list(base)},
             "chooser_step_next": {"key": "tab", "mods": list(base)},
             "chooser_step_prev": {"key": "tab", "mods": base + ["shift"]},
+            "skip_pile": {"key": "down", "mods": base + ["shift"]},
         }
 
     def reload(self, dispatch=None) -> None:

@@ -154,12 +154,12 @@ permission is needed.
 | Ctrl+Cmd+- | Speak slower |
 | Ctrl+Cmd+O | Re-speak the pending question's options |
 | Ctrl+Cmd+V | Cycle verbosity: everything / medium / quiet |
+| Ctrl+Cmd+Shift+↓ | Settle the unheard backlog without hearing it |
 
 Available but **unbound by default** (bind via `~/.sonari/keymap.json`):
 
 | Action | Effect | Suggested binding |
 |---|---|---|
-| `skip_pile` | Settle the unheard backlog without hearing it | Ctrl+Cmd+Shift+↓ |
 | `catch_up` | Hear a summary of the unheard backlog | Ctrl+Cmd+L |
 | `learn_mode` | Toggle learn mode: keys speak what they do instead of doing it | — |
 | `query_actions` | Speak the actions available right now | — |

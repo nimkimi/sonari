@@ -330,7 +330,7 @@ def test_keymap_listing_is_human(mac, capsys):
     control._cmd_keymap(_Args(action=None, value=None))
     out = capsys.readouterr().out
     assert "Where am I?" in out and "Ctrl+Cmd+W" in out and "where_am_i" in out
-    assert "unbound" in out          # catch_up/skip_pile/learn_mode/query_actions
+    assert "unbound" in out          # catch_up/learn_mode/query_actions
     assert "Ctrl+Cmd+L" in out       # proposed chord surfaces
 
 
