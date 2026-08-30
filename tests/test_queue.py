@@ -252,3 +252,12 @@ def test_head_through_mute_is_false_when_empty_and_survives_a_concurrent_clear()
 
     q._items = VanishingDeque([SpeechItem(1, "s", "prose", "x", False, through_mute=True)])
     assert q.head_through_mute() is False
+
+
+def test_speech_item_is_not_through_mute_by_default():
+    """The mute-safe default is load-bearing API: any construction site that
+    omits through_mute must get an item the stopped-speaker hold KEEPS —
+    a truthy (or even None-y) default would let future bare constructions
+    speak through a mute by omission."""
+    item = SpeechItem(id=1, session="s", kind="prose", text="hi", is_decision=False)
+    assert item.through_mute is False

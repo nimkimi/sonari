@@ -398,3 +398,30 @@ def test_manager_lock_is_never_held_across_a_child_reap():
     run(lambda mgr: mgr.stop())
     run(lambda mgr: mgr.set_enabled(False))
     run(expire_hold)
+
+
+def test_failed_spawn_paces_the_tick_retry_by_backoff():
+    """A spawn that cannot even START must pace the tick path's retry by
+    BACKOFF_S, exactly like an observed fast death: _spawn_locked's except
+    branch stamps _last_death with the clock. Losing that stamp would let
+    tick() re-attempt the broken spawn on the very next tick — a 10 Hz
+    fork storm racing GIVEUP_N instead of one paced strike per second."""
+    FakeTimer.instances = []
+    attempts = []
+    clock = {"t": 10.0}
+
+    def popen(cmd):
+        attempts.append(cmd)
+        raise OSError("afplay missing")
+
+    mgr = KeepAliveManager(popen=popen, timer_factory=FakeTimer,
+                           clock=lambda: clock["t"])
+    mgr.set_active(True)                 # hot path tries once, fails
+    assert len(attempts) == 1
+    assert mgr.status() == "running"     # one strike is not degraded
+    clock["t"] = 10.5                    # inside BACKOFF_S of the failure
+    mgr.tick()
+    assert len(attempts) == 1            # paced: the failure stamped _last_death
+    clock["t"] = 11.0                    # backoff elapsed
+    mgr.tick()
+    assert len(attempts) == 2            # retry resumes on schedule
