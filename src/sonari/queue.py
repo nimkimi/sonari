@@ -147,8 +147,9 @@ class SpeechQueue:
         Peeked OUTSIDE the daemon lock (like the `st0.stopped` read beside its
         caller), so a handler's clear()/remove_where() can empty or rebind the
         deque between the truthiness check and the index -- the same race
-        pop_next() guards. A lost race reads as "nothing sanctioned"; the loop
-        re-checks under the lock before it pops."""
+        pop_next() guards. A lost race reads as "nothing sanctioned"; and the
+        loop's locked pop re-checks the popped item anyway, putting back
+        anything that is not a through-mute item on a stopped speaker."""
         try:
             return self._items[0].through_mute
         except IndexError:
