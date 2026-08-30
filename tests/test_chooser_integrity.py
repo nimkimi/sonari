@@ -4,8 +4,6 @@ deliberately left.
 See /Users/Nima.Hakimi/projects/private/claude-tts/scratchpad/e3-review/test-audit/HUNT-RESULTS.json
 finding 5 for the full adjudication.
 """
-import pytest
-
 from tests.daemon_helpers import make_daemon
 from sonari.protocol import MsgType, PROTOCOL_VERSION
 
@@ -14,14 +12,6 @@ def msg(t, session, **kw):
     return {"v": PROTOCOL_VERSION, "type": t, "session": session, **kw}
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="BUG-4 (new-in-receipts): committing the chooser onto a live "
-           "session does not stop a muted session's read-through-mute "
-           "backlog from continuing to speak, unattributed, ahead of and "
-           "behind the landing cue; awaiting owner fix decision -- see HUNT "
-           "dossier finding 5.",
-)
 def test_bug4_chooser_commit_onto_live_session_leaks_the_muted_sessions_backlog():
     """BUG-4 (CONFIRMED, finding 5, severity high).
 

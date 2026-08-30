@@ -370,3 +370,98 @@ def test_a_crossed_jump_decision_names_the_folder_on_a_muted_target():
         "the crossed jump named no folder, so the voice moved silently: "
         "{0}".format(speaker.spoken)
     )
+
+
+# --- Fix wave (BUG-1/3/4/6): a read through the mute is ordinary content ------
+# The replayed content rides SpeechItem.through_mute and is delivered by the
+# ORDINARY speaker-path pop while its stream is the speaker -- never by the
+# held control-cue branch. These three pin the compositions that distinguish
+# the two paths: a cut mid-read, live prose landing behind the read, and the
+# post-read hold.
+
+
+def _seed_two_turns(daemon, sid, n_old=3):
+    for i in range(n_old):
+        daemon.history.record(sid, "prose", "old line {0}".format(i))
+        daemon.history.end_message(sid)
+    daemon.history.start_turn(sid)
+    daemon.history.record(sid, "prose", "the newest line")
+    daemon.history.end_message(sid)
+
+
+def test_skip_mid_muted_read_drops_the_cut_item_and_continues_the_read():
+    """A read through the mute is one deliberate read: ⌃⌘. (SKIP) skips the
+    item in flight and the read goes on with the next one -- the cut item is
+    never replayed, not by the loop (through_mute items never re-queue on a
+    cut) and not by ⌃⌘R (a cut item is never captured; the line after it is).
+    """
+    daemon, _, speaker, sessions, _ = make_daemon(foreground="B")
+    _muted(daemon, sessions, "B", "/x/bravo")
+    _seed_two_turns(daemon, "B")
+    daemon.handle_message(_msg(MsgType.NAV, "B", to="prev_response"))
+    daemon._speak_loop_once()          # "Oldest response."
+    daemon._speak_loop_once()          # "old line 0"
+    speaker.spoken.clear()
+    # Simulate ⌃⌘. landing while "old line 1" is in flight. The FakeSpeaker
+    # completes synchronously and never inspects cancel_epoch, so a pre-pop
+    # cancel() is invisible to it; `complete = False` for exactly this one
+    # tick is the fake's honest cut seam (speak() still records the text, so
+    # the item shows in .spoken once -- claimed, cut, not completed).
+    speaker.complete = False
+    daemon._speak_loop_once()          # "old line 1" claimed, cut -> dropped, not re-queued
+    speaker.complete = True
+    for _ in range(4):
+        daemon._speak_loop_once()
+    assert speaker.spoken.count("old line 1") == 1, speaker.spoken
+    assert "old line 2" in speaker.spoken
+    assert daemon._last_utterance == ("old line 2", None), (
+        "⌃⌘R would replay the wrong line after a skip mid-read: {0}".format(
+            daemon._last_utterance
+        )
+    )
+
+
+def test_prose_arriving_behind_a_muted_read_stays_muted():
+    """Only the replayed content is sanctioned. Live prose that lands in the
+    muted session's queue BEHIND the replay is still muted output: after the
+    replay drains, the loop holds and never reads it."""
+    daemon, _, speaker, sessions, _ = make_daemon(foreground="B")
+    _muted(daemon, sessions, "B", "/x/bravo")
+    _seed_two_turns(daemon, "B", n_old=2)
+    daemon.handle_message(_msg(MsgType.NAV, "B", to="prev_response"))
+    daemon._enqueue("B", "prose", "fresh muted output", False, forward=True)
+    queued = list(daemon._stream("B").queue._items)
+    assert [it.text for it in queued] == [
+        "Oldest response.", "old line 0", "old line 1", "fresh muted output"]
+    # The sanction is per item: the orientation cue is the press's answer (a
+    # control cue), the two replayed lines are the read's content, and the
+    # live prose behind them is neither.
+    assert [it.control_cue for it in queued] == [True, False, False, False]
+    assert [it.through_mute for it in queued] == [False, True, True, False]
+    for _ in range(8):
+        daemon._speak_loop_once()
+    assert "old line 1" in speaker.spoken
+    assert "fresh muted output" not in speaker.spoken
+    assert daemon._stream("B").stopped is True
+
+
+def test_voice_holds_on_the_muted_session_after_the_read_drains():
+    """Byte-identical post-read state: the voice stays held on the muted
+    session (voice_state 'flowing', speaker stopped) -- keep-going must NOT
+    drift the voice off a stopped speaker just because its queue ran dry.
+    And the read was delivered as B's OWN content: B is on record as the
+    last-spoken session, so a later switch to alpha will be prefixed."""
+    daemon, _, speaker, sessions, _ = make_daemon(foreground="B")
+    sessions.register("A", cwd="/x/alpha")
+    _muted(daemon, sessions, "B", "/x/bravo")
+    _seed_two_turns(daemon, "B", n_old=1)
+    daemon._enqueue("A", "prose", "alpha has news", False)
+    daemon.handle_message(_msg(MsgType.NAV, "B", to="prev_response"))
+    for _ in range(6):
+        daemon._speak_loop_once()
+    assert "old line 0" in speaker.spoken
+    assert sessions.speaker() == "B"
+    assert "alpha has news" not in speaker.spoken
+    assert daemon._last_spoken_session == "B", (
+        "the read was not delivered through the ordinary (attributed) path"
+    )

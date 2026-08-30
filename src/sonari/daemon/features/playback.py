@@ -215,6 +215,10 @@ def on_stop_all(ctx, msg):
         # above -- an armed-but-undelivered flag must not survive the very
         # stop that falsifies it.
         st.announce_resume = False
+        # BUG-3: a read through the mute is NOT exempt from the master quiet.
+        # Drop its queued remainder here, under the lock; the in-flight item
+        # (if any) is cut by the cancel below and never re-queued.
+        ctx.host._end_through_mute(st)
     ctx.host.voice_state = "stopped-all"             # SPEC §6/§270: every session muted
     if ctx.host._current_item is not None:
         ctx.host.speaker.cancel()
@@ -360,6 +364,7 @@ def on_repeat_last(ctx, msg):
         # enqueue site subject to the enqueue-time reasoning above.
         host._enqueue(cur.session, cur.kind, cur.text, cur.is_decision,
                       entry=entry, control_cue=cur.control_cue,
+                      through_mute=cur.through_mute,
                       names_session=cur.names_session,
                       audio_path=cur.audio_path, forward=cur.forward, at_front=True,
                       prelude=cur.prelude)

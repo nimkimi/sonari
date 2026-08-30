@@ -523,6 +523,7 @@ class SpeechDaemon:
 
     def _enqueue(self, session: str, kind: str, text: str, is_decision: bool,
                  entry=None, control_cue: bool = False,
+                 through_mute: bool = False,
                  at_front: bool = False,
                  names_session: bool = False, audio_path=None,
                  forward: bool = False, voice=None, render_id=None,
@@ -537,6 +538,7 @@ class SpeechDaemon:
             text=text,
             is_decision=is_decision,
             control_cue=control_cue,
+            through_mute=through_mute,
             names_session=names_session,
             audio_path=audio_path,
             forward=forward,
@@ -599,6 +601,13 @@ class SpeechDaemon:
     def _drop_pending(self, items) -> None:
         for it in items:
             self._state._pending_heard.pop(it.id, None)
+
+    def _end_through_mute(self, st) -> None:
+        """Revoke a read-through-mute on *st*: drop its queued remainder. The
+        master quiet (⌃⌘M) calls this for every stream -- under stop-all
+        NOTHING may speak but the acknowledgment (R7 'lasting quiet'). Caller
+        holds self._lock (handlers run under the dispatch transaction)."""
+        self._drop_pending(st.queue.remove_where(lambda it: it.through_mute))
 
     def _spearcon_path(self, folder) -> "str | None":
         """The cached spearcon audio file for *folder*'s short label, or None when no
@@ -1382,7 +1391,10 @@ class SpeechDaemon:
         set it covers is now every gesture's answer. Fork-2's commit-onto-muted
         RELEASES the voice and THEN enqueues the landing cue to the muted
         target, so a speaker-scoped scan could never reach its own landing cue
-        — probe C1 — which is why the scan was widened.)
+        — probe C1 — which is why the scan was widened.) A deliberate read's
+        CONTENT on a muted session (SpeechItem.through_mute) is not a control
+        cue; the ordinary pop delivers it while that stream is the speaker
+        (see the hold check).
 
         SP1: speaker() == foreground(); SP2 keep-going advances speaker()
         independently."""
@@ -1429,9 +1441,12 @@ class SpeechDaemon:
             return
         fg0 = self.sessions.speaker()
         st0 = self._state._streams.get(fg0)
-        if st0 is not None and st0.stopped:
-            # Held: no control cue anywhere -- wait until woken (a new cue,
-            # a start, or a stream change).
+        if st0 is not None and st0.stopped and not st0.queue.head_through_mute():
+            # Held: no control cue anywhere and no sanctioned read at the
+            # head -- wait until woken (a new cue, a start, a stream change).
+            # A through-mute head is a deliberate read's own content: it
+            # pops below through the ORDINARY path (attributed, captured for
+            # repeat, stoppable), never through the held scan above.
             self._state._wake.wait(self._poll_interval)
             self._state._wake.clear()
             return
@@ -1449,7 +1464,18 @@ class SpeechDaemon:
                 # stream is left exactly as it was.
                 fg, st = None, None
             item = st.queue.pop_next() if st is not None else None
-            if item is None and _stream_quiescent(st) and self._state._voice_state == "flowing":
+            held = False
+            if st is not None and st.stopped and (item is None or not item.through_mute):
+                # Re-check INSIDE the lock: a clear/stop can land between the
+                # hold check above and this pop. A stopped speaker yields only
+                # its through-mute head; anything else goes back and the loop
+                # holds -- keep-going must never drift the voice off a stopped
+                # speaker just because its sanctioned read ran dry.
+                if item is not None:
+                    st.queue.enqueue_front(item)
+                item = None
+                held = True
+            if item is None and not held and _stream_quiescent(st) and self._state._voice_state == "flowing":
                 # KEEP-GOING (M1): the speaker is at its live edge and fully idle.
                 # Advance the VOICE (only _speaker) to the longest-waiting eligible
                 # background session and pop ITS oldest item — scan+select+set_speaker+
@@ -1558,8 +1584,11 @@ class SpeechDaemon:
             # clears the stream's queue; checking outside let a FLUSH land between
             # check and enqueue_front, resurrecting a flushed item. Re-queue when the
             # spoken item's OWN session got stopped mid-utterance (⌃⌘S on the
-            # foreground, or ⌃⌘M) so resume picks back up here.
-            if not completed and self._stream(item.session).stopped:
+            # foreground, or ⌃⌘M) so resume picks back up here. A through-mute
+            # item is never re-queued: a cut (skip, stop-all, a barge-in) ends
+            # that item of the read -- re-queuing it would replay it through
+            # the mute on the next tick.
+            if not completed and self._stream(item.session).stopped and not item.through_mute:
                 self._state._current_item = None
                 self._stream(item.session).queue.enqueue_front(item)
                 self._state._last_spoken_session = prev

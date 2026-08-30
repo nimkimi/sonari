@@ -4,8 +4,6 @@ after a muted read, with no cue that it is stale.
 See /Users/Nima.Hakimi/projects/private/claude-tts/scratchpad/e3-review/test-audit/HUNT-RESULTS.json
 finding 6 for the full adjudication.
 """
-import pytest
-
 from tests.daemon_helpers import make_daemon
 from sonari.protocol import MsgType, PROTOCOL_VERSION
 
@@ -14,13 +12,6 @@ def msg(t, session, **kw):
     return {"v": PROTOCOL_VERSION, "type": t, "session": session, **kw}
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="BUG-6 (new-in-receipts): ctrl-cmd-R re-speaks a stale pre-mute "
-           "utterance instead of the content a muted read just delivered, "
-           "with no cue that it is stale; awaiting owner fix decision -- see "
-           "HUNT dossier finding 6.",
-)
 def test_bug6_repeat_after_a_muted_read_answers_with_a_stale_pre_mute_utterance():
     """BUG-6 (CONFIRMED, finding 6, severity medium).
 
