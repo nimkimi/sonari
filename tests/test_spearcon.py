@@ -389,3 +389,68 @@ def test_pregenerate_warms_the_label_set_of_one_published_snapshot(tmp_path):
     assert warmed == {"backend", "frontend"}, (
         "pregenerate skipped a label because it tested the cache under a voice it "
         "was not asked about: {0}".format(warmed))
+# ---------------------------------------------------------------------------
+# Mutation-gate survivors (fw/mut-spearcon): pins for behavior the existing
+# suite exercised only indirectly.
+# ---------------------------------------------------------------------------
+
+def test_path_for_explicit_none_voice_keys_system_default_not_published(tmp_path):
+    """_PUBLISHED is a distinct sentinel object, never None -- None is a REAL
+    voice value (say's system default). An explicit path_for(label, None) must
+    key under the system default, not silently fall back to whatever voice is
+    currently published."""
+    import hashlib
+    cache = SpearconCache(tmp_path, voice="Samantha", rate=525, voice_lister=_fake_voice_lister)
+    published = cache.path_for("backend")
+    explicit_default = cache.path_for("backend", None)
+    assert explicit_default != published
+    expected_hex = hashlib.sha256("|525|backend".encode("utf-8")).hexdigest()[:16]
+    assert explicit_default == tmp_path / (expected_hex + ".aiff")
+
+
+def test_voice_availability_keeps_scanning_past_a_malformed_line():
+    """A line with fewer than 2 whitespace-separated tokens (before the '#') is
+    skipped, not treated as end-of-listing -- a single malformed line must never
+    hide every voice after it."""
+    from sonari.spearcon import _voice_is_available
+    lister = lambda: "SomeWeirdLine\nAlex                en_US    # Hi.\n"  # noqa: E731
+    assert _voice_is_available("Alex", lister) is True
+
+
+_VOICE_LIST_PREMIUM = "Ava (Premium)       en_US    # Hi.\n"
+
+
+def test_voice_availability_matches_premium_bare_name():
+    """`sonari voice` lists Premium voices bare (qualifier stripped), same rule
+    as (Enhanced)."""
+    from sonari.spearcon import _voice_is_available
+    lister = lambda: _VOICE_LIST_PREMIUM  # noqa: E731
+    assert _voice_is_available("Ava", lister) is True
+
+
+def test_default_rate_is_525(tmp_path):
+    calls, popen = _recording()
+    cache = SpearconCache(tmp_path, voice="Samantha", popen=popen, voice_lister=_fake_voice_lister)
+    cache.generate("backend")
+    assert "-r 525" in calls[0][2]
+
+
+def test_key_uses_exact_pipe_delimited_voice_rate_label_format(tmp_path):
+    """Module docstring: keying is content-addressed sha256 of
+    voice|rate|short_label -- exercised through the public path_for surface."""
+    import hashlib
+    cache = SpearconCache(tmp_path, voice="Samantha", rate=525, voice_lister=_fake_voice_lister)
+    expected_hex = hashlib.sha256("Samantha|525|backend".encode("utf-8")).hexdigest()[:16]
+    assert cache.path_for("backend") == tmp_path / (expected_hex + ".aiff")
+
+
+def test_generate_on_unrenderable_cache_never_spawns_even_with_a_label(tmp_path):
+    """generate()'s guard is `not short or not renderable` -- either alone must
+    bail before ever touching self._dir or spawning `say`. A Kokoro-voiced
+    (unrenderable) cache with a real label must still spawn nothing."""
+    calls, popen = _recording()
+    cache = SpearconCache(tmp_path, voice="af_heart", rate=525, popen=popen,
+                          voice_lister=lambda: "Samantha en_US # x\n")
+    assert cache.renderable is False
+    cache.generate("backend")
+    assert calls == []
