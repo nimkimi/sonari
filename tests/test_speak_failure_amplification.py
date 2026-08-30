@@ -155,6 +155,43 @@ def test_the_failure_word_returns_once_speech_recovers(monkeypatch):
         "a recovered-then-broken session was left silent: {0!r}".format(queued))
 
 
+def test_a_second_failures_word_carries_no_stale_hint_suffix(monkeypatch):
+    """hint defaults to "" for every failure after the FIRST (should_fire is a
+    one-shot per daemon lifetime, never re-armed in production) -- a
+    corrupted default would literally speak "...kept unheard.XXXX", garbage
+    appended to real spoken content, on every failure from the second
+    onward."""
+    daemon, queue, speaker, *_ = make_daemon(foreground="fg")
+    counts = _always_failing(daemon, speaker, monkeypatch)
+    broken = {"yes": True}
+    original = speaker.speak
+
+    def flaky(*a, **k):
+        if broken["yes"]:
+            return original(*a, **k)      # raises
+        counts["say"] += 1
+        return True
+
+    monkeypatch.setattr(speaker, "speak", flaky)
+
+    daemon._enqueue("fg", "prose", "one", False)
+    daemon._speak_loop_once()             # first failure: word + hint (spends should_fire)
+
+    broken["yes"] = False
+    daemon._enqueue("fg", "prose", "two", False)
+    daemon._speak_loop_once()             # completes -> re-arms the outstanding suppression
+
+    broken["yes"] = True
+    daemon._enqueue("fg", "prose", "three", False)
+    daemon._speak_loop_once()             # SECOND failure -- must carry NO hint
+
+    queued = [i.text for i in queue._items]
+    failure_words = [t for t in queued if t and t.startswith(SPEAK_FAILURE_WORD)]
+    assert failure_words, "the second failure's word never landed: {0!r}".format(queued)
+    assert failure_words[-1] == SPEAK_FAILURE_WORD, (
+        "a spent hint budget still appended stray text: {0!r}".format(failure_words[-1]))
+
+
 def test_the_try_doctor_hint_is_not_burned_by_a_suppressed_failure(monkeypatch):
     """The hint fires once per class for the lifetime of the daemon (nothing in
     production calls `FaultCue.note_success`). A suppressed failure enqueues no

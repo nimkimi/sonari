@@ -1,5 +1,6 @@
 import threading
 
+from sonari.queue import SpeechItem
 from tests.daemon_helpers import make_daemon
 
 
@@ -140,6 +141,26 @@ def test_ended_render_completion_clears_bundle_so_next_press_starts_fresh():
     _drain(daemon)
     assert "Cancelled." not in speaker.spoken
     assert any("Catching up" in s for s in speaker.spoken)
+
+
+def test_ended_catchup_render_does_not_burn_the_frontier():
+    """cu.get("ended") gates the burn (the comment's own words: "Burn UNLESS
+    the session ended mid-prep") -- a render whose target ended has nothing
+    left to burn, but the bundle must still clear either way so a spurious
+    next-press cancel can't strand it."""
+    daemon, queue, speaker, sessions, config = make_daemon()
+    sessions.set_foreground("fg", cwd="/x/r")
+    daemon.history.record("fg", "prose", "b.")
+    daemon._catchup = {"id": 1, "target": "fg", "folder": "r",
+                       "slice_end": (5, 0), "digest": "x",
+                       "cancel": threading.Event(), "phase": "rendering",
+                       "render_id": 99, "ended": True, "ack_id": None}
+    item = SpeechItem(id=1, session="fg", kind="prose", text="body",
+                      is_decision=False, render_id=99, catchup_burn=True,
+                      forward=False)
+    daemon.note_spoken(item, True)
+    assert daemon._stream("fg").frontier is None    # NOT burned -- ended mid-render
+    assert daemon._catchup is None                   # bundle still cleared
 
 
 def test_where_am_i_barge_in_mid_render_leaves_no_orphan_fragment():
