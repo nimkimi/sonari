@@ -146,9 +146,21 @@ territory. `features` rc=1 with 121 survivors; `host` 535 killed / 146 survived 
 mutants were ever in-hunk and the hunk lane covers all of those, so finishing it meant ~9
 more hours mutating code this branch never wrote.
 
-## Owed
+## The incremental lane — CLEAN
 
-The hunk lane ran at tip `b894543`. Commits after it (`a71a6d7`'s two-line drop plus the
-adjudication's test-only merges) are NOT covered; an incremental hunk lane over the final
-tip's added lines is owed. Re-run `tools/fw_hunk_lane.sh <final-tip>`, or point its synthetic
-base at `b894543` first to mutate only the new lines.
+The first lane ran at tip `b894543`, so `a71a6d7`'s two-line drop, `pregenerate`'s snapshot
+and the comment corrections were not covered by it. A second, incremental lane closed that:
+
+```
+fw_hunk_lane.sh 67bfbc4 b894543 hunks-inc
+MUTATION-GATE lane=hunks-inc tip=67bfbc4 killed=4 survived=0 timeout=0 suspicious=0 untested=0 rc=0
+```
+
+33 added lines across `playback.py`, `host.py` and `spearcon.py`, patch parse cross-checked,
+262s, residue 0 — **4 mutants, all killed, nothing survived.** The pins written for those
+commits (the drop-doctrine boundary in `test_dead_stream_voice.py` and `pregenerate`'s warm
+set in `test_spearcon.py`) hold.
+
+**Together the two lanes cover every line this branch adds, and the gate is closed:**
+234 mutants, 174 killed by the suite as it stood, 47 more killed by new pins, 13 proven
+equivalent with a per-id proof, 0 unaccounted.
