@@ -8,6 +8,8 @@ reporting a voice he does not use. Meanwhile a config voice that is GONE makes
 `say` exit non-zero on every utterance: total silence, green doctor.
 Spec: docs/superpowers/specs/2026-08-28-receipts-design.md 6.3.
 """
+from unittest import mock
+
 from sonari.cli.doctor import _voice_row
 
 
@@ -42,9 +44,40 @@ def test_voice_row_fails_open_on_an_unreadable_listing():
         raise OSError("say: not found")
 
     name, ok, detail = _voice_row({"voice": "Voice 1"}, list_voices=boom)
+    assert name == "voice", name
     assert ok is True
     assert detail == "voice listing unavailable"
     assert _voice_row({"voice": "Voice 1"}, list_voices=lambda: [])[1] is True
+
+
+def test_voice_row_falls_back_to_load_config_when_status_has_no_voice_key():
+    """STATUS carries no 'voice' key (e.g. daemon unreachable, or a
+    pre-existing daemon that predates the field) -- the row must then read
+    the CONFIGURED voice from load_config(), not silently report "system
+    default". Untested until now: no doctor test ever mocked load_config with
+    a real configured voice."""
+    with mock.patch("sonari.config.load_config", return_value={"voice": "Ghost"}):
+        name, ok, detail = _voice_row({}, list_voices=lambda: ["Real1"])
+    assert (name, ok) == ("voice", False)
+    assert "Ghost" in detail
+
+
+def test_voice_row_production_wiring_uses_the_real_platforms_list_voices():
+    """Every OTHER _voice_row test passes list_voices= explicitly, so the
+    PRODUCTION default-wiring (list_voices=None -> get_platform().tts.list_voices)
+    is never exercised by any doctor()-level test. If this wiring silently
+    breaks, the entire voice check always fail-opens in real use."""
+    class FakeTts:
+        def list_voices(self):
+            return ["Real1"]
+
+    class FakePlatform:
+        tts = FakeTts()
+
+    with mock.patch("sonari.platform.get_platform", return_value=FakePlatform()):
+        name, ok, detail = _voice_row({"voice": "Ghost"})
+    assert (name, ok) == ("voice", False)
+    assert "Ghost" in detail
 
 
 def test_enhanced_voice_row_is_gone():

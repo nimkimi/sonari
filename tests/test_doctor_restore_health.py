@@ -57,6 +57,22 @@ def test_restore_health_names_a_singular_session(tmp_path):
     assert detail.startswith("1 session,")
 
 
+def test_restore_health_reports_the_exact_age_in_hours(tmp_path):
+    """age_h's formula and divisor are otherwise unpinned -- only the session
+    count substring is checked elsewhere, never the age text itself."""
+    import os
+    import time as time_mod
+
+    good = {"version": persistence.STATE_VERSION, "sessions": {"a": {}, "b": {}}}
+    state = tmp_path / "state.json"
+    state.write_text(json.dumps(good), encoding="utf-8")
+    old = time_mod.time() - 240 * 3600.0
+    os.utime(state, (old, old))
+    ok, detail = _rows(tmp_path, good, write=False)["restore health"]
+    assert ok is True
+    assert "240.0h ago" in detail, detail
+
+
 def test_restore_health_names_plural_sessions(tmp_path):
     good = {"version": persistence.STATE_VERSION,
             "sessions": {"a": {}, "b": {}}}

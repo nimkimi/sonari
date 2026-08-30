@@ -235,6 +235,205 @@ def test_doctor_probes_neural_health_at_most_once_per_run(monkeypatch):
     assert len(calls) == 1
 
 
+def test_sonari_dir_writable_except_branch_reports_unhealthy_under_the_right_name():
+    """A crash inside ensure_sonari_dir() (disk full, permissions) must render
+    this row FALSE under its own name -- not silently green, and not vanished
+    from the dict (both would defeat downstream checkmeta lookups by name)."""
+    _, patches = _patches()
+    patches[2] = mock.patch("sonari.paths.ensure_sonari_dir",
+                            side_effect=OSError("disk full"))
+    d = _as_dict(_run(patches))
+    assert d["SONARI_DIR writable"] == (False, "error: disk full")
+
+
+def test_doctor_sends_well_formed_ping_and_status_messages():
+    """client.send is mocked with return_value in EVERY other doctor test, so
+    the actual call args -- the wire message shape -- are never asserted
+    anywhere. Covers both outgoing messages: PING (reachability) and STATUS
+    (speech-path liveness)."""
+    from sonari.protocol import PROTOCOL_VERSION, MsgType
+
+    sup = FakeSupervisor(
+        rows=[("say", True, "/usr/bin/say")],
+        hooks_row=("hooks installed", True, "/plug/hooks/hooks.json"),
+    )
+    with mock.patch.object(cli, "_platform", lambda: fake_platform(supervisor=sup)), \
+         mock.patch("os.access", return_value=True), \
+         mock.patch("sonari.paths.ensure_sonari_dir"), \
+         mock.patch("sonari.client.send", return_value={"ok": True}) as send, \
+         mock.patch("sonari.install_record.read_install_record",
+                    return_value={"app_path": "/home/u/.sonari/app"}), \
+         mock.patch("os.path.exists", return_value=True):
+        cli.doctor.doctor()
+    assert send.call_count >= 2
+    ping_args, ping_kwargs = send.call_args_list[0]
+    assert ping_args[0]["v"] == PROTOCOL_VERSION
+    assert ping_args[0]["type"] == MsgType.PING
+    assert ping_kwargs["expect_reply"] is True
+    status_args, status_kwargs = send.call_args_list[1]
+    assert status_args[0]["v"] == PROTOCOL_VERSION
+    assert status_args[0]["type"] == MsgType.STATUS
+    assert status_kwargs["expect_reply"] is True
+
+
+def test_daemon_socket_is_unhealthy_when_the_reply_is_not_ok():
+    """Every other doctor test's client.send returns exactly {'ok': True}. A
+    truthy-but-not-ok reply (e.g. a malformed/stale {'ok': False}) must not be
+    misread as a healthy daemon -- and the row must keep its own name and its
+    own False literal in that specific branch."""
+    _, patches = _patches(send={"ok": False})
+    d = _as_dict(_run(patches))
+    assert d["daemon socket"] == (False, "no ok reply from daemon")
+
+
+def test_keepalive_except_branch_reports_unhealthy_under_the_right_name():
+    """A crash inside _keepalive_row() itself (not just an unreachable
+    daemon) must render this row FALSE under its own name -- the systemic
+    except-branch pattern shared by every row in doctor()."""
+    _, patches = _patches()
+    with mock.patch.object(cli.doctor, "_keepalive_row",
+                           side_effect=RuntimeError("boom")):
+        d = _as_dict(_run(patches))
+    assert d["keepalive"] == (False, "error: boom")
+
+
+def test_voice_except_branch_reports_unhealthy_under_the_right_name():
+    """Companion to the keepalive except-branch pin: a crash inside
+    _voice_row() itself must render False under 'voice', not vanish or go
+    green."""
+    _, patches = _patches()
+    with mock.patch.object(cli.doctor, "_voice_row",
+                           side_effect=RuntimeError("boom")):
+        d = _as_dict(_run(patches))
+    assert d["voice"] == (False, "error: boom")
+
+
+def test_reachability_except_branch_reports_unhealthy_under_the_right_name():
+    """Same systemic except-branch pattern, for the supervisor's own
+    reachability_row()."""
+    class RaisingSupervisor(FakeSupervisor):
+        def reachability_row(self):
+            raise RuntimeError("boom")
+
+    sup = RaisingSupervisor(
+        rows=[("say", True, "/usr/bin/say")],
+        hooks_row=("hooks installed", True, "/plug/hooks/hooks.json"),
+    )
+    with mock.patch.object(cli, "_platform", lambda: fake_platform(supervisor=sup)), \
+         mock.patch("os.access", return_value=True), \
+         mock.patch("sonari.paths.ensure_sonari_dir"), \
+         mock.patch("sonari.client.send", return_value={"ok": True}), \
+         mock.patch("sonari.install_record.read_install_record",
+                    return_value={"app_path": "/home/u/.sonari/app"}), \
+         mock.patch("os.path.exists", return_value=True):
+        d = _as_dict(cli.doctor.doctor())
+    assert d["reachability"] == (False, "error: boom")
+
+
+def test_keymap_resolves_row_reports_true_ok_on_success():
+    """Real keymap.resolve_keymap() succeeds against the default keymap; the
+    row's own ok literal and its 'ok' detail string are both otherwise
+    completely unpinned -- only the row's PRESENCE is checked elsewhere."""
+    _, patches = _patches()
+    d = _as_dict(_run(patches))
+    assert d["keymap resolves"] == (True, "ok")
+
+
+def test_keymap_resolves_except_branch_reports_unhealthy_under_the_right_name():
+    """Same systemic except-branch pattern, for keymap.resolve_keymap()."""
+    from sonari import keymap as keymap_mod
+    _, patches = _patches()
+    with mock.patch.object(keymap_mod, "resolve_keymap",
+                           side_effect=RuntimeError("keymap broke")):
+        d = _as_dict(_run(patches))
+    assert d["keymap resolves"] == (False, "error: keymap broke")
+
+
+def test_neural_voices_except_branch_reports_unhealthy_under_the_right_name():
+    """'neural voices' is one of only two entries in checkmeta._WARN -- a
+    mislabeled row here ESCAPES its warn-class exemption (spoken as a hard
+    failure instead of staying a silent-in-speech advisory) AND breaks
+    checkmeta.is_warn lookups."""
+    from sonari.cli import checkmeta
+    _, patches = _patches()
+    with mock.patch.object(kp, "neural_enabled", side_effect=RuntimeError("boom")):
+        d = _as_dict(_run(patches))
+    assert d["neural voices"] == (False, "error: boom")
+    assert checkmeta.is_warn("neural voices") is True
+
+
+def test_python3_row_reports_the_resolved_path():
+    """No existing doctor()-level test checks this row's ok/detail value at
+    all -- only its presence."""
+    _, patches = _patches()
+    with mock.patch("sonari.cli._resolve_python",
+                    return_value="/usr/bin/python3.11"):
+        d = _as_dict(_run(patches))
+    assert d["python3"] == (True, "/usr/bin/python3.11")
+
+
+def test_python3_except_branch_reports_unhealthy_under_the_right_name():
+    """Same systemic except-branch pattern, for _resolve_python()."""
+    _, patches = _patches()
+    with mock.patch("sonari.cli._resolve_python", side_effect=RuntimeError("boom")):
+        d = _as_dict(_run(patches))
+    assert d["python3"] == (False, "error: boom")
+
+
+def test_plugin_path_resolved_against_a_real_filesystem(tmp_path):
+    """Every other doctor test mocks os.path.exists globally to True, which
+    hides a wrong path-join component (a mutated subdirectory or filename)
+    behind an always-true stub. This drives the row against a REAL directory
+    tree instead."""
+    app_dir = tmp_path / "app"
+    (app_dir / "sonari").mkdir(parents=True)
+    (app_dir / "sonari" / "__init__.py").write_text("")
+
+    sup = FakeSupervisor(
+        rows=[("say", True, "/usr/bin/say")],
+        hooks_row=("hooks installed", True, "/plug/hooks/hooks.json"),
+    )
+    with mock.patch.object(cli, "_platform", lambda: fake_platform(supervisor=sup)), \
+         mock.patch("os.access", return_value=True), \
+         mock.patch("sonari.paths.ensure_sonari_dir"), \
+         mock.patch("sonari.client.send", return_value={"ok": True}), \
+         mock.patch("sonari.install_record.read_install_record",
+                    return_value={"app_path": str(app_dir)}):
+        d = _as_dict(cli.doctor.doctor())
+    assert d["plugin path resolved"] == (True, str(app_dir))
+
+
+def test_plugin_path_resolved_is_false_when_the_app_copy_has_no_sonari_package(tmp_path):
+    """Companion to the positive real-filesystem case: the app directory
+    genuinely EXISTS but has no sonari/__init__.py -- ok must still be False
+    (pins the 'and' between bool(init) and os.path.exists(init), not just the
+    two path components)."""
+    app_dir = tmp_path / "app"
+    app_dir.mkdir()
+
+    sup = FakeSupervisor(
+        rows=[("say", True, "/usr/bin/say")],
+        hooks_row=("hooks installed", True, "/plug/hooks/hooks.json"),
+    )
+    with mock.patch.object(cli, "_platform", lambda: fake_platform(supervisor=sup)), \
+         mock.patch("os.access", return_value=True), \
+         mock.patch("sonari.paths.ensure_sonari_dir"), \
+         mock.patch("sonari.client.send", return_value={"ok": True}), \
+         mock.patch("sonari.install_record.read_install_record",
+                    return_value={"app_path": str(app_dir)}):
+        d = _as_dict(cli.doctor.doctor())
+    assert d["plugin path resolved"][0] is False
+
+
+def test_plugin_path_resolved_except_branch_reports_unhealthy_under_the_right_name():
+    """Same systemic except-branch pattern, for install_record.read_install_record()."""
+    _, patches = _patches()
+    patches[4] = mock.patch("sonari.install_record.read_install_record",
+                            side_effect=RuntimeError("boom"))
+    d = _as_dict(_run(patches))
+    assert d["plugin path resolved"] == (False, "error: boom")
+
+
 def test_doctor_voice_row_fails_open_when_the_neural_probe_raises(monkeypatch):
     """Whole-branch review (opus M-2): if the neural probe itself raises, the
     voice row must not spawn its own second probe and go red on a working

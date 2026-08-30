@@ -43,3 +43,20 @@ def test_skips_the_daemon_when_the_speech_path_row_is_red():
          mock.patch("sonari.cli.voiceout.speak") as spoken:
         cli.main(["doctor"])
     assert spoken.call_args.kwargs["prefer_daemon"] is False
+
+
+def test_prefer_daemon_stays_true_when_only_an_unrelated_row_fails():
+    """speech_path_ok starts True and the loop only ever sets it False when
+    the FAILING row is specifically 'speech path' -- an unrelated failing row
+    (here 'something else') must not touch it. Two separate bugs share this
+    one shape: the initial value itself (True->False/None, which matters
+    whenever doctor() returns no 'speech path' row at all) and the loop's own
+    condition (and->or, which would let ANY failure anywhere force
+    prefer_daemon False, bypassing the daemon-first path on an unrelated
+    failure)."""
+    rows = [("speech path", True, "ok"), ("something else", False, "bad")]
+    with mock.patch("sonari.cli.doctor.doctor", return_value=rows), \
+         mock.patch("sonari.cli.doctor.should_speak", return_value=True), \
+         mock.patch("sonari.cli.voiceout.speak") as spoken:
+        cli.main(["doctor"])
+    assert spoken.call_args.kwargs["prefer_daemon"] is True
