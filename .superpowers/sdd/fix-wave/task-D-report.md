@@ -142,12 +142,14 @@ tests/test_daemon_main.py::test_main_builds_the_spearcon_cache_with_the_main_voi
 49 passed in 0.60s
 ```
 
-**Full suite, final:**
+**Full suite, final** (run 4 times after the final commit for confidence; see
+the flake note under Concerns for the one exception):
 ```
 1821 passed, 1 skipped, 14 xfailed in 54.21s
 ```
 (1816 baseline + 5 net-new tests; 0 xfails flipped by this task — Task D
-carries no strict-xfail pins; 0 failed.)
+carries no strict-xfail pins; 0 failed. 3 of 4 runs exactly this line; the 4th
+had one unrelated flake outside this task's files, see Concerns.)
 
 **HOME residue check** (`find "$SAC" -mindepth 1 | wc -l`), run after every
 pytest invocation including the red-probe run below: `0` every time.
@@ -180,3 +182,13 @@ pytest invocation including the red-probe run below: `0` every time.
   value was attempted (none was asked for, and reading it would reintroduce
   the bug). It will not surface anywhere in doctor or CLI since nothing reads
   it any more.
+- **Unrelated pre-existing flake observed, not caused by this task.** One of
+  four full-suite runs after the final commit produced
+  `1 failed, 1820 passed` — the failure was
+  `tests/test_daemon_decisions.py::test_jump_decision_crossed_with_folder_enqueues_folder_cue`,
+  a file this task never touches (`daemon/features/decisions.py`/`focus.py`
+  territory, not `spearcon.py`/`bootstrap.py`/`config.py`/`control.py`). It
+  passed standalone and in two subsequent full-suite reruns (each exactly
+  `1821 passed, 1 skipped, 14 xfailed, 0 failed`), with `0` HOME residue every
+  time. Logged for the controller's whole-branch review; not something Task D
+  owns or should fix under its scope fence.
