@@ -338,8 +338,11 @@ class SessionManager:
                     match = sess
                     break
         self._os_focused_session = match
-        if match is not None:
-            # A resolved click IS presence (spec §8): the user was demonstrably there.
+        if match is not None and match in self._sessions:
+            # A resolved click IS presence (spec §8): the user was demonstrably
+            # there. Roster-guarded like focused_session(): an identity captured
+            # for an id that is not (or no longer) registered must not become
+            # an MRU ghost the chooser can surface (BUG-15).
             self._touch_mru(match)
 
     def focused_session(self) -> "str | None":

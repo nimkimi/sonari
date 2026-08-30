@@ -92,3 +92,16 @@ def test_mru_returns_a_copy():
     m.set_foreground("a")
     m.mru().append("evil")
     assert m.mru() == ["a"]
+
+
+def test_os_focus_match_on_an_unregistered_identity_never_enters_mru():
+    """BUG-15: a set_identity'd-but-never-registered id matched by OS focus
+    was _touch_mru'd and lived in mru() forever (focused_session() guards
+    roster membership; the MRU touch did not) -- a ghost the chooser could
+    surface as 'another session'."""
+    sm = SessionManager()
+    sm.register("real", cwd="/x/real")
+    sm.set_identity("ghost", Identity(term_program="Apple_Terminal", tty="/dev/ttys777"))
+    sm.set_os_focus(term_program="Apple_Terminal", tty="/dev/ttys777")
+    assert "ghost" not in sm.mru()
+    assert sm.focused_session() is None
