@@ -130,3 +130,25 @@ def test_raise_failure_callback_enqueues_cue(monkeypatch):
     rs.last_on_failure()
     texts = [it.text for it in stream_queue(daemon, "b")._items]
     assert "Bring backend forward to type." in texts
+
+
+def test_jump_decision_raise_failure_callback_enqueues_cue(monkeypatch):
+    # JUMP_DECISION analog of the sibling test above -- it builds its OWN
+    # on_failure closure (playback.py, distinct from on_jump_waiting's in
+    # navigation.py), and had never gotten this pin: an async raise failure
+    # must not go silent, it must speak "Bring {folder} forward to type."
+    monkeypatch.setattr(ttyutil, "tty_alive", lambda tty: True)
+    daemon, queue, speaker, sessions, config = make_daemon(foreground="a")
+    sessions.register("b", cwd="/work/backend")
+    sessions.set_identity("b", _ident())
+    sessions.set_os_focus(term_program="Apple_Terminal", tty="/dev/ttys9")
+    assert sessions.workspace() == "b"
+    assert sessions.speaker() == "a"                 # diverged: crossed jump
+    daemon._enqueue("b", "plan", "pick one", True)    # a queued decision on b
+    rs = RecordingRaiseService(will=True)
+    daemon.raise_service = rs
+    daemon.handle_message(_msg(MsgType.JUMP_DECISION, "a"))
+    assert rs.last_on_failure is not None
+    rs.last_on_failure()
+    texts = [it.text for it in stream_queue(daemon, "b")._items]
+    assert "Bring backend forward to type." in texts
