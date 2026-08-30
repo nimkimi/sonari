@@ -120,3 +120,12 @@ def test_app_dir_lives_under_sonari_dir(monkeypatch, tmp_path):
     assert paths.APP_DIR == paths.SONARI_DIR / "app"
     assert paths.APP_DIR.name == "app"
     assert paths.APP_DIR.parent == paths.SONARI_DIR
+
+
+def test_claude_settings_path_is_claude_code_settings_under_home(monkeypatch, tmp_path):
+    """BUG-10: doctor's "Claude Code plugin" row reads THIS file. The suite
+    always repoints the constant through conftest's isolation fixture, so only
+    a fresh module load pins the literal the real daemon resolves — exactly
+    ~/.claude/settings.json."""
+    paths = _fresh_paths(monkeypatch, tmp_path)
+    assert paths.CLAUDE_SETTINGS_PATH == tmp_path / ".claude" / "settings.json"

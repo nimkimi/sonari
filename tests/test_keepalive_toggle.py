@@ -113,3 +113,51 @@ def test_handler_never_calls_the_manager():
     daemon.handle_message(_msg(MsgType.SET_KEEPALIVE, enabled=False))
     daemon.handle_message(_msg(MsgType.SET_KEEPALIVE, enabled=True))
     daemon.handle_message(_msg(MsgType.SET_KEEPALIVE, enabled="maybe"))
+
+
+def test_plain_on_press_never_forces_a_replay_edge():
+    """The BUG-9 replay records OFF presses ONLY: a bare ON (no OFF anywhere in
+    the utterance) must reach the manager as one same-value set_enabled(True),
+    never as a phantom False->True edge — a forced edge would tear down and
+    respawn the live player chain on every redundant ON press."""
+    daemon, _, _, sessions, config = make_daemon(foreground=None)
+    calls = []
+    daemon.keepalive.set_enabled = lambda on: calls.append(on)
+    daemon.handle_message(_msg(MsgType.SET_KEEPALIVE, enabled=True))
+    daemon._keepalive_recheck(reap=True)
+    assert calls == [True]                       # no phantom OFF edge
+    daemon._keepalive_recheck(reap=True)
+    assert calls == [True, True]                 # and nothing left to replay
+
+
+def test_second_off_after_an_applied_first_is_still_replayed_as_an_edge():
+    """The OFF record is a monotonic SEQUENCE, not a level: after an OFF has
+    been applied and an ON re-enabled the manager, a LATER off-then-on pair
+    inside one utterance must still replay its OFF as a False->True edge.
+    A record that collapses to a constant would make every OFF after the
+    first invisible whenever an ON lands in the same utterance."""
+    daemon, _, _, sessions, config = make_daemon(foreground=None)
+    calls = []
+    daemon.keepalive.set_enabled = lambda on: calls.append(on)
+    daemon.handle_message(_msg(MsgType.SET_KEEPALIVE, enabled=False))
+    daemon._keepalive_recheck(reap=True)         # first OFF applied ordinarily
+    daemon.handle_message(_msg(MsgType.SET_KEEPALIVE, enabled=True))
+    daemon._keepalive_recheck(reap=True)         # re-enabled
+    daemon.handle_message(_msg(MsgType.SET_KEEPALIVE, enabled=False))
+    daemon.handle_message(_msg(MsgType.SET_KEEPALIVE, enabled=True))
+    daemon._keepalive_recheck(reap=True)         # both inside one utterance
+    assert calls == [False, True, False, True]   # the second OFF still edges
+
+
+def test_missing_config_key_reads_enabled_at_the_reaping_tick():
+    """A config file from before the keepalive feature has no
+    "keepalive_enabled" key at all. The reaping tick's read must default to
+    ENABLED (mirroring DEFAULTS and __init__'s seed) — a False default would
+    silently disable keep-alive for every pre-feature config at the first
+    tick, undoing the init seed."""
+    daemon, _, _, sessions, config = make_daemon(foreground=None)
+    del config["keepalive_enabled"]
+    calls = []
+    daemon.keepalive.set_enabled = lambda on: calls.append(on)
+    daemon._keepalive_recheck(reap=True)
+    assert calls == [True]

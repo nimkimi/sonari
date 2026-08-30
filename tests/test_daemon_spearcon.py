@@ -129,3 +129,13 @@ def test_set_voice_repoints_the_spearcon_cache():
     assert daemon._spearcons.voices == ["Alex"]
     daemon._speak_loop_once()
     assert daemon._spearcons.voices == ["Alex"]      # applied once, not per tick
+
+
+def test_startup_records_no_pending_repoint():
+    """A fresh daemon has recorded no SET_VOICE, so the loop's first tick must
+    not re-point the spearcon cache at all: the pending-repoint field starts
+    EMPTY. A truthy-but-blank sentinel there would make the first tick probe
+    `say -v ?` with an empty voice name before any press ever landed."""
+    daemon, _, _, sessions, config = make_daemon(foreground="A")
+    daemon._speak_loop_once()
+    assert daemon._spearcons.voices == []
