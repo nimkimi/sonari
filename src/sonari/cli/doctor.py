@@ -49,11 +49,13 @@ def _keepalive_row(st):
     state = st.get("keepalive")
     age = st.get("keepalive_oldest_player_age_s")
     if age is not None and age > KEEPALIVE_MAX_PLAYER_AGE_S:
+        minutes = int(age // 60)
         return ("keepalive", False,
-                "the same silent player has been holding the audio device for "
-                "{0} minutes - the overlap chain stalled and Bluetooth "
+                "the oldest silent player has held the audio device for "
+                "{0} minute{1} - the overlap chain stalled and Bluetooth "
                 "clipping will come back. Run: sonari keepalive off, then "
-                "sonari keepalive on.".format(int(age // 60)))
+                "sonari keepalive on.".format(
+                    minutes, "" if minutes == 1 else "s"))
     if state in ("running", "idle", "hold", "disabled"):
         return ("keepalive", True, state)
     if state == "degraded":
@@ -112,11 +114,13 @@ def _speech_path_row(st, memo_row):
             # for 0 minutes - the speak loop is stuck" in one breath.
             since = ("since the daemon started" if age is None
                      else "for {0} minutes".format(int(age // 60)))
+            k = len(held)
             return ("speech path", False,
-                    "{0} items are waiting in {1} live sessions and nothing "
-                    "has been spoken {2} - the speak loop is "
+                    "{0} item{1} {2} waiting in {3} live session{4} and "
+                    "nothing has been spoken {5} - the speak loop is "
                     "stuck, not idle. Restart it: sonari install.".format(
-                        n, len(held), since))
+                        n, "" if n == 1 else "s", "is" if n == 1 else "are",
+                        k, "" if k == 1 else "s", since))
         return ("speech path", True, "idle (nothing claimed by the speak loop)")
     if age is not None and age > WEDGE_S:
         # I2: `age` is last_drain_age_s — time since anything last DRAINED,
@@ -129,15 +133,33 @@ def _speech_path_row(st, memo_row):
     return ("speech path", True, "draining normally")
 
 
-def _voice_row(st, list_voices=None):
-    """The configured voice must actually be installed.
+def _neural_ok() -> bool:
+    """Can the daemon actually synthesize a Kokoro voice? Importable here, or
+    healthy in the provisioned venv -- PRESENCE of the venv is not enough
+    (BUG-11): tts.py raises on every utterance when the import fails."""
+    from sonari import kokoro, kokoro_provision
+    return bool(kokoro.is_installed()
+                or kokoro_provision.neural_healthy(str(paths.APP_DIR)))
+
+
+def _voice_row(st, list_voices=None, neural_ok=None):
+    """The configured voice must actually be usable.
 
     The row this replaces reported ("enhanced voice", bool(best_voice()), ...)
     and best_voice() hard-codes "Samantha" as its last resort on every path --
     so it was green under every condition, and reported a voice the owner does
     not use. Meanwhile a config voice that is gone makes `say` exit non-zero on
     EVERY utterance: total silence, green doctor.
+
+    Two voice families, two questions. A Kokoro voice is usable iff the neural
+    engine LOADS (neural_ok) -- the venv's presence alone is what made this row
+    green over a daemon raising on every utterance (BUG-11). A native voice is
+    usable iff it appears among the listing's NATIVE entries; a listing with no
+    native entry at all means `say -v ?` failed (a Mac always has native
+    voices), which is the spec's unreadable-listing case: fail open (BUG-7 --
+    the old guard fired only on an EMPTY union, which the Kokoro names defeat).
     """
+    from sonari import kokoro
     voice = st.get("voice")
     if voice is None:
         from sonari.config import load_config
@@ -147,6 +169,14 @@ def _voice_row(st, list_voices=None):
             voice = None
     if not voice:
         return ("voice", True, "system default")
+    if kokoro.is_kokoro_voice(voice):
+        if neural_ok is None:
+            neural_ok = _neural_ok()
+        if neural_ok:
+            return ("voice", True, voice)
+        return ("voice", False,
+                "the configured neural voice, {0}, cannot load - every "
+                "utterance will fail. Run: sonari voices install.".format(voice))
     if list_voices is None:
         from sonari.platform import get_platform
         list_voices = get_platform().tts.list_voices
@@ -154,16 +184,48 @@ def _voice_row(st, list_voices=None):
         installed = list(list_voices() or [])
     except Exception:
         installed = []
-    if not installed:
+    native = [v for v in installed if not kokoro.is_kokoro_voice(v)]
+    if not native:
         # Fail open. A doctor that cries wolf about a working voice is worse
         # than one that stays quiet.
         return ("voice", True, "voice listing unavailable")
-    if voice in installed:
+    if voice in native:
         return ("voice", True, voice)
     return ("voice", False,
             "the configured voice, {0}, is not installed - every utterance "
             "will fail. Run: sonari voice, to hear what is installed, then: "
             "sonari voice {1}.".format(voice, "<a name>"))
+
+
+def _claude_plugin_row(settings_path=None):
+    """Is the sonari plugin ENABLED in Claude Code? Every hook Sonari hears
+    comes from Claude Code firing this plugin's hooks/hooks.json -- so a
+    disabled (or never-installed) plugin is the single most probable cause of
+    total silence, and the only row on this path that observes Claude Code's
+    own state (BUG-10). Reads ~/.claude/settings.json's enabledPlugins map
+    (verified shape: {"sonari@<marketplace>": true}). Fail-class, not warn:
+    with no hook firing, doctor must not speak 'healthy'."""
+    import json
+    from pathlib import Path
+    path = Path(settings_path) if settings_path is not None else paths.CLAUDE_SETTINGS_PATH
+    try:
+        with open(str(path), "r", encoding="utf-8") as fh:
+            data = json.load(fh)
+    except FileNotFoundError:
+        return ("Claude Code plugin", False,
+                "no Claude Code settings at {0} - in Claude Code run /plugin "
+                "and enable sonari".format(path))
+    except (OSError, ValueError) as exc:
+        return ("Claude Code plugin", False, "cannot read {0}: {1}".format(path, exc))
+    enabled = data.get("enabledPlugins") if isinstance(data, dict) else None
+    on = [k for k, v in (enabled or {}).items()
+          if isinstance(k, str) and k.split("@", 1)[0] == "sonari" and v]
+    if on:
+        return ("Claude Code plugin", True, "enabled ({0})".format(on[0]))
+    return ("Claude Code plugin", False,
+            "the sonari plugin is not enabled in Claude Code, so no hook can "
+            "reach Sonari and every session is silent - in Claude Code run "
+            "/plugin and enable sonari")
 
 
 def doctor() -> list:
@@ -306,7 +368,8 @@ def doctor() -> list:
                                 f"the restored pile will be dropped at next boot"))
             else:
                 results.append(("restore health", True,
-                                f"{n} session(s), saved {age_h:.1f}h ago"))
+                                "{0} session{1}, saved {2:.1f}h ago".format(
+                                    n, "" if n == 1 else "s", age_h)))
     except Exception as exc:  # noqa: BLE001 - doctor must never raise
         results.append(("restore health", False, f"unreadable: {exc}"))
 
@@ -329,6 +392,14 @@ def doctor() -> list:
         results.append(("fault log", False, f"unreadable: {exc}"))
 
     results.append(_platform().supervisor.hooks_doctor_row())
+
+    # BUG-10: the row above only checks the plugin's OWN source tree. This one
+    # is the sole row that observes Claude Code's own state -- is the plugin
+    # actually ENABLED, so a hook can fire at all.
+    try:
+        results.append(_claude_plugin_row())
+    except Exception as exc:  # noqa: BLE001 - doctor must never raise
+        results.append(("Claude Code plugin", False, f"error: {exc}"))
 
     try:
         results.append(_platform().supervisor.reachability_row())

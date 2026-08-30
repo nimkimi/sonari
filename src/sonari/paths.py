@@ -45,6 +45,13 @@ KOKORO_VENV = SONARI_DIR / "venv"   # opt-in uv-managed venv for neural voices
 # constant, instead of relying on per-test discipline.
 SPEECHD_LAUNCH_AGENT_PATH = Path.home() / "Library" / "LaunchAgents" / "com.sonari.speechd.plist"
 HOTKEYD_LAUNCH_AGENT_PATH = Path.home() / "Library" / "LaunchAgents" / "com.sonari.hotkeyd.plist"
+# Claude Code's own settings file (BUG-10): cli/doctor.py's "Claude Code
+# plugin" row reads its enabledPlugins map. Not Sonari-owned (a sibling of
+# SONARI_DIR, like the two LaunchAgent plists above), but still routed
+# through paths.py rather than a bare Path.home() at the call site so
+# test_no_independent_home_derivation.py's guard holds and conftest's
+# isolation fixture repoints it automatically.
+CLAUDE_SETTINGS_PATH = Path.home() / ".claude" / "settings.json"
 
 
 def kokoro_venv_python() -> str:

@@ -75,6 +75,21 @@ def test_keepalive_stays_green_inside_the_overlap_invariant():
          "keepalive_oldest_player_age_s": 120.0})[1] is True
 
 
+def test_stalled_chain_names_the_oldest_player_with_a_plural_minute():
+    """Owner ruling 2026-08-30 (rewording): 'the same silent player' ->
+    'the oldest silent player' -- the row names WHICH player stalled the
+    chain, not that it is identical to some other one. Minutes is always
+    plural here: the threshold (305s) already exceeds one minute, so a
+    stalling player is never one minute old."""
+    from sonari.cli.doctor import _keepalive_row
+
+    _, ok, detail = _keepalive_row(
+        {"keepalive": "running", "keepalive_oldest_player_age_s": 400.0})
+    assert ok is False
+    assert detail.startswith(
+        "the oldest silent player has held the audio device for 6 minutes")
+
+
 def test_the_threshold_is_the_overlap_invariant_and_not_a_free_number():
     """The two tests above pin only the (120, 900) window, so 305 -> 500 passes
     them both. The threshold is not a tuning knob: it is exactly the ceiling

@@ -48,3 +48,18 @@ def test_healthy_state_reports_the_session_count(tmp_path):
     ok, detail = _rows(tmp_path, good)["restore health"]
     assert ok is True
     assert "2" in detail
+
+
+def test_restore_health_names_a_singular_session(tmp_path):
+    good = {"version": persistence.STATE_VERSION, "sessions": {"a": {}}}
+    ok, detail = _rows(tmp_path, good)["restore health"]
+    assert ok is True
+    assert detail.startswith("1 session,")
+
+
+def test_restore_health_names_plural_sessions(tmp_path):
+    good = {"version": persistence.STATE_VERSION,
+            "sessions": {"a": {}, "b": {}}}
+    ok, detail = _rows(tmp_path, good)["restore health"]
+    assert ok is True
+    assert detail.startswith("2 sessions,")
