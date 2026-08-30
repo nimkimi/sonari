@@ -217,6 +217,71 @@ def test_claude_plugin_row_is_spoken_by_name_and_is_not_warn_class():
     assert not checkmeta.is_warn("Claude Code plugin")
 
 
+def test_claude_plugin_row_enabled_detail_is_exact(tmp_path):
+    """test_claude_plugin_row_is_green_when_sonari_is_enabled above only checks
+    `"sonari@sonari" in detail`, which a mangled-but-still-containing-the-key
+    detail string ("XXenabled ({0})XX".format(...)) would still satisfy --
+    pin the whole sentence."""
+    row = _claude_plugin_row(_settings(tmp_path, {"sonari@sonari": True}))
+    assert row == ("Claude Code plugin", True, "enabled (sonari@sonari)")
+
+
+def test_claude_plugin_row_disabled_name_and_detail_are_exact(tmp_path):
+    """test_claude_plugin_row_is_red_when_sonari_is_disabled_or_absent above
+    only checks the ok flag -- pin the check name and the full three-fragment
+    sentence the owner hears when the plugin is off."""
+    row = _claude_plugin_row(_settings(tmp_path, {"sonari@sonari": False}))
+    assert row == ("Claude Code plugin", False,
+                    "the sonari plugin is not enabled in Claude Code, so no hook can "
+                    "reach Sonari and every session is silent - in Claude Code run "
+                    "/plugin and enable sonari")
+
+
+def test_claude_plugin_row_matches_prefix_not_suffix_of_the_plugin_key(tmp_path):
+    """The real key is "sonari@sonari" (name@marketplace); the row must gate
+    on the PREFIX (the plugin name) being "sonari", not on any part of the
+    key containing it. A foreign plugin from a marketplace that happens to be
+    named "sonari" ("other@sonari") must NOT read as sonari being enabled."""
+    row = _claude_plugin_row(_settings(tmp_path, {"other@sonari": True}))
+    assert row[1] is False
+
+
+def test_claude_plugin_row_missing_settings_name_and_detail_are_exact(tmp_path):
+    """test_claude_plugin_row_is_red_with_no_claude_code_settings_at_all above
+    only checks `"/plugin" in detail`, which survives a mangled fragment of
+    the sentence as long as the literal "/plugin" substring is untouched --
+    pin the check name and the full formatted sentence instead."""
+    missing = tmp_path / "missing.json"
+    row = _claude_plugin_row(missing)
+    assert row == ("Claude Code plugin", False,
+                    "no Claude Code settings at {0} - in Claude Code run /plugin "
+                    "and enable sonari".format(missing))
+
+
+def test_claude_plugin_row_is_red_when_settings_cannot_be_read(tmp_path):
+    """The OSError/ValueError branch (settings.json exists but can't be read
+    as JSON) was previously uncovered entirely -- distinct from the
+    FileNotFoundError branch above. A directory in place of the file raises
+    IsADirectoryError, a subclass of OSError, at the `open()` call."""
+    name, ok, detail = _claude_plugin_row(tmp_path)
+    assert name == "Claude Code plugin"
+    assert ok is False
+    assert detail.startswith("cannot read {0}: ".format(tmp_path))
+
+
+def test_claude_plugin_row_exception_is_caught_and_reported():
+    """doctor() wraps the _claude_plugin_row() call in try/except so a raise
+    from it can never crash the whole health check -- but the fallback row it
+    appends must still be unambiguously the "Claude Code plugin" fail-class
+    row, with the real exception text, not swallowed into some other row or
+    silently marked healthy."""
+    _, patches = _patches()
+    patches.append(mock.patch("sonari.cli.doctor._claude_plugin_row",
+                               side_effect=RuntimeError("boom")))
+    d = _as_dict(_run(patches))
+    assert d["Claude Code plugin"] == (False, "error: boom")
+
+
 def test_doctor_probes_neural_health_at_most_once_per_run(monkeypatch):
     """neural_healthy() spawns the venv interpreter. With a Kokoro voice
     configured both the voice row and the neural-voices row need the answer,
