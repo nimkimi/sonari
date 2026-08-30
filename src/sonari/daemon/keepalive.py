@@ -225,9 +225,17 @@ class KeepAliveManager:
             # what serializes them (timer callbacks included).
             proc = self._popen(["afplay", ensure_silence_wav()])
         except Exception:
-            # A player that cannot even start is an immediate give-up: retrying a
-            # missing afplay on every tick is exactly the storm this class bounds.
-            self._degraded = True
+            # A player that cannot even START is one strike toward the
+            # GIVEUP_N bound -- the spec's own "afplay missing" case -- not an
+            # immediate, permanent give-up: a transient fork failure (EAGAIN
+            # under load, a momentarily unreadable SONARI_DIR) must not latch
+            # _degraded until the next presence edge, which never arrives
+            # while the owner is actively working. _last_death paces the tick
+            # path's retry by BACKOFF_S, exactly like an observed fast death.
+            self._fast_deaths += 1
+            self._last_death = self._clock()
+            if self._fast_deaths >= self.GIVEUP_N:
+                self._degraded = True
             return
         self._players.append((proc, self._clock()))
         self._arm_overlap_locked()

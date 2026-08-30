@@ -79,6 +79,23 @@ def test_non_bool_payload_is_ignored():
     assert config["keepalive_enabled"] is True
 
 
+def test_off_then_on_inside_one_utterance_is_replayed_as_an_edge():
+    """Both presses land before the loop's next reaping recheck (the voice is
+    mid-utterance). The handler records the OFF; the ONE writer replays it so
+    the manager sees False->True and forgives a give-up."""
+    daemon, _, _, sessions, config = make_daemon(foreground="A")
+    sessions.register("A", cwd="/x/a")
+    calls = []
+    daemon.keepalive.set_enabled = lambda on: calls.append(on)
+    daemon.handle_message(_msg(MsgType.SET_KEEPALIVE, "A", enabled=False))
+    daemon.handle_message(_msg(MsgType.SET_KEEPALIVE, "A", enabled=True))
+    assert calls == []                           # handler never touched the manager
+    daemon._keepalive_recheck(reap=True)
+    assert calls == [False, True]
+    daemon._keepalive_recheck(reap=True)
+    assert calls == [False, True, True]          # the OFF is replayed exactly once
+
+
 def test_handler_never_calls_the_manager():
     """Direct proof of the amendment's core invariant: make every manager
     mutator explode, then drive the handler through both directions. If the

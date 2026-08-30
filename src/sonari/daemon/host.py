@@ -270,6 +270,12 @@ class SpeechDaemon:
         self.keepalive = KeepAliveManager()
         self.keepalive.set_enabled(bool(self.config.get("keepalive_enabled", True)))
         self._keepalive_reported = False   # fire-once latch, see _keepalive_recheck
+        # BUG-9: an OFF press recorded by on_set_keepalive but not yet replayed
+        # into the manager by _keepalive_recheck's single writer. A monotonic
+        # sequence (not a bool) survives the handler-vs-loop race -- see
+        # _keepalive_recheck's SINGLE-WRITER DISCIPLINE paragraph.
+        self._keepalive_off_seq = 0
+        self._keepalive_off_applied = 0
         # PRESENCE WINDOW (see _keepalive_present): a live session is not enough —
         # terminal tabs that are never closed would otherwise hold the audio
         # assertion (and block the Mac's idle sleep) around the clock.
@@ -1291,6 +1297,10 @@ class SpeechDaemon:
         reintroduce the very stall this discipline exists to prevent. At the
         speak loop's 10 Hz cadence the toggle still applies effectively
         immediately; repeated same-value calls are cheap flag writes.
+        SET_KEEPALIVE's handler additionally bumps `_keepalive_off_seq` on an
+        OFF; this block replays each unapplied OFF once, so an off-then-on
+        pair that landed inside one utterance still reaches the manager as an
+        edge (BUG-9).
 
         PRESENCE (plan Task 6): the verdict is `alive AND present`, not `alive`.
         The `and` short-circuits deliberately — a dead roster never reaches
@@ -1315,8 +1325,24 @@ class SpeechDaemon:
             # Short-circuit: no live session => no presence check, no shell-out.
             active = alive and self._keepalive_present(sample=reap)
             if reap:
-                self.keepalive.set_enabled(
-                    bool(self.config.get("keepalive_enabled", True)))
+                seq = self._keepalive_off_seq
+                want = bool(self.config.get("keepalive_enabled", True))
+                if seq != self._keepalive_off_applied and want:
+                    # An OFF was recorded but the config now reads True again
+                    # (an ON followed inside the same utterance) -- force the
+                    # False->True EDGE explicitly, since applying `want`
+                    # directly would collapse both presses into one
+                    # same-value set_enabled(True) and the manager would
+                    # never observe the edge that forgives a give-up. Gated
+                    # on `want`: when the config is still False the ordinary
+                    # apply below already delivers that OFF, so replaying it
+                    # here would double the call for no observable effect
+                    # (see test_config_is_applied_only_on_the_reaping_tick).
+                    # This site is lock-free, so the reap inside
+                    # set_enabled(False) stalls only this tick.
+                    self.keepalive.set_enabled(False)
+                self._keepalive_off_applied = seq
+                self.keepalive.set_enabled(want)
             self.keepalive.set_active(active)
             if reap:
                 self.keepalive.tick()
