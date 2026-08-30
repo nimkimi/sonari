@@ -1,11 +1,13 @@
 """Spearcon cache — time-compressed spoken session labels (spec §17.1).
 
-A spearcon is `say -v <voice> -r <rate> -o <key>.aiff "<label>"` rendered once and
-cached. Keying is content-addressed (sha256 of voice|rate|short_label) so arbitrary
-folder names can never inject a path, and a voice/rate change cleanly re-keys.
-Generation is ALWAYS off the hot path (non-blocking Popen); a cache miss returns
-None so the caller falls back to plain speech this once while the file renders for
-next time. Zero deps — system `say` only.
+A spearcon is `say -v <voice> -r <rate> -o <key>.aiff "<label>"`, rendered once in
+the configured main voice and cached (one voice for everything, owner ruling
+2026-08-30 — see `set_voice`). Keying is content-addressed (sha256 of
+voice|rate|short_label) so arbitrary folder names can never inject a path, and a
+voice/rate change cleanly re-keys. Generation is ALWAYS off the hot path
+(non-blocking Popen); a cache miss returns None so the caller falls back to plain
+speech this once while the file renders for next time. Zero deps — system `say`
+only.
 """
 from __future__ import annotations
 
@@ -62,19 +64,41 @@ def spearcon_label(folder: str) -> str:
 
 
 class SpearconCache:
-    def __init__(self, cache_dir, voice: str = "Samantha", rate: int = 525,
+    def __init__(self, cache_dir, voice=None, rate: int = 525,
                  popen=None, voice_lister=None) -> None:
         self._dir = Path(cache_dir)
-        self._voice = voice
         self._rate = rate
         self._popen = popen or subprocess.Popen
-        # One-time check at init (never on the hot path). If the configured voice is
-        # absent or the lookup fails, generate() falls back to system default (no -v).
-        self._voice_available = _voice_is_available(voice, voice_lister or _default_voice_lister)
+        self._lister = voice_lister or _default_voice_lister
+        self._voice = None
+        self._voice_available = False
+        self.renderable = True
+        self.set_voice(voice)
+
+    def set_voice(self, voice) -> None:
+        """Point the cache at *voice* -- THE configured main voice (one voice for
+        everything, owner ruling 2026-08-30; the separate spearcon_voice key is
+        retired). None == `say`'s system default. A Kokoro voice cannot be
+        rendered by `say`, so the cache becomes unrenderable: get() always misses
+        without spawning and every folder cue falls back to plain speech through
+        the main voice. Re-keys the cache (voice is part of the key), so a switch
+        never replays a stale voice. One `say -v ?` per call, never on the hot
+        path."""
+        from sonari import kokoro
+        self._voice = voice
+        if voice is not None and kokoro.is_kokoro_voice(voice):
+            self.renderable = False
+            self._voice_available = False
+            return
+        self.renderable = True
+        # A None voice must never invoke the lister (system default, no -v check
+        # needed); a native voice not in the say -v ? listing simply omits -v.
+        self._voice_available = (voice is not None
+                                 and _voice_is_available(voice, self._lister))
 
     def _key(self, label: str) -> str:
         short = spearcon_label(label)
-        raw = "{0}|{1}|{2}".format(self._voice, self._rate, short)
+        raw = "{0}|{1}|{2}".format(self._voice or "", self._rate, short)
         return hashlib.sha256(raw.encode("utf-8")).hexdigest()[:16]
 
     def path_for(self, label: str) -> Path:
@@ -82,7 +106,11 @@ class SpearconCache:
 
     def get(self, label: str) -> "str | None":
         """Cached audio path if it EXISTS, else kick off background generation
-        (non-blocking) and return None. Never blocks; never on the hot path."""
+        (non-blocking) and return None. Never blocks; never on the hot path.
+        A Kokoro main voice makes the cache unrenderable (`say` cannot render
+        it): always a miss, and no doomed generation is ever kicked."""
+        if not self.renderable:
+            return None
         p = self.path_for(label)
         if p.exists():
             return str(p)
@@ -100,7 +128,7 @@ class SpearconCache:
         writer wins. Any spawn error is swallowed (the caller falls back to
         speech). Returns the proc, or None."""
         short = spearcon_label(label)
-        if not short:
+        if not short or not self.renderable:
             return None
         try:
             self._dir.mkdir(parents=True, exist_ok=True)
@@ -120,6 +148,8 @@ class SpearconCache:
 
     def pregenerate(self, labels) -> None:
         """Background pre-gen (SessionStart) for known labels; skips cached ones."""
+        if not self.renderable:
+            return
         for label in labels:
             if spearcon_label(label) and not self.path_for(label).exists():
                 self.generate(label)

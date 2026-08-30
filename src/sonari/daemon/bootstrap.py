@@ -139,7 +139,7 @@ def main() -> None:
     from sonari.paths import SONARI_DIR
     spearcons = SpearconCache(
         SONARI_DIR / "spearcons",
-        voice=cfg.get("spearcon_voice", "Samantha"),
+        voice=cfg.get("voice"),               # one voice for everything (2026-08-30)
         rate=cfg.get("spearcon_rate", 525),
     )
     spearcons.cleanup()                       # prune stale cache files at daemon start

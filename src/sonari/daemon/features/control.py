@@ -248,6 +248,8 @@ def on_set_voice(ctx, msg):
         return None
     ctx.host.config["voice"] = voice
     ctx.host.speaker.set_voice(voice)
+    if ctx.host._spearcons is not None:
+        ctx.host._spearcons.set_voice(voice)     # one voice for everything
     save_config(ctx.host.config)
     return None
 

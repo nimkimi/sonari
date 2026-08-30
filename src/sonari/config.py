@@ -15,7 +15,8 @@ DEFAULTS = {
     "backlog_cap": 200,
     "minqueue": 1,
     "focus_follow": True,
-    "spearcon_voice": "Samantha",
+    # spearcon_voice retired 2026-08-30 (one voice for everything): the spearcon
+    # cache now follows "voice" directly (see spearcon.py, daemon/bootstrap.py).
     "spearcon_rate": 525,
     "summarizer": "auto",        # SP5 host-LLM catch-up: auto|claude|off
     "summary_voice": "auto",     # LLM-body voice; auto=first curated say voice != main, else main
