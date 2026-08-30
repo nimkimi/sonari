@@ -494,6 +494,7 @@ def on_where_am_i(ctx, msg):
         # enqueue site subject to the enqueue-time reasoning above.
         host._enqueue(cur.session, cur.kind, cur.text, cur.is_decision,
                       entry=entry, control_cue=cur.control_cue,
+                      through_mute=cur.through_mute,
                       names_session=cur.names_session,
                       audio_path=cur.audio_path, forward=cur.forward, at_front=True,
                       prelude=cur.prelude)

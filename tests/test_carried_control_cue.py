@@ -85,3 +85,66 @@ def test_a_chooser_cancel_carries_the_flag_of_the_item_it_captured():
     daemon.handle_message(_msg(MsgType.CHOOSER_CANCEL, "A"))
     assert daemon._chooser is None
     _assert_carried(daemon, "chooser_cancel")
+
+
+# --- Fix wave: the same three sites must carry `through_mute` ----------------
+# A read through the mute is delivered by the ORDINARY pop, gated on the head
+# item being through_mute (host.py's hold check). Drop the flag on the way back
+# into the queue and the interrupted line becomes plain muted content at the
+# head of a stopped stream: the hold check holds, and the rest of the read is
+# stranded behind it -- a silent loss of the same shape as the control_cue one
+# above, at exactly the same three sites.
+
+IN_FLIGHT_READ = "a line of a read through the mute"
+
+
+def _muted_read_world():
+    """A muted, with a through-mute read line in flight and the rest of the
+    read queued behind it. B registered for the chooser to step to."""
+    daemon, _, speaker, sessions, _ = make_daemon(foreground="A")
+    sessions.register("A", cwd="/x/alpha")
+    sessions.register("B", cwd="/x/bravo")
+    daemon._stream("A").stopped = True
+    daemon._current_item = SpeechItem(id=902, session="A", kind="prose",
+                                      text=IN_FLIGHT_READ, is_decision=False,
+                                      through_mute=True)
+    daemon._enqueue("A", "prose", "the rest of the read", False,
+                    through_mute=True)
+    return daemon, speaker, sessions
+
+
+def _assert_through_mute_carried(daemon, gesture):
+    requeued = [it for it in daemon._stream("A").queue._items
+                if it.text == IN_FLIGHT_READ]
+    assert requeued, (
+        "{0} did not re-queue the interrupted read line at all: {1}".format(
+            gesture, [it.text for it in daemon._stream("A").queue._items]))
+    assert requeued[0].through_mute is True, (
+        "{0} re-queued the interrupted read line with through_mute dropped: "
+        "at the head of a stopped stream it is now ordinary muted content, "
+        "the hold check holds on it, and the rest of the read behind it is "
+        "stranded.".format(gesture))
+    assert requeued[0].control_cue is False, (
+        "{0} turned a read line into a control cue".format(gesture))
+
+
+def test_where_am_i_carries_through_mute_of_the_read_line_it_interrupted():
+    daemon, _, _ = _muted_read_world()
+    daemon.handle_message(_msg(MsgType.WHERE_AM_I, "A"))
+    _assert_through_mute_carried(daemon, "where_am_i")
+
+
+def test_repeat_last_carries_through_mute_of_the_read_line_it_interrupted():
+    daemon, _, _ = _muted_read_world()
+    daemon._last_utterance = ("something said earlier", None)
+    daemon.handle_message(_msg(MsgType.REPEAT_LAST, "A"))
+    _assert_through_mute_carried(daemon, "repeat_last")
+
+
+def test_a_chooser_cancel_carries_through_mute_of_the_read_line_it_captured():
+    daemon, _, _ = _muted_read_world()
+    daemon.handle_message(_msg(MsgType.CHOOSER_STEP, "A", direction="next"))
+    assert daemon._chooser is not None and daemon._chooser.captured is not None
+    daemon.handle_message(_msg(MsgType.CHOOSER_CANCEL, "A"))
+    assert daemon._chooser is None
+    _assert_through_mute_carried(daemon, "chooser_cancel")
