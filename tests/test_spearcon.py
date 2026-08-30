@@ -237,3 +237,39 @@ def test_concurrent_renders_of_one_label_use_distinct_tmp_files(tmp_path):
     first, second = _tmp_in(calls[0][2]), _tmp_in(calls[1][2])
     assert first != second
     assert first.endswith(".part") and second.endswith(".part")
+
+
+# ---------------------------------------------------------------------------
+# One voice for everything (owner ruling 2026-08-30): the spearcon cache
+# follows config["voice"] directly. spearcon_voice is retired.
+# ---------------------------------------------------------------------------
+
+def test_default_voice_is_none_and_omits_the_voice_flag(tmp_path):
+    calls, popen = _recording()
+    cache = SpearconCache(tmp_path, rate=525, popen=popen,
+                          voice_lister=lambda: _VOICE_LIST_WITH_SAMANTHA)
+    cache.generate("backend")
+    assert calls[0] == ["sh", "-c", _script(cache, "backend", calls[0][2], voice=False)]
+
+
+def test_set_voice_rekeys_and_switches_the_render_voice(tmp_path):
+    calls, popen = _recording()
+    cache = SpearconCache(tmp_path, voice="Samantha", rate=525, popen=popen,
+                          voice_lister=lambda: "Samantha en_US # x\nAlex en_US # y\n")
+    before = cache.path_for("backend")
+    cache.set_voice("Alex")
+    assert cache.path_for("backend") != before
+    cache.generate("backend")
+    assert "-v Alex" in calls[0][2]
+
+
+def test_a_kokoro_voice_makes_the_cache_unrenderable_and_silent(tmp_path):
+    calls, popen = _recording()
+    cache = SpearconCache(tmp_path, voice="af_heart", rate=525, popen=popen,
+                          voice_lister=lambda: "Samantha en_US # x\n")
+    assert cache.renderable is False
+    assert cache.get("backend") is None
+    cache.pregenerate(["backend", "frontend"])
+    assert calls == []                      # never a doomed `say -v af_heart`
+    cache.set_voice("Samantha")
+    assert cache.renderable is True

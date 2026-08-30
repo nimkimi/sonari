@@ -1,6 +1,7 @@
 import threading
 
 import sonari.ttyutil as ttyutil
+from sonari.protocol import MsgType, PROTOCOL_VERSION
 from tests.daemon_helpers import make_daemon
 
 
@@ -109,3 +110,15 @@ def test_session_start_pregenerates_in_background():
     daemon, q, speaker, sessions, _ = make_daemon(foreground=None)
     daemon.handle_message({"type": "session_start", "session": "s1", "cwd": "/x/proj"})
     assert "proj" in daemon._spearcons.pregenerated
+
+
+def test_set_voice_repoints_the_spearcon_cache():
+    """One voice for everything (owner ruling 2026-08-30): SET_VOICE re-points
+    the spearcon cache too, so a runtime voice change needs no daemon restart
+    for folder call-signs to follow it."""
+    daemon, _, _, sessions, config = make_daemon(foreground="A")
+    sessions.register("A", cwd="/x/a")
+    daemon.handle_message({"v": PROTOCOL_VERSION, "type": MsgType.SET_VOICE,
+                           "session": "A", "voice": "Alex"})
+    assert daemon._spearcons.voices == ["Alex"]
+    assert config["voice"] == "Alex"

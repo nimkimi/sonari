@@ -15,6 +15,7 @@ class FakeSpearconCache:
         self.generated: list[str] = []
         self.pregenerated: list[str] = []
         self.cleaned = None
+        self.voices: list = []            # set_voice() calls, in order (SET_VOICE repoint, Task D)
 
     def get(self, label):
         self.requested.append(label)
@@ -31,6 +32,9 @@ class FakeSpearconCache:
 
     def cleanup(self, max_files=256):
         self.cleaned = max_files
+
+    def set_voice(self, v):
+        self.voices.append(v)
 
 
 # The canonical default asset table, as a fresh install would see it. R3 moves
