@@ -157,6 +157,17 @@ def _release_dead_speaker(host, fg, st) -> bool:
         return False
     if host.sessions.liveness(fg) != "dead":
         return False
+    if st.stopped:
+        # The one queued item class the release must NOT preserve. Rule 3 keeps a
+        # dead speaker's pile because it stays discoverable via where-am-I (S4a)
+        # and readable via catch-up (S4f); a read THROUGH the mute is neither --
+        # it was composed from history for this one read (ctrl-cmd-R and catch-up
+        # reach those lines through history, not through this queue), so once the
+        # voice leaves, nothing can ever deliver it and where-am-I would count
+        # lines that cannot be spoken. Same doctrine as playback.voice_leaves at
+        # the five DELIBERATE movers; this is its automatic sibling (delta review
+        # of b894543, opus seat N-3, driven). A live stream is untouched.
+        host._end_through_mute(st)
     host.sessions.set_speaker(None)
     return True
 

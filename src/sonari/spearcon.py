@@ -81,6 +81,13 @@ def spearcon_label(folder: str) -> str:
 
 
 class SpearconCache:
+    """The rendered-spearcon store, and a CROSS-THREAD object: `set_voice` runs on
+    the speak loop (`host._apply_spearcon_repoint`, off the daemon lock) while
+    handlers call `get()`/`path_for()` under it. `self._published` -- the
+    (voice, availability, renderable) triple -- IS the whole contract between the
+    two: one store on the writer, one read per reader, no lock (delta reviews,
+    2026-08-30)."""
+
     def __init__(self, cache_dir, voice=None, rate: int = 525,
                  popen=None, voice_lister=None) -> None:
         self._dir = Path(cache_dir)
@@ -188,10 +195,11 @@ class SpearconCache:
 
     def pregenerate(self, labels) -> None:
         """Background pre-gen (SessionStart) for known labels; skips cached ones."""
-        if not self.renderable:
+        voice, _available, renderable = self._published    # ONE read (N-1)
+        if not renderable:
             return
         for label in labels:
-            if spearcon_label(label) and not self.path_for(label).exists():
+            if spearcon_label(label) and not self.path_for(label, voice).exists():
                 self.generate(label)
 
     def cleanup(self, max_files: int = 256) -> None:

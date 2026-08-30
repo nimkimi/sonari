@@ -9,8 +9,8 @@ tree, both from `/Users/Nima.Hakimi/Projects/private/sonari` (the repo all the `
 worktrees share):
 
 - **207** `.py` files under `tests/` (199 collecting test functions, ~8 conftest/support/fixture
-  shims), **1816 test functions** (`pytest --collect-only`) — **1870 after the fix wave** on
-  `build/fix-wave` (1865 passed + 5 xfailed). The suite line also reports 1 skipped: a
+  shims), **1816 test functions** (`pytest --collect-only`) — **1871 after the fix wave** on
+  `build/fix-wave` (1866 passed + 5 xfailed). The suite line also reports 1 skipped: a
   MODULE-level collection skip (`test_kokoro.py`, no numpy) that contributes zero collected
   functions, so it is not part of a `--collect-only` count (delta review D-2).
 - Full suite: **1815 passed, 1 failed, 1 skipped**. The one failure
@@ -70,7 +70,7 @@ session must never leak audio outside its own confirmations.
 | `test_chooser.py` | 38 | D | `daemon/features/chooser.py` |
 | `test_frontier.py` | 25 | D | frontier/candidate filtering; local `_FakeSpeaker.transient()` is a bare no-op (least-protected fake in the suite) but no test currently relies on its effect — latent risk, not a live gap |
 | `test_sp3_ring.py` (renamed from `test_sp3fix_ring.py` by P4, content-neutral) | 7 | D | dead-tty-phantom filtering in the chooser |
-| `test_dead_stream_voice.py`, `test_identity_eviction.py`, `test_where_roster.py`, `test_daemon_focus_follow.py`, `test_sp2_keepgoing.py`, `test_keepgoing_preroll.py` | ~65 | D | `daemon/features/chooser.py`, `session_stream.py`, `sessions.py` |
+| `test_dead_stream_voice.py`, `test_identity_eviction.py`, `test_where_roster.py`, `test_daemon_focus_follow.py`, `test_sp2_keepgoing.py`, `test_keepgoing_preroll.py` | 70 | D | `daemon/features/chooser.py`, `session_stream.py`, `sessions.py` |
 | `test_session_stream.py` | 5 | U | `session_stream.py` |
 | `test_ttyutil.py` | 6 | U | `ttyutil.py` (tty-liveness primitive the chooser's phantom filter uses) |
 
@@ -125,7 +125,7 @@ Mutation: `sessions.py` **PENDING / IN FLIGHT** — see §Mutation.
 | `test_speaker.py`, `test_speaker_cancel_2b.py`, `test_speaker_no_overlap.py`, `test_speaker_transient.py` | 41 | U | `speaker.py` |
 | `test_queue.py` | 28 | U | `queue.py` |
 | `test_speak_failure_cue.py`, `test_speak_failure_memo.py`, `test_speak_failure_amplification.py`, `test_failure_tones.py`, `test_daemon_speak_resilience.py` | 47 | D | `speaker.py`, `daemon/features/*.py` failure-fallback paths |
-| `test_voiceout_direct.py`, `test_voiceout_routing.py`, `test_voice_per_utterance.py`, `test_spearcon.py` (audible half) | ~33 | D | `cli/voiceout.py`, `spearcon.py` |
+| `test_voiceout_direct.py`, `test_voiceout_routing.py`, `test_voice_per_utterance.py`, `test_spearcon.py` | 33 | D | `cli/voiceout.py`, `spearcon.py` |
 | `test_repeat_last.py` | 8 | D | replay-last-utterance path |
 
 Mutation: **both CLOSED** — see §Mutation (`queue.py`, `speaker.py`).

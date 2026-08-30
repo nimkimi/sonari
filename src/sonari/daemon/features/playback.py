@@ -11,12 +11,18 @@ def voice_leaves(host, session) -> None:
     Otherwise its remainder strands in the muted queue -- a phantom "unheard"
     count for where-am-I, and lines that speak unprompted the next time the
     voice lands there without a queue clear (SET_FOREGROUND before its FLUSH on
-    the next prompt). Called BEFORE the move by every one of the five deliberate
-    movers: ctrl-cmd-J, the chooser commit, crossed nav and crossed ctrl-cmd-D
-    (all sessions.focus()), the ctrl-cmd-S START fork (a bare
-    sessions.set_speaker() -- delta review D-1, 2026-08-30), and the Policy-A
-    voice take (set_foreground()). A live (un-muted) stream is untouched. Caller
-    holds the daemon lock (whole-branch reviews, 2026-08-30)."""
+    the next prompt). Called BEFORE the move by every DELIBERATE mover: the four
+    sessions.focus() presses (ctrl-cmd-J, the chooser commit, crossed nav, crossed
+    ctrl-cmd-D), the ctrl-cmd-S START fork (a bare sessions.set_speaker() -- delta
+    review D-1, 2026-08-30), and the Policy-A voice take (set_foreground()). The
+    ONE automatic sibling is host._release_dead_speaker, which drops the same items
+    inline for the same reason. A live (un-muted) stream is untouched. Caller holds
+    the daemon lock (whole-branch reviews, 2026-08-30).
+
+    Queued items only. The four focus() movers speaker.cancel() right after, but
+    the ctrl-cmd-S START fork does not, so a through-mute line already in flight
+    there finishes speaking -- it is never re-queued either way (host.py's cut
+    branch excludes through_mute)."""
     st = host._streams.get(session) if session is not None else None
     if st is not None and st.stopped:
         host._end_through_mute(st)
