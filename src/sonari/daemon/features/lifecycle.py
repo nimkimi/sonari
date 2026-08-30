@@ -3,6 +3,7 @@ from __future__ import annotations
 from sonari.protocol import MsgType
 from sonari.install_record import read_install_record
 from sonari.daemon.registry import handler
+from sonari.daemon.features.playback import voice_leaves
 
 
 def _launcher_present() -> bool:
@@ -84,6 +85,13 @@ def on_set_foreground(ctx, msg):
             # (Do NOT blanket-remove set_foreground — the single-session / focus-unknown
             # bootstrap needs _foreground set, or answer_permission has no target. The
             # idle-non-speaker move is pre-existing SP1 #65 residual, not SP2-new.)
+            # A muted read the voice is leaving ends here; and a STRANDED one on the
+            # session being taken (released off it earlier, e.g. the chooser's
+            # commit-onto-muted) must not resume on this tick -- this message and
+            # its FLUSH arrive on separate sockets (hooks_entry), so the loop can
+            # run between them (whole-branch review, 2026-08-30).
+            voice_leaves(ctx.host, ctx.host.sessions.speaker())
+            voice_leaves(ctx.host, session)
             ctx.host.sessions.set_foreground(session, cwd=cwd)
         # W5: a Policy-A submit that takes (or retains) a speakable voice lifts a
         # stale quiet-hold — the enum must match what the ear hears (the held

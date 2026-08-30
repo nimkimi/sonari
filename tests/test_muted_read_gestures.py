@@ -465,3 +465,82 @@ def test_voice_holds_on_the_muted_session_after_the_read_drains():
     assert daemon._last_spoken_session == "B", (
         "the read was not delivered through the ordinary (attributed) path"
     )
+
+
+# ---------------------------------------------------------------------------
+# Whole-branch reviews (2026-08-30): a deliberate move that takes the voice OFF
+# a muted read must END the read -- otherwise its remainder strands in the
+# muted queue as a phantom "unheard" count for where-am-I (fable seat, Minor 1)
+# and can speak unprompted the next time the voice lands there without a queue
+# clear, e.g. SET_FOREGROUND before its FLUSH on the next prompt (opus seat, I-2).
+# ---------------------------------------------------------------------------
+
+def _remainder(daemon, sid="B"):
+    return [it.text for it in daemon._stream(sid).queue._items if it.through_mute]
+
+
+def _muted_read_in_progress(daemon, sessions, speaker):
+    sessions.register("A", cwd="/x/alpha")
+    _muted(daemon, sessions, "B", "/x/bravo")
+    _seed_two_turns(daemon, "B", n_old=3)
+    daemon.handle_message(_msg(MsgType.NAV, "B", to="prev_response"))
+    daemon._speak_loop_once()          # "Oldest response."
+    daemon._speak_loop_once()          # "old line 0"
+    speaker.spoken.clear()
+    assert _remainder(daemon) == ["old line 1", "old line 2"]
+
+
+def test_jump_waiting_off_a_muted_read_ends_the_read():
+    daemon, _, speaker, sessions, _ = make_daemon(foreground="B")
+    _muted_read_in_progress(daemon, sessions, speaker)
+    daemon._enqueue("A", "permission", "A needs an answer", True)
+    daemon.handle_message(_msg(MsgType.JUMP_WAITING, "B"))
+    assert sessions.speaker() == "A"
+    assert _remainder(daemon) == []
+
+
+def test_chooser_commit_off_a_muted_read_ends_the_read():
+    daemon, _, speaker, sessions, _ = make_daemon(foreground="B")
+    _muted_read_in_progress(daemon, sessions, speaker)
+    daemon.handle_message(_msg(MsgType.CHOOSER_STEP, "B", direction="next"))
+    daemon.handle_message(_msg(MsgType.CHOOSER_COMMIT, "B"))
+    assert sessions.speaker() == "A"
+    assert _remainder(daemon) == []
+
+
+def test_crossed_nav_off_a_muted_read_ends_the_read():
+    daemon, _, speaker, sessions, _ = make_daemon(foreground="B")
+    _muted_read_in_progress(daemon, sessions, speaker)
+    daemon.history.record("A", "prose", "alpha says hi")
+    daemon.history.end_message("A")
+    sessions.set_foreground("A")       # the keyboard is on A ...
+    sessions.set_speaker("B")          # ... while the voice is still on B's read
+    daemon.handle_message(_msg(MsgType.NAV, "A", to="prev"))
+    assert sessions.speaker() == "A"
+    assert _remainder(daemon) == []
+
+
+def test_crossed_jump_decision_off_a_muted_read_ends_the_read():
+    daemon, _, speaker, sessions, _ = make_daemon(foreground="B")
+    _muted_read_in_progress(daemon, sessions, speaker)
+    daemon._enqueue("A", "permission", "A needs an answer", True)
+    sessions.set_foreground("A")
+    sessions.set_speaker("B")
+    daemon.handle_message(_msg(MsgType.JUMP_DECISION, "A"))
+    assert sessions.speaker() == "A"
+    assert _remainder(daemon) == []
+
+
+def test_set_foreground_onto_a_stranded_muted_read_does_not_resume_it():
+    """opus I-2: the voice was RELEASED off the muted read (the chooser's
+    commit-onto-muted idiom, not a focus() move), the remainder stranded, and
+    a later prompt in that session sends SET_FOREGROUND on one socket and
+    FLUSH on another -- a tick in between must not read the abandoned lines."""
+    daemon, _, speaker, sessions, _ = make_daemon(foreground="B")
+    _muted_read_in_progress(daemon, sessions, speaker)
+    sessions.set_speaker(None)                             # Fork-2 release
+    daemon.handle_message(_msg(MsgType.SET_FOREGROUND, "B", cwd="/x/bravo"))
+    for _ in range(4):
+        daemon._speak_loop_once()
+    assert not any("old line" in s for s in speaker.spoken)
+    assert _remainder(daemon) == []

@@ -9,7 +9,7 @@ tree, both from `/Users/Nima.Hakimi/Projects/private/sonari` (the repo all the `
 worktrees share):
 
 - **207** `.py` files under `tests/` (199 collecting test functions, ~8 conftest/support/fixture
-  shims), **1816 test functions** (`pytest --collect-only`).
+  shims), **1816 test functions** (`pytest --collect-only`) — **1869 after the fix wave** (1863 passed + 1 skipped + 5 xfailed on `build/fix-wave`).
 - Full suite: **1815 passed, 1 failed, 1 skipped**. The one failure
   (`test_concurrency_guards.py::test_stress_no_lost_duplicated_or_resurrected_item`) is the same
   pre-existing timing-sensitive flake both P4-REPORT.md and P4B-REPORT.md independently
@@ -42,11 +42,11 @@ session must never leak audio outside its own confirmations.
 
 | File(s) | Tests | Tier | Src module(s) |
 |---|---|---|---|
-| `test_cue_api.py`, `test_control_cue_contract.py`, `test_control_cue_flag.py`, `test_carried_control_cue.py`, `test_held_control_cue.py`, `test_boot_cue.py`, `test_earcon_defaults.py`, `test_sp2_cue_routing.py`, `test_sp2_t6_control_grammar.py`, `test_prelude_unit.py`, `test_stopped_streams_hold_no_armed_resume.py` | ~65 | D | `cues.py`, `daemon/features/control.py`, `daemon/features/lifecycle.py`, `daemon/host.py` (control_cue enqueue chokepoint), `config.py` |
+| `test_cue_api.py`, `test_control_cue_contract.py`, `test_control_cue_flag.py`, `test_carried_control_cue.py`, `test_held_control_cue.py`, `test_boot_cue.py`, `test_earcon_defaults.py`, `test_sp2_cue_routing.py`, `test_sp2_t6_control_grammar.py`, `test_prelude_unit.py`, `test_stopped_streams_hold_no_armed_resume.py` | ~68 | D | `cues.py`, `daemon/features/control.py`, `daemon/features/lifecycle.py`, `daemon/host.py` (control_cue enqueue chokepoint), `config.py` |
 | `test_cues.py` | 6 | U | `cues.py` (registry structural pins — every entry well-formed, keys match names) |
 | `test_cue_contract.py` | 8 | **S** | Source-scans that `.transient(` is called only by `Speaker`/host cue code, not scattered call sites |
 | `test_faultcue.py` | 5 | D | `daemon/faultcue.py` |
-| `test_muted_confirmations.py`, `test_muted_empty_answers.py`, `test_muted_press_receipts.py`, `test_muted_read_gestures.py` | 51 | D | daemon/features/* — every declared gesture answers on a muted session (receipts-era, all-new) |
+| `test_muted_confirmations.py`, `test_muted_empty_answers.py`, `test_muted_press_receipts.py`, `test_muted_read_gestures.py` | 60 | D | daemon/features/* — every declared gesture answers on a muted session (receipts-era, all-new) |
 | `test_fake_speaker_receipt.py` | 10 | D/**S** | This file **is** the fixture-honesty fix's own receipt — pins the resolved-vs-silent `FakeSpeaker` split and the autouse `_no_silent_cues` drain that fails any test firing a silent cue |
 | `test_blackbox_net.py`, `test_e2e_pipeline.py` | 17 | **B** | Full-pipeline blackbox over the real socket/process boundary; each defined a local unregistered `FakeSpeaker` that reproduced the E-3 bug — fixed by P3 (`audit/p3-fixture-honesty`, commit `a47b8a3`) to route through the same resolved/silent split |
 
@@ -54,7 +54,7 @@ session must never leak audio outside its own confirmations.
 
 | File(s) | Tests | Tier | Src module(s) |
 |---|---|---|---|
-| `test_daemon_nav.py`, `test_daemon_focus_nav.py`, `test_jump_decision_miss.py`, `test_daemon_spearcon.py`, `test_pointer_collapse.py`, `test_permission_expiry.py`, `test_sp2_divergence.py`, `test_sp2_jump_waiting_cue.py`, `test_sp3_cycle.py`, `test_sp3_hold_entry.py`, `test_sp3_lifts.py`, `test_sp3_voicestate.py`, `test_sp3_sound.py` (nav half), `test_decision_callsign.py`, `test_decisions_answer.py`, `test_daemon_decisions.py` | ~135 | D | `daemon/features/navigation.py`, `daemon/features/decisions.py`, `daemon/features/focus.py` |
+| `test_daemon_nav.py`, `test_daemon_focus_nav.py`, `test_jump_decision_miss.py`, `test_daemon_spearcon.py`, `test_pointer_collapse.py`, `test_permission_expiry.py`, `test_sp2_divergence.py`, `test_sp2_jump_waiting_cue.py`, `test_sp3_cycle.py`, `test_sp3_hold_entry.py`, `test_sp3_lifts.py`, `test_sp3_voicestate.py`, `test_sp3_sound.py` (nav half), `test_decision_callsign.py`, `test_decisions_answer.py`, `test_daemon_decisions.py` | ~136 | D | `daemon/features/navigation.py`, `daemon/features/decisions.py`, `daemon/features/focus.py` |
 | `test_whereami_v2.py` | 16 | D | Grammar-oracle home for the "where am I" clause ordering — received the P4-cull's two moved-in tests from the deleted `test_sp3fix_grammar.py` |
 | `test_daemon_where_am_i.py`, `test_also_map_unheard.py` | 13 | D | same |
 | `test_answerability.py` | 6 | **S** | The chokepoint AST guard — "the only `is_decision` enqueue lives in the announce chokepoint" — **widened by P4b** from `decisions.py`-only to every `daemon/features/*.py` module (this is the guard that closed navigation.py real-gaps #48/#58/#105) |
@@ -84,7 +84,7 @@ session must never leak audio outside its own confirmations.
 
 | File(s) | Tests | Tier | Src module(s) |
 |---|---|---|---|
-| `test_keepalive_asset.py`, `test_keepalive_doctor.py`, `test_keepalive_manager.py`, `test_keepalive_presence.py`, `test_keepalive_toggle.py` | 49 | U | `daemon/keepalive.py` |
+| `test_keepalive_asset.py`, `test_keepalive_doctor.py`, `test_keepalive_manager.py`, `test_keepalive_presence.py`, `test_keepalive_toggle.py` | 51 | U | `daemon/keepalive.py` |
 | `test_keepalive_wiring.py` | 11 | D | same — through the speak loop (`test_recheck_never_raises_into_the_speak_loop`) |
 
 Mutation: **scored, PENDING triage** — see §Mutation below.
@@ -93,7 +93,7 @@ Mutation: **scored, PENDING triage** — see §Mutation below.
 
 | File(s) | Tests | Tier | Src module(s) |
 |---|---|---|---|
-| `test_cli_doctor.py`, `test_doctor_fault_log.py`, `test_doctor_reachability.py`, `test_doctor_restore_health.py`, `test_doctor_speaks.py`, `test_doctor_speech_path.py`, `test_doctor_supervision.py`, `test_doctor_verdict_delivery.py`, `test_doctor_voice_row.py`, `test_macos_supervisor_hotkeyd_row.py` | ~62 | D | `cli/doctor.py` |
+| `test_cli_doctor.py`, `test_doctor_fault_log.py`, `test_doctor_reachability.py`, `test_doctor_restore_health.py`, `test_doctor_speaks.py`, `test_doctor_speech_path.py`, `test_doctor_supervision.py`, `test_doctor_verdict_delivery.py`, `test_doctor_voice_row.py`, `test_macos_supervisor_hotkeyd_row.py` | ~77 | D | `cli/doctor.py` |
 | `test_doctor_no_side_effects.py` | 2 | **S** | asserts doctor never calls `ensure_running` — a guard on the diagnostic's own side-effect-free contract |
 | `test_status_diagnostics.py` | 10 | D | `cli/doctor.py`, `daemon/host.py` (speaker_held / wedge rows) |
 
@@ -120,9 +120,9 @@ Mutation: `sessions.py` **PENDING / IN FLIGHT** — see §Mutation.
 | File(s) | Tests | Tier | Src module(s) |
 |---|---|---|---|
 | `test_speaker.py`, `test_speaker_cancel_2b.py`, `test_speaker_no_overlap.py`, `test_speaker_transient.py` | 41 | U | `speaker.py` |
-| `test_queue.py` | 27 | U | `queue.py` |
+| `test_queue.py` | 28 | U | `queue.py` |
 | `test_speak_failure_cue.py`, `test_speak_failure_memo.py`, `test_speak_failure_amplification.py`, `test_failure_tones.py`, `test_daemon_speak_resilience.py` | 47 | D | `speaker.py`, `daemon/features/*.py` failure-fallback paths |
-| `test_voiceout_direct.py`, `test_voiceout_routing.py`, `test_voice_per_utterance.py`, `test_spearcon.py` (audible half) | ~27 | D | `cli/voiceout.py`, `spearcon.py` |
+| `test_voiceout_direct.py`, `test_voiceout_routing.py`, `test_voice_per_utterance.py`, `test_spearcon.py` (audible half) | ~32 | D | `cli/voiceout.py`, `spearcon.py` |
 | `test_repeat_last.py` | 8 | D | replay-last-utterance path |
 
 Mutation: **both CLOSED** — see §Mutation (`queue.py`, `speaker.py`).
@@ -161,7 +161,7 @@ mutant population generated so far — see §Mutation).
 
 | File(s) | Tests | Tier | Src module(s) |
 |---|---|---|---|
-| `test_keymap.py` | 46 | D/U | `keymap.py` — largest file in the suite; its 3× copy-pasted `mac` fixture was hoisted to `conftest.py` by P4 (28 call sites across this file + `test_cli_control.py` + `test_docs_sync.py`, zero caller-side edits needed) |
+| `test_keymap.py` | 48 | D/U | `keymap.py` — largest file in the suite; its 3× copy-pasted `mac` fixture was hoisted to `conftest.py` by P4 (28 call sites across this file + `test_cli_control.py` + `test_docs_sync.py`, zero caller-side edits needed) |
 | `test_daemon_hotkeys.py`, `test_hotkeyd_contract.py` | 16 | D | hotkey dispatch → daemon |
 | `test_hotkeyd_swift.py`, `test_raise_swift.py` | 7 | **B** | shell out to `swiftc` to compile `sonari-hotkeyd.swift` / `sonari-raise.swift` |
 | `test_macos_hotkeys.py`, `test_macos_raise.py`, `test_macos_supervisor.py`, `test_macos_tts.py`, `test_macos_tts_kokoro.py`, `test_macos_earcon.py`, `test_macos_helpers.py`, `test_macos_backend.py`, `test_macos_launch_spec.py` | ~77 | U | `platform/macos/*.py` |

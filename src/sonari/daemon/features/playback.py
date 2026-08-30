@@ -5,6 +5,21 @@ from sonari.daemon.registry import handler
 from sonari.daemon.features.control import CLOSED_WORD
 
 
+def voice_leaves(host, session) -> None:
+    """A deliberate move is taking the voice OFF *session*: if that stream is a
+    muted read in progress (SpeechItem.through_mute), the read ends with it.
+    Otherwise its remainder strands in the muted queue -- a phantom "unheard"
+    count for where-am-I, and lines that speak unprompted the next time the
+    voice lands there without a queue clear (SET_FOREGROUND before its FLUSH on
+    the next prompt). Called BEFORE sessions.focus()/set_foreground() by every
+    mover: ctrl-cmd-J, the chooser commit, crossed nav, crossed ctrl-cmd-D, and
+    the Policy-A voice take. A live (un-muted) stream is untouched. Caller holds
+    the daemon lock (whole-branch reviews, 2026-08-30)."""
+    st = host._streams.get(session) if session is not None else None
+    if st is not None and st.stopped:
+        host._end_through_mute(st)
+
+
 @handler(MsgType.STOP)
 def on_stop(ctx, msg):
     # Stop acts on the FOREGROUND stream only — clearing every stream would
@@ -280,6 +295,7 @@ def on_jump_decision(ctx, msg):
         return None
     ctx.host.voice_state = "flowing"                 # ⌃⌘D re-engage (R5:149 groups jump/⌃⌘D)
     if crossed:
+        voice_leaves(ctx.host, sessions.speaker())   # a muted read ends when the voice leaves it
         sessions.focus(target)
     else:
         # Acting on the session in flight: mark its current item heard (it's being

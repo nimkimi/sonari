@@ -360,8 +360,13 @@ def doctor() -> list:
         from sonari import kokoro
         # None (lazy) when the venv is absent: _voice_row's own probe is then
         # cheap (no venv python to spawn) and keeps the row's unit contract.
+        # A probe that RAISED is an unreadable fact: fail open (the listing
+        # rule, spec 6.3) rather than let the voice row spawn a second probe
+        # and go red on a working voice -- the neural row reports the error.
         neural_ok = None
-        if neural_enabled and neural_exc is None:
+        if neural_exc is not None:
+            neural_ok = True
+        elif neural_enabled:
             neural_ok = bool(kokoro.is_installed() or neural_healthy)
         results.append(_voice_row(st, neural_ok=neural_ok))
     except Exception as exc:  # noqa: BLE001 - doctor must never raise

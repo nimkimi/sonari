@@ -273,3 +273,36 @@ def test_a_kokoro_voice_makes_the_cache_unrenderable_and_silent(tmp_path):
     assert calls == []                      # never a doomed `say -v af_heart`
     cache.set_voice("Samantha")
     assert cache.renderable is True
+
+
+# ---------------------------------------------------------------------------
+# Whole-branch review (opus seat, 2026-08-30): `say -v ?` names are multi-word
+# for most voices (114 of 185 on the owner's Mac; his own is "Voice 1"), and a
+# first-token match saw none of them -- so the cache silently dropped -v and
+# rendered the SYSTEM DEFAULT voice, audible only when that default differs
+# from the configured one.
+# ---------------------------------------------------------------------------
+
+_VOICE_LIST_MULTIWORD = ("Voice 1             en_US    # Hi, I'm Siri!\n"
+                         "Eddy (English (US)) en_US    # Hello.\n"
+                         "Samantha (Enhanced) en_US    # Hi.\n"
+                         "Alex                en_US    # Most people recognize me.\n")
+
+
+def test_voice_availability_matches_multi_word_say_names():
+    from sonari.spearcon import _voice_is_available
+    lister = lambda: _VOICE_LIST_MULTIWORD  # noqa: E731
+    assert _voice_is_available("Voice 1", lister) is True
+    assert _voice_is_available("Eddy (English (US))", lister) is True
+    assert _voice_is_available("Samantha", lister) is True      # the bare name `sonari voice` lists
+    assert _voice_is_available("alex", lister) is True          # case-insensitive, as before
+    assert _voice_is_available("Voice", lister) is False        # a token is not a name
+    assert _voice_is_available("Fred", lister) is False
+
+
+def test_generate_carries_a_multi_word_voice_flag(tmp_path):
+    calls, popen = _recording()
+    cache = SpearconCache(tmp_path, voice="Voice 1", rate=525, popen=popen,
+                          voice_lister=lambda: _VOICE_LIST_MULTIWORD)
+    cache.generate("backend")
+    assert "-v 'Voice 1'" in calls[0][2]

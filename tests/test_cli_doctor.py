@@ -233,3 +233,26 @@ def test_doctor_probes_neural_health_at_most_once_per_run(monkeypatch):
     assert rows["voice"] == (True, "af_heart")
     assert rows["neural voices"][0] is True
     assert len(calls) == 1
+
+
+def test_doctor_voice_row_fails_open_when_the_neural_probe_raises(monkeypatch):
+    """Whole-branch review (opus M-2): if the neural probe itself raises, the
+    voice row must not spawn its own second probe and go red on a working
+    voice -- the spec's fail-open rule for an UNREADABLE fact applies; the
+    neural-voices row still reports the error."""
+    from sonari import kokoro
+    calls = []
+
+    def boom():
+        raise RuntimeError("uv hiccup")
+
+    monkeypatch.setattr(kp, "neural_enabled", boom)
+    monkeypatch.setattr(kp, "neural_healthy", lambda app: calls.append(app) or False)
+    monkeypatch.setattr(kokoro, "is_installed", lambda: False)
+    pb = fake_platform(supervisor=FakeSupervisor(), hotkey=FakeHotkey(ok=True, detail="ok"))
+    monkeypatch.setattr(cli, "_platform", lambda: pb)
+    with mock.patch("sonari.client.send", return_value={"ok": True, "voice": "af_heart"}):
+        rows = {n: (ok, d) for n, ok, d in cli.doctor.doctor()}
+    assert rows["voice"][0] is True
+    assert rows["neural voices"][0] is False and "error" in rows["neural voices"][1]
+    assert calls == []

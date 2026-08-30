@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from sonari.protocol import MsgType
 from sonari.daemon.registry import handler
+from sonari.daemon.features.playback import voice_leaves
 
 
 def _nav(ctx, session: str, to: str) -> None:
@@ -132,6 +133,7 @@ def on_nav(ctx, msg):
     # `crossed` to False, dropping the folder cue this press must lead with.
     ctx.host._sanction_dead_read(target)
     if crossed:
+        voice_leaves(ctx.host, sessions.speaker())  # a muted read ends when the voice leaves it
         sessions.focus(target)                     # move the voice to the navigated session
         ctx.host.voice_state = "flowing"           # cross-nav is a deliberate re-engage; within-nav is not
     to = msg.get("to", "prev")

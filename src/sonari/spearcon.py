@@ -38,14 +38,26 @@ def _default_voice_lister() -> str:
 
 
 def _voice_is_available(voice: str, lister) -> bool:
-    """Return True iff *voice* appears as the first token on any line of `say -v '?`
-    output. On any error (say missing, non-zero exit, parse failure) returns False —
-    the safe fallback (no doomed per-cue Popen)."""
+    """Return True iff *voice* names a voice in `say -v '?'` output. A line is
+    `<name words...> <locale> # <sample>`; the name is everything before the
+    locale token, and `sonari voice` lists it BARE (a "(Premium)"/"(Enhanced)"
+    qualifier stripped -- platform/macos/tts._parse_listing's rule, mirrored
+    here so core stays free of platform imports). Most names are multi-word
+    ("Voice 1", "Eddy (English (US))" -- 114 of 185 on the owner's Mac), so a
+    first-token match saw none of them and silently dropped -v: the cache then
+    rendered the SYSTEM DEFAULT voice (whole-branch review, 2026-08-30). On any
+    error (say missing, non-zero exit, parse failure) returns False -- the safe
+    fallback (no doomed per-cue Popen)."""
+    want = voice.strip().lower()
     try:
         output = lister()
         for line in output.splitlines():
-            parts = line.split()
-            if parts and parts[0].lower() == voice.lower():
+            parts = line.split("#", 1)[0].split()
+            if len(parts) < 2:
+                continue
+            name = " ".join(parts[:-1])
+            bare = name.replace("(Premium)", "").replace("(Enhanced)", "").strip()
+            if want in (name.lower(), bare.lower()):
                 return True
         return False
     except Exception:
@@ -85,16 +97,20 @@ class SpearconCache:
         never replays a stale voice. One `say -v ?` per call, never on the hot
         path."""
         from sonari import kokoro
-        self._voice = voice
         if voice is not None and kokoro.is_kokoro_voice(voice):
-            self.renderable = False
-            self._voice_available = False
-            return
-        self.renderable = True
-        # A None voice must never invoke the lister (system default, no -v check
-        # needed); a native voice not in the say -v ? listing simply omits -v.
-        self._voice_available = (voice is not None
-                                 and _voice_is_available(voice, self._lister))
+            renderable, available = False, False
+        else:
+            # A None voice must never invoke the lister (system default, no -v
+            # check needed); a native voice not in the say -v ? listing simply
+            # omits -v.
+            renderable = True
+            available = voice is not None and _voice_is_available(voice, self._lister)
+        # Publish AFTER the (blocking) probe, all three fields together: this runs
+        # on the speak-loop thread while handlers read get()/path_for() under the
+        # daemon lock, and a half-published state (new voice, old availability)
+        # would key a render under the new voice without its -v flag -- a wrong-
+        # voice file cached for good (whole-branch review, 2026-08-30).
+        self._voice, self._voice_available, self.renderable = voice, available, renderable
 
     def _key(self, label: str) -> str:
         short = spearcon_label(label)

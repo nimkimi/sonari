@@ -5,6 +5,7 @@ import sys
 from sonari.protocol import MsgType
 from sonari.daemon.registry import handler
 from sonari.daemon.features.control import CLOSED_WORD, _COUNT_WORDS
+from sonari.daemon.features.playback import voice_leaves
 
 
 def _waiting_target(ctx, exclude):
@@ -111,6 +112,7 @@ def on_jump_waiting(ctx, msg):
     # target, cut the current utterance so the switch is immediate, and lead
     # with a spoken folder label. The foreground-driven loop then drains the
     # target's accumulated backlog.
+    voice_leaves(ctx.host, ctx.host.sessions.speaker())   # a muted read ends when the voice leaves it
     ctx.host.sessions.focus(target)
     ctx.host.voice_state = "flowing"                 # ⌃⌘J re-engage (SPEC:190,287)
     ctx.host.speaker.cancel()

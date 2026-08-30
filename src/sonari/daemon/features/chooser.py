@@ -17,6 +17,7 @@ from sonari.protocol import MsgType
 from sonari.daemon.registry import handler
 from sonari.daemon.features import teaching
 from sonari.daemon.features.control import CLOSED_WORD
+from sonari.daemon.features.playback import voice_leaves
 
 # Injectable clock: tests monkeypatch chooser._now to drive the stale window.
 _now = time.monotonic
@@ -215,6 +216,7 @@ def _commit(host, st, target):
     _remove_preview(host, st)
     st.captured = None                     # cycle-cut parity: no resume on a real landing
     host._chooser = None
+    voice_leaves(host, sessions.speaker())  # a muted read ends when the voice leaves it
     sessions.focus(target)                 # workspace + voice -> target (R12: the one writer)
     host.speaker.cancel()
     host.voice_state = "flowing"           # a commit is a deliberate re-engage
