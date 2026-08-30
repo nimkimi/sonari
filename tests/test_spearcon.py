@@ -345,3 +345,47 @@ def test_generate_renders_one_published_snapshot_across_a_mid_flight_set_voice(t
         "the render dropped the -v it was keyed under: {0}".format(script))
     assert str(samantha_path) in script, (
         "the render published under a voice it never spoke with: {0}".format(script))
+
+
+def test_pregenerate_warms_the_label_set_of_one_published_snapshot(tmp_path):
+    """Delta review of a71a6d7, OPUS-3: `pregenerate` was the one reader the
+    single-store refactor missed, and the reason given for shipping it without a
+    pin -- "unobservable either way" -- is false. It cannot cache a MIS-KEYED file
+    (generate re-snapshots, so whatever it writes is internally consistent), but
+    the WARM SET differs: reading `renderable` first and then `path_for`'s default
+    per label lets a SET_VOICE landing inside the loop decide later labels'
+    cache-hit test under the NEW voice, so a label already warm for the new voice
+    is skipped for the old one it was asked about, and the first cue in the voice
+    actually configured falls back to plain speech."""
+    calls, popen = _recording()
+    cache = SpearconCache(tmp_path, voice="Samantha", rate=525, popen=popen,
+                          voice_lister=lambda: "Samantha en_US # x\nAlex en_US # y\n")
+    # "frontend" is already warm for ALEX and cold for Samantha.
+    alex = SpearconCache(tmp_path, voice="Alex", rate=525, popen=popen,
+                         voice_lister=lambda: "Samantha en_US # x\nAlex en_US # y\n")
+    alex.path_for("frontend").write_bytes(b"warm")
+    calls.clear()
+
+    class _StraddledDir:
+        """`tmp_path`, except the FIRST path build re-points the cache -- the
+        handler thread landing between two iterations of pregenerate's loop."""
+        def __init__(self, real):
+            self._real = real
+            self.fired = False
+
+        def __truediv__(self, other):
+            if not self.fired:
+                self.fired = True
+                cache.set_voice("Alex")
+            return self._real / other
+
+        def mkdir(self, **kw):
+            self._real.mkdir(**kw)
+
+    cache._dir = _StraddledDir(tmp_path)
+    cache.pregenerate(["backend", "frontend"])
+
+    warmed = {shlex.split(c[2].split(" && ")[0])[-1] for c in calls}
+    assert warmed == {"backend", "frontend"}, (
+        "pregenerate skipped a label because it tested the cache under a voice it "
+        "was not asked about: {0}".format(warmed))

@@ -9,8 +9,8 @@ tree, both from `/Users/Nima.Hakimi/Projects/private/sonari` (the repo all the `
 worktrees share):
 
 - **207** `.py` files under `tests/` (199 collecting test functions, ~8 conftest/support/fixture
-  shims), **1816 test functions** (`pytest --collect-only`) — **1871 after the fix wave** on
-  `build/fix-wave`, and **1963 on `audit/p4c-pins`** (1958 passed + 5 xfailed), the
+  shims), **1816 test functions** (`pytest --collect-only`) — **1872 after the fix wave** on
+  `build/fix-wave`, and **1965 on `audit/p4c-pins`** (1960 passed + 5 xfailed), the
   test-only pin wave stacked on top of it: 92 characterization pins for the 166 wave-2
   real-gap mutation survivors across `sessions.py`, `daemon/features/playback.py`,
   `cli/doctor.py` and `daemon/host.py`. Every per-file row below is measured on
@@ -130,7 +130,7 @@ Mutation: `sessions.py` — all 10 triaged real-gap survivors closed on `audit/p
 | `test_speaker.py`, `test_speaker_cancel_2b.py`, `test_speaker_no_overlap.py`, `test_speaker_transient.py` | 41 | U | `speaker.py` |
 | `test_queue.py` | 28 | U | `queue.py` |
 | `test_speak_failure_cue.py`, `test_speak_failure_memo.py`, `test_speak_failure_amplification.py`, `test_failure_tones.py`, `test_daemon_speak_resilience.py` | 48 | D | `speaker.py`, `daemon/features/*.py` failure-fallback paths |
-| `test_voiceout_direct.py`, `test_voiceout_routing.py`, `test_voice_per_utterance.py`, `test_spearcon.py` | 33 | D | `cli/voiceout.py`, `spearcon.py` |
+| `test_voiceout_direct.py`, `test_voiceout_routing.py`, `test_voice_per_utterance.py`, `test_spearcon.py` | 34 | D | `cli/voiceout.py`, `spearcon.py` |
 | `test_repeat_last.py` | 12 | D | replay-last-utterance path |
 
 Mutation: **both CLOSED** — see §Mutation (`queue.py`, `speaker.py`).
