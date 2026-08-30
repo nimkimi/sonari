@@ -194,7 +194,7 @@ ACTIONS = {
         # wording provisional, pending owner ear-pass
         "teach": "Skip the pile. Settles this session's unheard backlog without reading it.",
         "doc": "Settle the unheard backlog without hearing it",
-        "proposed": {"key": "down", "mods": ["ctrl", "cmd", "shift"]},
+        "proposed": None,
         "control_cue": True,
     },
     "catch_up": {

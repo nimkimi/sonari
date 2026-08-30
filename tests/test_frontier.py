@@ -257,13 +257,13 @@ def test_quiet_resume_also_drops_the_buffered_prose_tail_below_frontier():
     assert [e.text for e in entries] == ["pre one.", "pre two."]  # full pre-start pile, catch-up-reachable
 
 
-def test_skip_pile_is_a_resolvable_unbound_action():
+def test_skip_pile_is_a_resolvable_default_bound_action(mac):
     from sonari.keymap import ACTION_MESSAGES, resolve_keymap, default_keymap
     assert ACTION_MESSAGES["skip_pile"] == {"type": "skip_pile"}
-    assert "skip_pile" not in default_keymap()          # ships UNBOUND — his ear-gate chord
-    binding = default_keymap()["where_am_i"]            # a known-good key+mods for this platform
-    resolved = resolve_keymap({"skip_pile": binding})
-    assert any(r["action"] == "skip_pile" for r in resolved)   # bindable via keymap.json
+    km = default_keymap()
+    assert "skip_pile" in km       # Decision 5 (2026-08-30): bound by default now
+    resolved = resolve_keymap(km)
+    assert any(r["action"] == "skip_pile" for r in resolved)   # resolves to a real hotkey
 
 
 def test_skip_pile_advances_frontier_and_announces_count():

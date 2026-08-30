@@ -44,6 +44,7 @@ def test_default_keymap_macos_uses_ctrl_cmd(mac):
         "chooser_step_next", "chooser_step_prev",
         "approve", "deny", "repeat_last",
         "reread_options", "cycle_verbosity",
+        "skip_pile",
     }
     assert d["nav_next"]["key"] == "right" and d["nav_next"]["mods"] == ["ctrl", "cmd"]
     assert d["stop_session"]["key"] == "s" and d["stop_all"]["key"] == "m"
@@ -53,6 +54,7 @@ def test_default_keymap_macos_uses_ctrl_cmd(mac):
     assert d["nav_next_response"] == {"key": "down", "mods": ["ctrl", "cmd"]}
     assert d["chooser_step_next"] == {"key": "tab", "mods": ["ctrl", "cmd"]}
     assert d["chooser_step_prev"] == {"key": "tab", "mods": ["ctrl", "cmd", "shift"]}
+    assert d["skip_pile"] == {"key": "down", "mods": ["ctrl", "cmd", "shift"]}
 
 
 # --- resolve_keymap ---------------------------------------------------------
@@ -124,12 +126,12 @@ def test_unbind_action_default_writes_unbound_override(monkeypatch, tmp_path):
 
 
 def test_unbind_action_non_default_just_drops(monkeypatch, tmp_path):
-    # skip_pile is a valid action that ships UNBOUND (owner ear-gate), so
+    # catch_up is a valid action that ships UNBOUND (owner ear-gate), so
     # unbinding it just drops any user binding (no explicit null override needed).
     km, _ = _patch_keymap_paths(monkeypatch, tmp_path)
-    km.write_text(json.dumps({"skip_pile": {"key": "]", "mods": ["alt"]}}), encoding="utf-8")
-    keymap.unbind_action("skip_pile")            # no default -> remove the binding
-    assert "skip_pile" not in json.loads(km.read_text(encoding="utf-8"))
+    km.write_text(json.dumps({"catch_up": {"key": "]", "mods": ["alt"]}}), encoding="utf-8")
+    keymap.unbind_action("catch_up")              # no default -> remove the binding
+    assert "catch_up" not in json.loads(km.read_text(encoding="utf-8"))
 
 
 def test_unbind_unknown_action_raises():
@@ -351,7 +353,7 @@ def test_catch_up_is_a_valid_unbound_action():
     from sonari import keymap
     # The catch-up press is a resolvable action...
     assert keymap.ACTION_MESSAGES["catch_up"] == {"type": "catch_up"}
-    # ...but ships UNBOUND (owner ear-gate, like skip_pile): not in the defaults.
+    # ...but ships UNBOUND (owner ear-gate, like learn_mode/query_actions): not in the defaults.
     km = keymap.default_keymap()
     assert "catch_up" not in km
 
@@ -412,3 +414,18 @@ def test_query_action_registered_unbound(mac):
     assert keymap.ACTIONS["query_actions"]["message"] == {"type": "query_actions"}
     by = {r["action"]: r for r in keymap.hotkey_rows()}
     assert by["query_actions"]["combo"] is None
+
+
+# --- Task E: skip_pile gets a default chord (Decision 5, 2026-08-30) --------
+
+def test_skip_pile_default_binding_is_ctrl_cmd_shift_down_on_macos(mac):
+    km = keymap.default_keymap()
+    assert km["skip_pile"] == {"key": "down", "mods": ["ctrl", "cmd", "shift"]}
+    resolved = {e["action"]: e for e in keymap.resolve_keymap(km)}
+    assert "skip_pile" in resolved
+    assert resolved["skip_pile"]["keyCode"] == resolved["nav_next_response"]["keyCode"]
+    assert resolved["skip_pile"]["modifiers"] != resolved["nav_next_response"]["modifiers"]
+
+
+def test_skip_stays_unbound_by_default():
+    assert "skip" not in keymap.default_keymap()
