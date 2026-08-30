@@ -100,6 +100,49 @@ def test_the_session_names_itself_the_first_time_he_can_hear_it():
     )
 
 
+def test_a_session_registered_without_a_folder_names_itself_generically():
+    """The None-folder fallback (`folder or "Another session"`) is a literal
+    spoken string, exercised only when a session never captured a cwd. Both
+    the sibling test above and test_daemon_focus_follow.py's announce tests
+    always register a real cwd, so this fallback branch had never been hit."""
+    daemon, _, speaker, sessions, _ = make_daemon(foreground="A")
+    daemon.handle_message(_msg(MsgType.STOP_ALL, "A"))
+    for _ in range(3):
+        daemon._speak_loop_once()
+    speaker.spoken.clear()
+    daemon.handle_message(_msg(MsgType.SESSION_START, "NEW"))   # no cwd -> folder is None
+    for _ in range(3):
+        daemon._speak_loop_once()
+    speaker.spoken.clear()
+    assert sessions.workspace() == "NEW"
+    daemon.handle_message(_msg(MsgType.STOP_SESSION, "NEW"))    # start
+    for _ in range(4):
+        daemon._speak_loop_once()
+    n = sessions.number("NEW")
+    assert "{0}, Another session.".format(n) in speaker.spoken, speaker.spoken
+
+
+def test_the_self_naming_announce_flags_itself_names_session():
+    """names_session routes _attributed_text to the self-naming branch instead
+    of the ordinary folder-prefix branch -- flip it False and a self-naming
+    announce risks a double folder-name prefix (see this module's own
+    docstring on the class of bug `names_session` exists to prevent)."""
+    daemon, _, speaker, sessions, _ = make_daemon(foreground="A")
+    daemon.handle_message(_msg(MsgType.STOP_ALL, "A"))
+    for _ in range(3):
+        daemon._speak_loop_once()
+    speaker.spoken.clear()
+    daemon.handle_message(_msg(MsgType.SESSION_START, "NEW", cwd="/x/new"))
+    for _ in range(3):
+        daemon._speak_loop_once()
+    speaker.spoken.clear()
+    assert sessions.workspace() == "NEW"
+    daemon.handle_message(_msg(MsgType.STOP_SESSION, "NEW"))    # start (resume + announce)
+    items = daemon._stream("NEW").queue._items
+    announce = [it for it in items if it.text != "Resumed."]
+    assert announce and announce[0].names_session is True
+
+
 def test_a_dead_sessions_announce_stays_armed_at_a_start():
     """The resume calls `_sanction_dead_read(fg, whole=False)`, which sanctions
     exactly ONE pop -- and "Resumed." consumes it (host.py:150-157). A second

@@ -67,6 +67,61 @@ def test_skip_only_cancels_current():
     assert len(queue) == 3
 
 
+def test_skip_marks_the_current_items_history_entry_heard():
+    # SKIP is supposed to mark the in-flight item's history entry heard=True
+    # (it's being deliberately skipped past, not left dangling as "unheard"
+    # forever). test_skip_only_cancels_current above never sets a real
+    # _current_item/_pending_heard pair, so this branch went unexercised.
+    daemon, queue, speaker, sessions, config = make_daemon(foreground="fg")
+    entry = daemon.history.record("fg", "prose", "spoken line")
+    item = SpeechItem(id=daemon._alloc_id(), session="fg", kind="prose",
+                      text="spoken line", is_decision=False)
+    daemon._current_item = item
+    daemon._pending_heard[item.id] = entry
+    daemon.handle_message(_msg(MsgType.SKIP, "fg"))
+    assert entry.heard is True
+
+
+def test_skip_pile_cancels_the_target_sessions_own_in_flight_utterance():
+    # SKIP_PILE's own barge-in: if the piled target is ALSO the session
+    # currently speaking, the in-flight utterance must be cut, not left
+    # playing while the pile advances past it underneath.
+    daemon, queue, speaker, sessions, config = make_daemon(foreground="ws")
+    daemon.history.record("ws", "prose", "piled line")   # gives ws a pile
+    daemon._current_item = SpeechItem(id=daemon._alloc_id(), session="ws",
+                                      kind="prose", text="x", is_decision=False)
+    daemon.handle_message(_msg(MsgType.SKIP_PILE, "ws"))
+    assert speaker.cancels == 1
+
+
+def test_skip_pile_does_not_cancel_an_unrelated_sessions_in_flight_utterance():
+    daemon, queue, speaker, sessions, config = make_daemon(foreground="ws")
+    daemon.history.record("ws", "prose", "piled line")
+    daemon._current_item = SpeechItem(id=daemon._alloc_id(), session="other",
+                                      kind="prose", text="x", is_decision=False)
+    daemon.handle_message(_msg(MsgType.SKIP_PILE, "ws"))
+    assert speaker.cancels == 0
+
+
+def test_stop_session_cancels_the_stopped_sessions_own_in_flight_utterance():
+    # The core "stop the thing that's speaking" contract: pressing ⌃⌘S to
+    # stop the session actually in flight must silence it, not just quiet-hold
+    # its queue while the audio keeps playing.
+    daemon, queue, speaker, sessions, config = make_daemon(foreground="A")
+    daemon._current_item = SpeechItem(id=daemon._alloc_id(), session="A",
+                                      kind="prose", text="x", is_decision=False)
+    daemon.handle_message(_msg(MsgType.STOP_SESSION, "A"))
+    assert speaker.cancels == 1
+
+
+def test_stop_session_does_not_cancel_an_unrelated_sessions_in_flight_utterance():
+    daemon, queue, speaker, sessions, config = make_daemon(foreground="A")
+    daemon._current_item = SpeechItem(id=daemon._alloc_id(), session="B",
+                                      kind="prose", text="x", is_decision=False)
+    daemon.handle_message(_msg(MsgType.STOP_SESSION, "A"))
+    assert speaker.cancels == 0
+
+
 def test_jump_decision_drops_to_first_decision_and_cancels():
     daemon, queue, speaker, sessions, config = make_daemon(foreground="fg")
     # items 0,1 prose; item 2 is a decision

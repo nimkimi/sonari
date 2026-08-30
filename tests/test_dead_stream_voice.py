@@ -381,11 +381,63 @@ def test_skip_pile_empty_cue_on_a_dead_workspace_is_voiced(monkeypatch):
     assert "Nothing to skip." in speaker.spoken
 
 
+def test_skip_pile_empty_cue_on_a_dead_workspace_keeps_its_backlog_unread(monkeypatch):
+    # RR-2 grain, made observable: the sibling test above never pre-seeds a
+    # backlog, so it can't tell single-item from whole-stream drain. Pre-seed
+    # one here -- the "Nothing to skip." cue must be the ONLY thing voiced;
+    # the dead workspace's own backlog must stay in its queue, unread.
+    daemon, speaker, sessions = _dead_workspace(monkeypatch)
+    daemon._enqueue("ws", "prose", "backlog one", False)
+    daemon._enqueue("ws", "prose", "backlog two", False)
+    daemon.handle_message(_msg("skip_pile", "ws"))
+    _drain(daemon, 6)
+    assert "Nothing to skip." in speaker.spoken
+    assert not any(s and "backlog" in s for s in speaker.spoken)
+    assert len(daemon._stream("ws").queue) == 2
+
+
+def test_skip_pile_confirmation_on_a_different_dead_speaker_keeps_its_backlog_unread(monkeypatch):
+    # T6 finding 8's cross-session routing: when the piled TARGET diverges
+    # from the current SPEAKER, the "Skipping N items..." confirmation lands
+    # on the (innocent) speaker's own stream instead -- and if THAT speaker
+    # is itself dead with its own separate backlog, the RR-2 single-item
+    # grain must still hold: voice the confirmation, leave its backlog alone.
+    _liveness(monkeypatch, dead={"/dev/ttysS"})
+    daemon, queue, speaker, sessions, config = make_daemon(foreground=None)
+    sessions.register("ws", cwd="/x/ws")
+    sessions.set_foreground("ws")
+    sessions.register("spk", cwd="/x/spk")
+    _ident(sessions, "spk", "/dev/ttysS")             # spk's captured node no longer exists
+    sessions.set_speaker("spk")                       # diverged: voice is on the dead spk
+    assert sessions.liveness("spk") == "dead"
+    daemon.history.record("ws", "prose", "piled line")   # ws has an unheard pile
+    daemon._enqueue("spk", "prose", "backlog one", False)
+    daemon._enqueue("spk", "prose", "backlog two", False)
+    daemon.handle_message(_msg("skip_pile", "ws"))
+    _drain(daemon, 8)
+    assert any(s and s.startswith("Skipping") for s in speaker.spoken)
+    assert not any(s and "backlog" in s for s in speaker.spoken)
+    assert len(daemon._stream("spk").queue) == 2
+
+
 def test_jump_decision_miss_on_a_dead_workspace_is_voiced(monkeypatch):
     daemon, speaker, sessions = _dead_workspace(monkeypatch)
     daemon.handle_message(_msg("jump_decision", "ws"))
     _drain(daemon, 3)
     assert "No decision here." in speaker.spoken
+
+
+def test_jump_decision_miss_on_a_dead_workspace_keeps_its_backlog_unread(monkeypatch):
+    # Same RR-2 grain check as skip_pile's sibling above, for JUMP_DECISION's
+    # own miss cue.
+    daemon, speaker, sessions = _dead_workspace(monkeypatch)
+    daemon._enqueue("ws", "prose", "backlog one", False)
+    daemon._enqueue("ws", "prose", "backlog two", False)
+    daemon.handle_message(_msg("jump_decision", "ws"))
+    _drain(daemon, 6)
+    assert "No decision here." in speaker.spoken
+    assert not any(s and "backlog" in s for s in speaker.spoken)
+    assert len(daemon._stream("ws").queue) == 2
 
 
 def test_chooser_preview_fallback_on_a_dead_workspace_is_voiced(monkeypatch):

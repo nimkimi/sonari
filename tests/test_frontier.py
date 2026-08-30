@@ -296,6 +296,42 @@ def test_skip_pile_nothing_to_skip_does_not_nag():
     assert [x.text for x in d._stream("s0").queue._items] == ["Nothing to skip."]
 
 
+def test_skip_pile_flowing_diverged_speaker_with_empty_pile_does_not_nag_zero():
+    # C1' fall-through guard: workspace is clean (no pile of its own) and the
+    # diverged flowing SPEAKER's own pile is ALSO empty (0 entries) -- the
+    # `len(spk_pile) > 0` gate must stay closed, or an always-true guard
+    # adopts spk with zero entries and announces "Skipping 0 items", exactly
+    # the "do NOT nag skipped 0" violation the code comment forbids.
+    from sonari.protocol import MsgType, PROTOCOL_VERSION
+    sessions = SessionManager(); sessions.set_foreground("ws")
+    sessions.register("ws", cwd="/x/ws"); sessions.register("spk", cwd="/x/spk")
+    sessions.set_speaker("spk")                          # diverged: voice on spk
+    d = SpeechDaemon(_FakeSpeaker(), sessions, _cfg())
+    d.voice_state = "flowing"
+    # No history recorded anywhere: both ws's and spk's piles are empty.
+    with d._state.transaction():
+        d.handle_message({"v": PROTOCOL_VERSION, "type": MsgType.SKIP_PILE, "session": "ws"})
+    ws_texts = [x.text for x in d._stream("ws").queue._items]
+    spk_texts = [x.text for x in d._stream("spk").queue._items]
+    assert ws_texts == ["Nothing to skip."]
+    assert not any(t.startswith("Skipping 0") for t in ws_texts + spk_texts)
+
+
+def test_skip_pile_nothing_to_skip_jumps_ahead_of_queued_content():
+    # The "Nothing to skip." confirmation is a barge-in-class control cue
+    # (control_cue + at_front): it must land AHEAD of whatever is already
+    # queued on the cue target, not behind it.
+    from sonari.protocol import MsgType, PROTOCOL_VERSION
+    sessions = SessionManager(); sessions.set_foreground("ws")
+    sessions.register("ws", cwd="/x/ws")
+    d = SpeechDaemon(_FakeSpeaker(), sessions, _cfg())
+    d._enqueue("ws", "prose", "queued content", False)   # no history/entry: not a pile
+    with d._state.transaction():
+        d.handle_message({"v": PROTOCOL_VERSION, "type": MsgType.SKIP_PILE, "session": "ws"})
+    items = d._stream("ws").queue._items
+    assert items[0].text == "Nothing to skip."
+
+
 def test_skip_pile_falls_through_to_flowing_speaker_when_workspace_clean():
     # C1' preserved flood remedy: the workspace has NO pile of its own, so
     # skip falls through to the flowing, diverged speaker (the original C1
