@@ -18,17 +18,6 @@ from sonari.protocol import MsgType
 REPO_SRC = str(Path(__file__).resolve().parent.parent / "src")
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="BUG-7 (_voice_row is new-in-receipts, added at 54cc167 -- "
-           "`git show 073b82b:src/sonari/cli/doctor.py` has no _voice_row -- "
-           "over the PRE-EXISTING tts.py list_voices() union widening it "
-           "consumes): the voice row's fail-open guard only fires on an "
-           "EMPTY listing, not an UNREADABLE one -- with the neural venv "
-           "provisioned, a failed native `say -v ?` still leaves a non-empty "
-           "Kokoro-only listing, and a working `say` voice reads RED; "
-           "awaiting owner fix decision -- see HUNT dossier finding 10.",
-)
 def test_bug7_voice_row_red_for_a_working_voice_when_native_listing_fails_under_kokoro():
     """BUG-7 (CONFIRMED, finding 10, severity medium).
 
@@ -58,14 +47,6 @@ def test_bug7_voice_row_red_for_a_working_voice_when_native_listing_fails_under_
     assert row == ("voice", True, "voice listing unavailable")
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="BUG-11 (new-in-receipts, _voice_row landed at 54cc167): the "
-           "spoken doctor verdict claims 'healthy' with a present-but-broken "
-           "Kokoro venv, because the one row that sees the breakage is "
-           "warn-class and never reaches the spoken failure list; awaiting "
-           "owner fix decision -- see HUNT dossier finding 9.",
-)
 def test_bug11_spoken_verdict_claims_healthy_with_a_present_but_broken_kokoro_venv():
     """BUG-11 (CONFIRMED via DOWNGRADED verdict; finding 9, corrected
     severity medium, corrected from high).
@@ -105,17 +86,6 @@ def test_bug11_spoken_verdict_claims_healthy_with_a_present_but_broken_kokoro_ve
     assert "unhealthy" in spoken.lower()
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="BUG-10 (pre-existing at 073b82b -- the adjudicator's own "
-           "`git show 073b82b:.../supervisor.py` confirms hooks_doctor_row() "
-           "is byte-identical at base; DOWNGRADED verdict): the "
-           "hooks-installed row checks "
-           "only the plugin's OWN source tree, never whether Claude Code can "
-           "fire a hook at all -- doctor still speaks 'healthy' under total "
-           "hook silence; awaiting owner fix decision -- see HUNT dossier "
-           "finding 8.",
-)
 def test_bug10_doctor_speaks_healthy_when_claude_code_can_never_fire_a_hook(tmp_path):
     """BUG-10 (CONFIRMED via DOWNGRADED verdict; finding 8, corrected
     severity medium, corrected from high -- the finder's "structurally

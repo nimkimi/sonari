@@ -146,3 +146,72 @@ def test_doctor_neural_row_ready_when_healthy(monkeypatch):
     rows = _doctor_rows(monkeypatch)
     ok, detail = rows["neural voices"]
     assert ok is True and "ready" in detail
+
+
+# ---------------------------------------------------------------------------
+# BUG-10: a fail-class row that observes Claude Code's OWN state -- is the
+# sonari plugin enabled in ~/.claude/settings.json at all? Without it, every
+# other row can render green while no hook can ever reach the daemon.
+# `_patches()` above mocks `os.path.exists` -> True globally, so this row
+# must be driven through `open()` (a real fixture file), never through that
+# mock -- see the module docstring above `_claude_plugin_row`.
+# ---------------------------------------------------------------------------
+
+import json
+
+from sonari.cli.doctor import _claude_plugin_row
+
+
+def _settings(tmp_path, enabled):
+    p = tmp_path / "settings.json"
+    p.write_text(json.dumps({"enabledPlugins": enabled}), encoding="utf-8")
+    return p
+
+
+def test_claude_plugin_row_is_green_when_sonari_is_enabled(tmp_path):
+    name, ok, detail = _claude_plugin_row(_settings(tmp_path, {"sonari@sonari": True}))
+    assert (name, ok) == ("Claude Code plugin", True)
+    assert "sonari@sonari" in detail
+
+
+def test_claude_plugin_row_is_red_when_sonari_is_disabled_or_absent(tmp_path):
+    assert _claude_plugin_row(_settings(tmp_path, {"sonari@sonari": False}))[1] is False
+    assert _claude_plugin_row(_settings(tmp_path, {"other@x": True}))[1] is False
+
+
+def test_claude_plugin_row_is_red_with_no_claude_code_settings_at_all(tmp_path):
+    name, ok, detail = _claude_plugin_row(tmp_path / "missing.json")
+    assert ok is False and "/plugin" in detail
+
+
+def test_claude_plugin_row_reads_the_home_settings_by_default():
+    # sonari.paths.CLAUDE_SETTINGS_PATH is conftest's per-test isolated
+    # ~/.claude/settings.json (see tests/_isolation.py's repoint) -- write the
+    # fixture there rather than reconstructing the path independently, which
+    # also pins that the row's default arg is actually wired to it. Cleaned
+    # up regardless: this fixture's own tmp_path is fresh per test, but a
+    # left-behind file would still make test_bug10's "no ~/.claude at all"
+    # precondition false for any test collected in the same session.
+    from sonari import paths
+    settings = paths.CLAUDE_SETTINGS_PATH
+    claude_dir = settings.parent
+    pre_existing = claude_dir.exists()
+    claude_dir.mkdir(parents=True, exist_ok=True)
+    settings.write_text(
+        json.dumps({"enabledPlugins": {"sonari@sonari": True}}), encoding="utf-8")
+    try:
+        assert _claude_plugin_row()[1] is True
+    finally:
+        settings.unlink()
+        if not pre_existing:
+            claude_dir.rmdir()
+
+
+def test_claude_plugin_row_is_spoken_by_name_and_is_not_warn_class():
+    from sonari.cli import checkmeta
+    # Membership, not the return value: spoken_name() falls back to the raw
+    # check name, so `spoken_name("Claude Code plugin") == "Claude Code
+    # plugin"` would hold even with no _SPOKEN entry at all -- see
+    # test_doctor_voice_row.py's own comment on the same trap.
+    assert "Claude Code plugin" in checkmeta._SPOKEN
+    assert not checkmeta.is_warn("Claude Code plugin")

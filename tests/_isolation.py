@@ -269,3 +269,11 @@ def isolate_paths(root, monkeypatch=None) -> None:
     _setattr(
         _hotkeys, "LAUNCH_AGENT_PATH",
         str(launch_agents_dir / "com.sonari.hotkeyd.plist"))
+    # CLAUDE_SETTINGS_PATH is ~/.claude/settings.json (BUG-10's "Claude Code
+    # plugin" doctor row) -- not Sonari-owned, so it is a sibling of
+    # sonari_dir like the LaunchAgents dir above, not inside it. doctor.py
+    # reads it live off `paths.CLAUDE_SETTINGS_PATH` (no by-value bind of its
+    # own), so this repoint alone covers it.
+    _setattr(
+        paths, "CLAUDE_SETTINGS_PATH",
+        sibling_root / ".claude" / "settings.json")

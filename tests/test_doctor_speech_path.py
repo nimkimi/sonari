@@ -153,6 +153,36 @@ def test_no_memo_is_byte_identical_to_todays_row(tmp_path):
     assert detail == "idle (nothing claimed by the speak loop)"
 
 
+def test_stalled_speech_path_names_a_singular_item_and_session():
+    """Owner ruling 2026-08-30 (rewording): the row must not say '1 items'/'1
+    sessions' when exactly one of each is stuck."""
+    from sonari.cli.doctor import _speech_path_row
+
+    st = {"current_item": False, "voice_state": "flowing",
+          "last_drain_age_s": 900.0,
+          "sessions": [{"session": "A", "queue_len": 1, "stopped": False,
+                        "live": True}]}
+    name, ok, detail = _speech_path_row(st, memo_row=None)
+    assert (name, ok) == ("speech path", False)
+    assert detail.startswith(
+        "1 item is waiting in 1 live session and nothing has been spoken")
+
+
+def test_stalled_speech_path_names_plural_items_and_sessions():
+    from sonari.cli.doctor import _speech_path_row
+
+    st = {"current_item": False, "voice_state": "flowing",
+          "last_drain_age_s": 900.0,
+          "sessions": [
+              {"session": "A", "queue_len": 1, "stopped": False, "live": True},
+              {"session": "B", "queue_len": 1, "stopped": False, "live": True},
+          ]}
+    name, ok, detail = _speech_path_row(st, memo_row=None)
+    assert (name, ok) == ("speech path", False)
+    assert detail.startswith(
+        "2 items are waiting in 2 live sessions and nothing has been spoken")
+
+
 def test_speech_path_fails_when_live_streams_hold_and_nothing_drains():
     """Today this exact state renders GREEN: 'idle (nothing claimed by the
     speak loop)'. It is the state the confirmed assembler wedge produces -- an

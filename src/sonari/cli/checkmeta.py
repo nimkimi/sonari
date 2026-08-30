@@ -22,6 +22,7 @@ _SPOKEN = {
     "reachability": "reachability",
     "voice": "voice",
     "keepalive": "keepalive",
+    "Claude Code plugin": "Claude Code plugin",
 }
 
 # Checks whose failure is advisory: printed, but never spoken and never

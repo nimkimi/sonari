@@ -63,3 +63,23 @@ def test_the_voice_row_is_spoken_by_name():
     assert "keepalive" in checkmeta._SPOKEN
     assert not checkmeta.is_warn("voice")
     assert not checkmeta.is_warn("keepalive")
+
+
+def test_voice_row_fails_open_for_a_native_voice_when_only_kokoro_names_are_listed():
+    """`say -v ?` failed but the neural venv is provisioned: the union is
+    kokoro-only. That is an unreadable NATIVE listing -> fail open."""
+    row = _voice_row({"voice": "Voice 1"}, list_voices=lambda: ["af_heart", "bf_emma"])
+    assert row == ("voice", True, "voice listing unavailable")
+
+
+def test_voice_row_is_red_for_a_kokoro_voice_whose_engine_cannot_load():
+    row = _voice_row({"voice": "af_heart"},
+                     list_voices=lambda: ["Samantha", "af_heart"], neural_ok=False)
+    assert row[0] == "voice" and row[1] is False
+    assert "af_heart" in row[2] and "sonari voices install" in row[2]
+
+
+def test_voice_row_is_green_for_a_kokoro_voice_whose_engine_loads():
+    row = _voice_row({"voice": "af_heart"},
+                     list_voices=lambda: ["Samantha", "af_heart"], neural_ok=True)
+    assert row == ("voice", True, "af_heart")
