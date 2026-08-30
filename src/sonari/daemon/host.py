@@ -1375,15 +1375,16 @@ class SpeechDaemon:
         for everything). Runs on the speak loop's lock-free top, like
         _keepalive_recheck's reap branch: SpearconCache.set_voice probes
         `say -v ?` synchronously (~350 ms, 5 s worst case), which must never run
-        under the daemon lock the handler holds. Latest write wins; the field is
-        cleared only when it still names the voice just applied, so a newer
-        SET_VOICE landing mid-probe is applied on the next tick, not lost."""
-        voice = self._spearcon_repoint
+        under the daemon lock the handler holds. Only this lock-free loop site
+        ever invokes the blocking call. The field is swapped out under the lock
+        BEFORE the probe (O(1) critical section), so a newer SET_VOICE landing
+        mid-probe is simply applied on the next tick — never clobbered by a
+        clear that races the handler's write."""
+        with self._lock:
+            voice, self._spearcon_repoint = self._spearcon_repoint, None
         if voice is None or self._spearcons is None:
             return
         self._spearcons.set_voice(voice)
-        if self._spearcon_repoint == voice:
-            self._spearcon_repoint = None
 
     def _speak_loop_once(self) -> None:
         """One iteration of the speak loop. May raise; _speak_loop contains it.
