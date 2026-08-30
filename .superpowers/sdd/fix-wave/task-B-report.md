@@ -4,7 +4,7 @@
 **Branch:** `fw/b-keepalive` (based on `build/fix-wave` @ `1edac62`)
 **Commit:** `5241574` — "fix(keepalive): count a failed spawn as one strike; replay an off-then-on toggle as an edge"
 
-## Status: DONE
+## Status: DONE_WITH_CONCERNS
 
 ## Steps taken (plan Task B, followed in order)
 
@@ -139,12 +139,22 @@
    being `True` — i.e. only force the extra `set_enabled(False)` when an ON
    genuinely followed the OFF inside the same utterance (the scenario BUG-9
    actually names); when the config is still `False` the ordinary apply below
-   already delivers that OFF once, so the replay is skipped. Verified against
-   all three constraints simultaneously: `test_off_then_on_inside_one_utterance_is_replayed_as_an_edge`
+   already delivers that OFF once, so the replay is skipped. The OFF is never
+   *lost* on that skip path: the manager's own `_enabled` is genuinely `False`
+   after that apply, so a later ON still lands on a real edge next tick.
+   Verified against all three constraints simultaneously:
+   `test_off_then_on_inside_one_utterance_is_replayed_as_an_edge`
    (`[False, True]` then `[False, True, True]`), `test_bug9_...` (`"running"`
    after one recheck), and `test_config_is_applied_only_on_the_reaping_tick`
    (`[False]` for an OFF-only tick) all pass together. Comment added at the
    gate explaining why (`see test_config_is_applied_only_on_the_reaping_tick`).
+   One further ordering change vs. the plan's literal text:
+   `_keepalive_off_applied` is written to `seq` AFTER the replay
+   `set_enabled(False)` call, not before (the plan's snippet set
+   `_keepalive_off_applied = seq` first). This is strictly more
+   failure-robust — if the replay call itself raised, the OFF would not be
+   marked consumed and a later tick would retry it — and does not change
+   behaviour on any passing path.
 
 2. **TEST-MAP.md path.** Same upstream mismatch as other tasks in this wave:
    the dispatch/plan's stated path (`scratchpad/e3-review/test-audit/TEST-MAP.md`)
@@ -159,18 +169,20 @@
 
 ## Concerns
 
-None blocking. The one design judgment beyond the plan's literal text (item 1
-above) was driven by an empirical test failure, not ambiguity in intent — the
-plan's Design paragraph and Step 4 code both describe the *goal* (an
-off-then-on pair replayed as an edge) correctly; only the literal replay
-condition needed narrowing to avoid a double-apply the plan didn't anticipate
-interacting with the pre-existing wiring test. Flagging DONE_WITH_CONCERNS
-was considered but rejected: every gate ran green, the fix matches the
-plan's stated design and every named "must still pass unchanged" test does,
-and the adaptation is small, mechanically forced, and fully evidenced above —
-this reads as ordinary TDD-driven correction, not an open judgment call for
-the controller to re-decide.
+One, requiring the controller's attention before merge (hence
+DONE_WITH_CONCERNS, not DONE): `_keepalive_recheck`'s OFF-replay is gated on
+the current config value (`want`), not unconditional as the plan's literal
+Step 4 snippet wrote it — the plan's version double-applies `set_enabled(False)`
+on an OFF-only tick, breaking `tests/test_keepalive_wiring.py::test_config_is_applied_only_on_the_reaping_tick`
+(a test the plan itself names as "must still pass unchanged"). The gating
+semantics are verified correct against all three constraints simultaneously
+(BUG-9's replayed edge, the OFF-only wiring test, and the new toggle test —
+see Deviations item 1), but this changes what the `if reap:` block's code
+*is* versus the plan's text, and Task A's controller-side merge lands its own
+hunk in the same function's neighbourhood (disjoint lines, per the worktree
+table) — worth the controller's eyes on the merged result before trusting it
+sight-unseen against the plan.
 
 ## Final counts
-- Full suite: **1819 passed, 1 skipped, 12 xfailed, 0 failed** (54.60s).
+- Full suite (last run): **1819 passed, 1 skipped, 12 xfailed, 0 failed** (52.70s).
 - HOME residue: **0** (checked after red-probe and after the final full-suite run).
