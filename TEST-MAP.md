@@ -84,8 +84,9 @@ session must never leak audio outside its own confirmations.
 
 | File(s) | Tests | Tier | Src module(s) |
 |---|---|---|---|
-| `test_keepalive_asset.py`, `test_keepalive_doctor.py`, `test_keepalive_manager.py`, `test_keepalive_presence.py`, `test_keepalive_toggle.py` | 51 | U | `daemon/keepalive.py` |
-| `test_keepalive_wiring.py` | 11 | D | same — through the speak loop (`test_recheck_never_raises_into_the_speak_loop`) |
+| `test_keepalive_asset.py`, `test_keepalive_doctor.py`, `test_keepalive_manager.py`, `test_keepalive_presence.py`, `test_keepalive_toggle.py` | 52 | U | `daemon/keepalive.py` |
+| `test_keepalive_wiring.py` | 12 | D | same — through the speak loop (`test_recheck_never_raises_into_the_speak_loop`, `test_speak_loop_once_reaches_keepalive_recheck_with_reap_true`) |
+| `test_hid_idle_seconds.py` | 2 | U | `daemon/host.py` (module-level `_hid_idle_seconds()` — conftest's autouse `_inert_keepalive_seams` fixture stubs it away for every OTHER test; this file imports the real function by name at module load, before the fixture runs, so it is the only place its actual body executes) |
 
 Mutation: **scored, PENDING triage** — see §Mutation below.
 
@@ -152,10 +153,13 @@ filesystem paths outside `src/`.
 | `test_daemon_state.py` | 5 | U | `daemon/state.py` |
 | `test_concurrency_guards.py` | 6 | D | cross-stream storm/race guards — this file owns the pre-existing flaky stress test noted above |
 | `test_protocol.py` | 10 | **S** | exhaustive `MsgType` pin (both directions: every constant present, no extras) — the same file P4b's navigation fix and the `skip`-verb dead-pinning check both cite as the "would need editing on any cut" guard |
-| `test_witness.py` | 9 | D | daemon watchdog ping/alarm |
+| `test_witness.py` | 10 | D | daemon watchdog ping/alarm |
+| `test_daemon_run.py` | 1 | D | `daemon/host.py` `run()` — its own startup sequence and supervisory while-loop, otherwise exercised nowhere (every other daemon test drives the pieces run() wires together directly, never run() end-to-end); server/hotkey/speak-thread/signal-handler seams are all stubbed so the test never touches a real socket or a real background thread |
 
-Mutation: `daemon/host.py` **PENDING / IN FLIGHT** (largest single module, only a fraction of its
-mutant population generated so far — see §Mutation).
+Mutation: `daemon/host.py` **PINNED — P4C wave** (72 real-gap survivors from the ~84-mutant partial
+run pinned by teeth-triple against the actual mutant patches; see the P4C report for the per-id
+table). The module's full ~716-mutant population was never exhaustively generated/run — a future
+mutmut run against the remainder is still open.
 
 ## 11. Hotkeys / keymap / platform (macOS)
 
