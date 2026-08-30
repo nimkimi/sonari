@@ -412,3 +412,18 @@ def test_query_action_registered_unbound(mac):
     assert keymap.ACTIONS["query_actions"]["message"] == {"type": "query_actions"}
     by = {r["action"]: r for r in keymap.hotkey_rows()}
     assert by["query_actions"]["combo"] is None
+
+
+# --- Task E: skip_pile gets a default chord (Decision 5, 2026-08-30) --------
+
+def test_skip_pile_default_binding_is_ctrl_cmd_shift_down_on_macos(mac):
+    km = keymap.default_keymap()
+    assert km["skip_pile"] == {"key": "down", "mods": ["ctrl", "cmd", "shift"]}
+    resolved = {e["action"]: e for e in keymap.resolve_keymap(km)}
+    assert "skip_pile" in resolved
+    assert resolved["skip_pile"]["keyCode"] == resolved["nav_next_response"]["keyCode"]
+    assert resolved["skip_pile"]["modifiers"] != resolved["nav_next_response"]["modifiers"]
+
+
+def test_skip_stays_unbound_by_default():
+    assert "skip" not in keymap.default_keymap()
