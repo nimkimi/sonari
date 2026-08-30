@@ -117,6 +117,24 @@ def test_os_focus_pin_transfers_to_new_claimant_on_eviction(monkeypatch):
     assert m.workspace() == "fresh"
 
 
+# --- 6c. the pin transfers on a CROSS-axis steal too (pinned via iTerm GUID,
+#         stolen on the tty axis by a genuinely different-GUID session) -- the
+#         same-axis case above is independently rescued by late-identity
+#         repair's own guid re-scan, which masks a bare pin-clear regression.
+def test_os_focus_pin_transfers_across_a_cross_axis_tty_steal(monkeypatch):
+    _liveness(monkeypatch, dead=set())
+    m = SessionManager()
+    m.register("stale")
+    m.set_identity("stale", Identity(term_program="iTerm.app", tty="/dev/ttysT",
+                                     iterm_session_id="w0:GUID-STALE"))
+    m.set_os_focus(term_program="iTerm.app", iterm_session_id="GUID-STALE")
+    assert m.focused_session() == "stale"
+    m.register("fresh")
+    m.set_identity("fresh", Identity(term_program="iTerm.app", tty="/dev/ttysT",
+                                     iterm_session_id="w1:GUID-FRESH"))
+    assert m.focused_session() == "fresh"
+
+
 # --- 6d. a post-eviction focus signal cannot re-pin the ghost (its claim is gone) ---
 def test_os_focus_cannot_match_evicted_session(monkeypatch):
     _liveness(monkeypatch, dead=set())

@@ -123,6 +123,22 @@ def test_register_records_cwd_basename_posix():
     assert sm.folder("s1") == "myapp"
 
 
+def test_register_records_cwd_basename_trailing_x_is_not_truncated():
+    # _basename only strips a trailing "/", never other characters — a folder
+    # name that happens to end in a literal "X" must survive untouched.
+    sm = SessionManager()
+    sm.register("s1", cwd="/Users/nima/projectX")
+    assert sm.folder("s1") == "projectX"
+
+
+def test_register_cwd_with_no_path_separator_does_not_crash():
+    # A normalized cwd with no separator at all (root "/", or a bare relative
+    # name) must resolve to no folder, never raise.
+    sm = SessionManager()
+    sm.register("s1", cwd="/")
+    assert sm.folder("s1") is None
+
+
 def test_set_foreground_records_cwd_basename_windows_path():
     sm = SessionManager()
     sm.set_foreground("s1", cwd="C:\\Users\\me\\proj")
@@ -213,6 +229,17 @@ def test_os_focus_resolves_iterm_by_bare_guid():
     assert sm.focused_session() == "a"
 
 
+def test_os_focus_iterm_guid_matches_the_correct_session_among_several():
+    # The GUID equality must actually be checked, not just "some identity has
+    # a non-empty iterm_session_id" -- with two distinct registered iTerm
+    # sessions, the focus signal's own GUID picks the right one.
+    sm = SessionManager()
+    sm.register("a"); sm.set_identity("a", Identity(term_program="iTerm.app", iterm_session_id="w0:AAA"))
+    sm.register("b"); sm.set_identity("b", Identity(term_program="iTerm.app", iterm_session_id="w1:BBB"))
+    sm.set_os_focus(term_program="iTerm.app", iterm_session_id="BBB")
+    assert sm.focused_session() == "b"
+
+
 def test_focused_session_none_after_unregister():
     sm = SessionManager()
     sm.register("a"); sm.set_identity("a", Identity(term_program="Apple_Terminal", tty="/dev/ttys001"))
@@ -220,6 +247,30 @@ def test_focused_session_none_after_unregister():
     assert sm.focused_session() == "a"
     sm.unregister("a")
     assert sm.focused_session() is None
+
+
+def test_unregister_of_an_unrelated_session_does_not_clear_the_real_pin():
+    sm = SessionManager()
+    sm.register("a"); sm.set_identity("a", Identity(term_program="Apple_Terminal", tty="/dev/ttys001"))
+    sm.register("b")
+    sm.set_os_focus(term_program="Apple_Terminal", tty="/dev/ttys001")
+    assert sm.focused_session() == "a"
+    sm.unregister("b")
+    assert sm.focused_session() == "a"
+
+
+def test_unregister_of_the_focused_session_still_allows_pty_reuse_repair():
+    # When the pinned session itself unregisters, _os_focused_session must
+    # become real None (not "") so a later set_identity on a DIFFERENT
+    # session that reuses the freed pty can retrigger the `is None`
+    # late-identity-repair gate and re-pin the workspace correctly.
+    sm = SessionManager()
+    sm.register("a"); sm.set_identity("a", Identity(term_program="Apple_Terminal", tty="/dev/ttys001"))
+    sm.set_os_focus(term_program="Apple_Terminal", tty="/dev/ttys001")
+    assert sm.focused_session() == "a"
+    sm.unregister("a")                          # session ends; pty freed
+    sm.register("c"); sm.set_identity("c", Identity(term_program="Apple_Terminal", tty="/dev/ttys001"))  # reused
+    assert sm.focused_session() == "c"
 
 
 def test_os_focus_retained_and_resolved_when_identity_arrives_late():
@@ -277,6 +328,26 @@ def test_os_focus_late_resolution_never_steals_a_live_pin():
     assert sm.focused_session() == "a"
     sm.register("b"); sm.set_identity("b", Identity(term_program="Apple_Terminal", tty="/dev/ttys002"))
     assert sm.focused_session() == "a"
+
+
+def test_os_focus_apple_terminal_branch_requires_apple_terminal_not_just_a_tty():
+    # A focus signal naming term_program="iTerm.app" that also carries a
+    # (spurious, or uniformly-populated) tty must not be hijacked into the
+    # Apple_Terminal tty-matching branch -- the GUID branch must resolve it.
+    sm = SessionManager()
+    sm.register("a"); sm.set_identity("a", Identity(term_program="Apple_Terminal", tty="/dev/ttysA"))
+    sm.register("b"); sm.set_identity("b", Identity(term_program="iTerm.app", iterm_session_id="w0:GUID-B"))
+    sm.set_os_focus(term_program="iTerm.app", tty="/dev/ttysA", iterm_session_id="GUID-B")
+    assert sm.focused_session() == "b"
+
+
+def test_os_focus_ignores_a_foreign_term_program_even_with_a_populated_guid():
+    # A focus signal from an unrecognized term_program must match nothing,
+    # even when it happens to carry a populated iterm_session_id field.
+    sm = SessionManager()
+    sm.register("a"); sm.set_identity("a", Identity(term_program="iTerm.app", iterm_session_id="w0:GUID-A"))
+    sm.set_os_focus(term_program="SomeOtherApp", tty="", iterm_session_id="GUID-A")
+    assert sm.focused_session() is None
 
 
 # --- roster (cycle-session) ----------------------------------------------
