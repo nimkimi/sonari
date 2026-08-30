@@ -58,7 +58,7 @@ session must never leak audio outside its own confirmations.
 | `test_whereami_v2.py` | 16 | D | Grammar-oracle home for the "where am I" clause ordering — received the P4-cull's two moved-in tests from the deleted `test_sp3fix_grammar.py` |
 | `test_daemon_where_am_i.py`, `test_also_map_unheard.py` | 13 | D | same |
 | `test_answerability.py` | 6 | **S** | The chokepoint AST guard — "the only `is_decision` enqueue lives in the announce chokepoint" — **widened by P4b** from `decisions.py`-only to every `daemon/features/*.py` module (this is the guard that closed navigation.py real-gaps #48/#58/#105) |
-| `test_session_numbers_mru.py` | 11 | D | `sessions.py` (spoken session-number pool) |
+| `test_session_numbers_mru.py` | 12 | D | `sessions.py` (spoken session-number pool) |
 
 ## 3. Chooser / session-switching / frontier
 
@@ -258,26 +258,43 @@ already-closed IDs.
 | `daemon/features/navigation.py` | 117 | missing `to` key silently went nowhere instead of defaulting to prev | `test_daemon_nav.py::test_nav_with_no_to_key_defaults_to_prev` |
 | `daemon/features/navigation.py` | 127 | a crossed nav onto a muted target dropped the folder-name cue | `test_muted_read_gestures.py::test_a_crossed_nav_names_the_folder_on_a_muted_target` |
 
+### Closed — fixed by the fix wave (`build/fix-wave`, 2026-08-30; plan `docs/superpowers/plans/2026-08-30-sonari-fix-wave.md`)
+
+The strict-xfail pins in `tests/test_*_integrity.py` flipped to passing; each row names the pin
+that now guards it. One root cause closed four: navigation's replay on a muted session no longer
+rides `control_cue` wholesale — it rides the narrow `SpeechItem.through_mute`, delivered by the
+ordinary speaker-path pop (attributed, captured for ⌃⌘R, dropped by ⌃⌘M, never re-queued on a cut).
+
+| Bug | Pin | Src module(s) |
+|---|---|---|
+| BUG-1 muted nav replay starves a live session's decision | `test_stopall_integrity.py::test_bug1_*` + `test_muted_read_gestures.py` (3 compositions) + `test_carried_control_cue.py` (3 carry pins) | `queue.py`, `daemon/host.py`, `daemon/features/navigation.py`, `playback.py`, `control.py`, `chooser.py` |
+| BUG-3 ⌃⌘M cannot silence a muted read | `test_stopall_integrity.py::test_bug3_*` | same |
+| BUG-4 chooser commit keeps reading the left session | `test_chooser_integrity.py::test_bug4_*` | same |
+| BUG-6 ⌃⌘R after a muted read answers stale | `test_muted_read_integrity.py::test_bug6_*` | same |
+| BUG-7 voice row fail-open defeated under a provisioned venv | `test_doctor_voice_integrity.py::test_bug7_*` + `test_doctor_voice_row.py` | `cli/doctor.py` |
+| BUG-9 keepalive off-then-on inside one utterance does nothing | `test_keepalive_integrity.py::test_bug9_*` + `test_keepalive_toggle.py` | `daemon/features/control.py`, `daemon/host.py`, `daemon/keepalive.py` |
+| BUG-10 doctor "healthy" with no hook able to fire | `test_doctor_voice_integrity.py::test_bug10_*` + `test_cli_doctor.py` (fail-class `Claude Code plugin` row, reads `~/.claude/settings.json` `enabledPlugins`) | `cli/doctor.py`, `cli/checkmeta.py`, `paths.py` |
+| BUG-11 "healthy" with a present-but-broken Kokoro venv | `test_doctor_voice_integrity.py::test_bug11_*` + `test_doctor_voice_row.py` | `cli/doctor.py` |
+| BUG-14 one failed spawn = permanent give-up | `test_keepalive_integrity.py::test_bug14_*` + `test_keepalive_manager.py` | `daemon/keepalive.py` |
+| BUG-15 OS-focus MRU ghost (wave-2 triage side-finding) | `test_session_numbers_mru.py` | `sessions.py` |
+
 ### Open — CONFIRMED live bugs from the seam-bug hunt, not yet fixed
 
 From `HUNT-RESULTS.json` (9 CONFIRMED verdicts out of 18 findings; 5 DOWNGRADED, 1 REFUTED
 excluded here — see that file for the full record). Each was independently re-reproduced under a
 fresh sacrificial HOME before being marked CONFIRMED. These are **composition/sequencing bugs** —
 exactly the class the charter's REASON TO EXIST describes, found by driving real gesture
-sequences rather than single-site assertions. Out of this audit's P2–P5 scope to fix; recorded
-here so the next pass starts from a map, not a re-hunt.
+sequences rather than single-site assertions. Still xfailed (strict) in `tests/test_*_integrity.py`;
+BUG-2/BUG-5 and the pile/nav data design are deferred to the Direction 2 spec session (owner
+present); BUG-8/12/13 (roster/persistence) were outside the fix wave's commissioned scope.
 
 | Severity | Bug | Owning src module(s) |
 |---|---|---|
-| High | A muted session's nav replay is marked control_cue wholesale — ⌃⌘M can't stop it, starves a live session's decision announce | `daemon/features/navigation.py`, `daemon/features/playback.py`, `daemon/host.py` |
-| High | ⌃⌘S resume promises the dropped pile stays catch-up-reachable; the first post-resume utterance silently buries all of it | `daemon/features/playback.py`, `daemon/host.py`, `history.py`, `session_stream.py` |
-| High | ⌃⌘M cannot silence a read gesture — the muted seek-and-play backlog keeps speaking, "All stopped." lies at the end of it | `daemon/features/navigation.py`, `daemon/features/playback.py`, `daemon/host.py` |
-| High | Chooser-commit onto a live session — the voice keeps reading the session left behind, unattributed, landing cue arrives fourth | `daemon/features/chooser.py`, `daemon/host.py` |
-| Medium | `aged_out` is structurally unreachable when the frontier is `None` — a never-spoken session's catch-up starts silently mid-pile | `history.py` |
-| Medium | ⌃⌘R after a muted read answers with a stale pre-mute utterance, with no cue that it's stale | `daemon/features/playback.py`, `daemon/host.py` |
-| Medium | `voice` row's specced fail-open is defeated whenever the neural venv is provisioned — a failed listing produces a confident RED naming the working voice | `cli/doctor.py` |
-| Medium | An orphan muted stream is invisible and unclearable — boot line names a session ⌃⌘W says doesn't exist, no key can un-mute it | `sessions.py`, `daemon/host.py` (boot-announce path; not confirmed to file:line — mechanism field carried no explicit src cite, inferred from title/repro content) |
-| Medium | The prescribed 'degraded' recovery (`sonari keepalive off` then `on`) silently does nothing when both land inside one utterance | `daemon/features/control.py`, `daemon/keepalive.py` |
+| High | BUG-2 ⌃⌘S resume promises the dropped pile stays catch-up-reachable; the first post-resume utterance silently buries all of it | `daemon/features/playback.py`, `daemon/host.py`, `history.py`, `session_stream.py` |
+| Medium | BUG-5 `aged_out` is structurally unreachable when the frontier is `None` — a never-spoken session's catch-up starts silently mid-pile | `history.py` |
+| Medium | BUG-8 An orphan muted stream is invisible and unclearable — boot line names a session ⌃⌘W says doesn't exist, no key can un-mute it | `sessions.py`, `daemon/host.py` (boot-announce path; not confirmed to file:line — mechanism field carried no explicit src cite, inferred from title/repro content) |
+| Medium | BUG-12 a content stream the daemon never registered is never auto-voiced | `daemon/host.py`, `daemon/features/lifecycle.py` |
+| Low | BUG-13 a history-less roster entry survives the bounded-staleness sweep forever | `daemon/host.py`, `sessions.py` |
 
 ---
 
