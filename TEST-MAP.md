@@ -121,7 +121,7 @@ Mutation: **PENDING, not started** — scope resolved (30 files), no mutmut run 
 | `test_one_shot_deliverability.py` | 15 | D | receipts one-shot delivery guarantee across `history.py`/`daemon/features/*.py` |
 | `test_daemon_streams.py` | 20 | D | `session_stream.py`, `daemon/host.py` |
 
-Mutation: `sessions.py` **PENDING / IN FLIGHT** — see §Mutation.
+Mutation: `sessions.py` — all 10 triaged real-gap survivors closed on `audit/p4c-pins`; see §Mutation.
 
 ## 8. Speaker / queue — the audible pipeline
 
@@ -234,9 +234,9 @@ Scoring source: `/Users/Nima.Hakimi/projects/private/sonari-audit/scratchpad/tes
 | `daemon/state.py` | 14 | 12 | 2 | 1 | **PENDING TRIAGE** — true survivor id 2 identified but never classified real-gap/equivalent |
 | `session_stream.py` | 39 | 35 | 4 | 3 | **PENDING TRIAGE** — true survivors ids 4/7/26 identified but never classified |
 | `daemon/keepalive.py` | 149 | 128 | 21 | — | **PENDING** — full raw mutmut run complete, but the reclassification/true-survivor pass that separates flakes from real gaps never ran |
-| `daemon/host.py` | ~716+ | 62 of ~84 run | 22 | — | **PENDING / IN FLIGHT** — largest module in the suite; only ~84 of 716+ generated mutants have been run |
-| `daemon/features/playback.py` | 232 | 70 of ~90 run | 18 | — | **PENDING / IN FLIGHT** — only 90 of 232 mutants run |
-| `sessions.py` | 161 | 8 of 10 run | 2 | — | **PENDING / IN FLIGHT** — only 10 of 161 mutants run |
+| `daemon/host.py` | ~716+ | 467 killed / 136 survived (census lane, 2026-08-30) | 72 | 72 pinned by `audit/p4c-pins` | **CLOSED for the triaged set** — all 72 wave-2 real-gap survivors pinned; the census lane's other survivors are untriaged pre-existing code |
+| `daemon/features/playback.py` | 232 | 90 of 232 run | 27 | 20 pinned + 7 killed by `test_answerability.py`'s enqueue-shape guard | **CLOSED for the triaged set** — but the 7 rest on a SOURCE-SHAPE guard that matches only a literal `True` in the 4th positional slot, so the runtime behaviour behind them (spearcon chirp, queue-cap exemption, jump-to-decision sweep) is still unpinned (hollow-pin audit F1, 2026-08-30) |
+| `sessions.py` | 161 | 10 of 161 run | 10 | 9 pinned + 1 already closed by the fix wave's BUG-15 test | **CLOSED for the triaged set** — only 10 of 161 mutants were ever generated, so the untriaged remainder is unknown, not clean |
 | `cli/doctor.py` | — | — | — | — | **PENDING, NOT STARTED** — test scope resolved (30 owning files), no mutmut run |
 
 Stray directory `modules/daemon_features_navigation/` (single underscore, vs. the real

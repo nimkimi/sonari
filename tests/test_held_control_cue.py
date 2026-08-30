@@ -164,6 +164,15 @@ def test_a_control_cue_carrying_a_voice_is_actually_spoken_not_swallowed():
     daemon._speak_loop_once()
     assert speaker.spoken == ["summary segment"]
     assert speaker.earcons == []
+    # The VALUE, not just the key name. Asserting only that something was spoken
+    # catches a renamed kwarg (speak() would raise TypeError and the cue would be
+    # swallowed into an error earcon) but not a LOST one: mutating the branch to
+    # pass voice=None left the whole suite green, so every catch-up render segment
+    # could fall back to the main voice instead of the summary voice with nothing
+    # noticing. The sibling ordinary-content branch already asserts its mirror of
+    # this (test_voice_per_utterance.py, test_catchup_render.py); this branch had
+    # no mirror. Found by the independent hollow-pin audit, 2026-08-30.
+    assert speaker.spoken_voices == ["Alex"]
 
 
 def test_a_failed_control_cue_prelude_aborts_the_whole_item():
