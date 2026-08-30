@@ -215,3 +215,21 @@ def test_claude_plugin_row_is_spoken_by_name_and_is_not_warn_class():
     # test_doctor_voice_row.py's own comment on the same trap.
     assert "Claude Code plugin" in checkmeta._SPOKEN
     assert not checkmeta.is_warn("Claude Code plugin")
+
+
+def test_doctor_probes_neural_health_at_most_once_per_run(monkeypatch):
+    """neural_healthy() spawns the venv interpreter. With a Kokoro voice
+    configured both the voice row and the neural-voices row need the answer,
+    and doctor asks ONCE per run (the plan's 'never twice' requirement)."""
+    from sonari import kokoro
+    calls = []
+    monkeypatch.setattr(kp, "neural_enabled", lambda: True)
+    monkeypatch.setattr(kp, "neural_healthy", lambda app: calls.append(app) or True)
+    monkeypatch.setattr(kokoro, "is_installed", lambda: False)
+    pb = fake_platform(supervisor=FakeSupervisor(), hotkey=FakeHotkey(ok=True, detail="ok"))
+    monkeypatch.setattr(cli, "_platform", lambda: pb)
+    with mock.patch("sonari.client.send", return_value={"ok": True, "voice": "af_heart"}):
+        rows = {n: (ok, d) for n, ok, d in cli.doctor.doctor()}
+    assert rows["voice"] == (True, "af_heart")
+    assert rows["neural voices"][0] is True
+    assert len(calls) == 1

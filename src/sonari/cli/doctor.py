@@ -340,10 +340,30 @@ def doctor() -> list:
     except Exception as exc:  # noqa: BLE001 - doctor must never raise
         results.append(("keepalive", False, f"error: {exc}"))
 
+    # Neural facts, probed ONCE per run: neural_healthy() spawns the venv
+    # interpreter, and both the voice row (a configured Kokoro voice) and the
+    # neural-voices row below need the same answer. `neural_exc` carries a
+    # raising probe to the neural row, which reports it exactly as before.
+    from sonari import kokoro_provision as kp
+    neural_enabled = neural_healthy = False
+    neural_exc = None
+    try:
+        neural_enabled = kp.neural_enabled()
+        if neural_enabled:
+            neural_healthy = kp.neural_healthy(str(paths.APP_DIR))
+    except Exception as exc:  # noqa: BLE001 - doctor must never raise
+        neural_exc = exc
+
     # The configured voice must actually be installed, or every utterance
     # fails silently (say exits non-zero; STATUS still looks "draining").
     try:
-        results.append(_voice_row(st))
+        from sonari import kokoro
+        # None (lazy) when the venv is absent: _voice_row's own probe is then
+        # cheap (no venv python to spawn) and keeps the row's unit contract.
+        neural_ok = None
+        if neural_enabled and neural_exc is None:
+            neural_ok = bool(kokoro.is_installed() or neural_healthy)
+        results.append(_voice_row(st, neural_ok=neural_ok))
     except Exception as exc:  # noqa: BLE001 - doctor must never raise
         results.append(("voice", False, f"error: {exc}"))
 
@@ -413,10 +433,11 @@ def doctor() -> list:
         results.append(("keymap resolves", False, f"error: {exc}"))
 
     try:
-        from sonari import kokoro_provision as kp
-        if not kp.neural_enabled():
+        if neural_exc is not None:
+            raise neural_exc
+        if not neural_enabled:
             results.append(("neural voices", True, "not installed (optional)"))
-        elif kp.neural_healthy(str(paths.APP_DIR)):
+        elif neural_healthy:
             results.append(("neural voices", True,
                             f"ready ({paths.kokoro_venv_python()})"))
         else:

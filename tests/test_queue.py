@@ -234,3 +234,21 @@ def test_claim_head_as_control_cue_on_empty_queue_reports_failure():
     q = SpeechQueue()
     assert q.claim_head_as_control_cue() is False
 
+
+
+def test_head_through_mute_is_false_when_empty_and_survives_a_concurrent_clear():
+    """The speak loop peeks the head OUTSIDE the daemon lock (the hold check);
+    a handler's clear()/remove_where() can empty or rebind the deque between
+    the truthiness check and the index -- the same race pop_next() guards. A
+    lost race must read as 'nothing sanctioned', never an IndexError that
+    kills the speak loop (a mute daemon)."""
+    from collections import deque
+    q = SpeechQueue()
+    assert q.head_through_mute() is False
+
+    class VanishingDeque(deque):
+        def __getitem__(self, i):
+            raise IndexError("cleared underneath the peek")
+
+    q._items = VanishingDeque([SpeechItem(1, "s", "prose", "x", False, through_mute=True)])
+    assert q.head_through_mute() is False

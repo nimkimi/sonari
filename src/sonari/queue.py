@@ -142,8 +142,17 @@ class SpeechQueue:
 
     def head_through_mute(self) -> bool:
         """True iff the head item is a through-mute read item -- the speak
-        loop's hold check on a STOPPED speaker lets exactly that pop through."""
-        return bool(self._items) and self._items[0].through_mute
+        loop's hold check on a STOPPED speaker lets exactly that pop through.
+
+        Peeked OUTSIDE the daemon lock (like the `st0.stopped` read beside its
+        caller), so a handler's clear()/remove_where() can empty or rebind the
+        deque between the truthiness check and the index -- the same race
+        pop_next() guards. A lost race reads as "nothing sanctioned"; the loop
+        re-checks under the lock before it pops."""
+        try:
+            return self._items[0].through_mute
+        except IndexError:
+            return False
 
     def remove_by_id(self, item_id: int) -> "SpeechItem | None":
         """Remove and return the queued item with id *item_id*, else None. The
