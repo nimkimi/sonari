@@ -429,3 +429,13 @@ def test_skip_pile_default_binding_is_ctrl_cmd_shift_down_on_macos(mac):
 
 def test_skip_stays_unbound_by_default():
     assert "skip" not in keymap.default_keymap()
+
+
+def test_every_action_carries_exactly_the_registry_schema_keys():
+    """Exact-schema pin: every ACTIONS entry has precisely the six registry
+    keys — no omissions AND no strays. A misspelled key (e.g. "proposed"
+    mangled in one entry) reads as None through .get() at every consumer,
+    so nothing else can notice a silently vanished field."""
+    schema = {"message", "label", "teach", "doc", "proposed", "control_cue"}
+    for name, meta in keymap.ACTIONS.items():
+        assert set(meta.keys()) == schema, name

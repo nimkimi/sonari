@@ -9,8 +9,8 @@ tree, both from `/Users/Nima.Hakimi/Projects/private/sonari` (the repo all the `
 worktrees share):
 
 - **207** `.py` files under `tests/` (199 collecting test functions, ~8 conftest/support/fixture
-  shims), **1816 test functions** (`pytest --collect-only`) — **1872 after the fix wave** on
-  `build/fix-wave`, and **1965 on `audit/p4c-pins`** (1960 passed + 5 xfailed), the
+  shims), **1816 test functions** (`pytest --collect-only`) — **1900 after the fix wave** on
+  `build/fix-wave`, and **1993 on `audit/p4c-pins`** (1988 passed + 5 xfailed), the
   test-only pin wave stacked on top of it: 92 characterization pins for the 166 wave-2
   real-gap mutation survivors across `sessions.py`, `daemon/features/playback.py`,
   `cli/doctor.py` and `daemon/host.py`. Every per-file row below is measured on
@@ -91,7 +91,7 @@ session must never leak audio outside its own confirmations.
 
 | File(s) | Tests | Tier | Src module(s) |
 |---|---|---|---|
-| `test_keepalive_asset.py`, `test_keepalive_doctor.py`, `test_keepalive_manager.py`, `test_keepalive_presence.py`, `test_keepalive_toggle.py` | 53 | U | `daemon/keepalive.py` |
+| `test_keepalive_asset.py`, `test_keepalive_doctor.py`, `test_keepalive_manager.py`, `test_keepalive_presence.py`, `test_keepalive_toggle.py` | 58 | U | `daemon/keepalive.py` |
 | `test_keepalive_wiring.py` | 12 | D | same — through the speak loop (`test_recheck_never_raises_into_the_speak_loop`, `test_speak_loop_once_reaches_keepalive_recheck_with_reap_true`) |
 | `test_hid_idle_seconds.py` | 2 | U | `daemon/host.py` (module-level `_hid_idle_seconds()` — conftest's autouse `_inert_keepalive_seams` fixture stubs it away for every OTHER test; this file imports the real function by name at module load, before the fixture runs, so it is the only place its actual body executes) |
 
@@ -101,7 +101,7 @@ Mutation: **scored, PENDING triage** — see §Mutation below.
 
 | File(s) | Tests | Tier | Src module(s) |
 |---|---|---|---|
-| `test_cli_doctor.py`, `test_doctor_fault_log.py`, `test_doctor_reachability.py`, `test_doctor_restore_health.py`, `test_doctor_speaks.py`, `test_doctor_speech_path.py`, `test_doctor_supervision.py`, `test_doctor_verdict_delivery.py`, `test_doctor_voice_row.py`, `test_macos_supervisor_hotkeyd_row.py` | 106 | D | `cli/doctor.py` |
+| `test_cli_doctor.py`, `test_doctor_fault_log.py`, `test_doctor_reachability.py`, `test_doctor_restore_health.py`, `test_doctor_speaks.py`, `test_doctor_speech_path.py`, `test_doctor_supervision.py`, `test_doctor_verdict_delivery.py`, `test_doctor_voice_row.py`, `test_macos_supervisor_hotkeyd_row.py` | 116 | D | `cli/doctor.py` |
 | `test_doctor_no_side_effects.py` | 2 | **S** | asserts doctor never calls `ensure_running` — a guard on the diagnostic's own side-effect-free contract |
 | `test_status_diagnostics.py` | 10 | D | `cli/doctor.py`, `daemon/host.py` (speaker_held / wedge rows) |
 
@@ -117,7 +117,7 @@ Mutation: **PENDING, not started** — scope resolved (30 files), no mutmut run 
 | `test_persistence.py` | 37 | D/U | `daemon/persistence.py` |
 | `test_atomicio.py` | 5 | U | `atomicio.py` |
 | `test_history.py` | 31 | U | `history.py` |
-| `test_paths.py` | 15 | U | `paths.py` |
+| `test_paths.py` | 16 | U | `paths.py` |
 | `test_one_shot_deliverability.py` | 15 | D | receipts one-shot delivery guarantee across `history.py`/`daemon/features/*.py` |
 | `test_daemon_streams.py` | 20 | D | `session_stream.py`, `daemon/host.py` |
 
@@ -128,9 +128,9 @@ Mutation: `sessions.py` — all 10 triaged real-gap survivors closed on `audit/p
 | File(s) | Tests | Tier | Src module(s) |
 |---|---|---|---|
 | `test_speaker.py`, `test_speaker_cancel_2b.py`, `test_speaker_no_overlap.py`, `test_speaker_transient.py` | 41 | U | `speaker.py` |
-| `test_queue.py` | 28 | U | `queue.py` |
+| `test_queue.py` | 29 | U | `queue.py` |
 | `test_speak_failure_cue.py`, `test_speak_failure_memo.py`, `test_speak_failure_amplification.py`, `test_failure_tones.py`, `test_daemon_speak_resilience.py` | 48 | D | `speaker.py`, `daemon/features/*.py` failure-fallback paths |
-| `test_voiceout_direct.py`, `test_voiceout_routing.py`, `test_voice_per_utterance.py`, `test_spearcon.py` | 34 | D | `cli/voiceout.py`, `spearcon.py` |
+| `test_voiceout_direct.py`, `test_voiceout_routing.py`, `test_voice_per_utterance.py`, `test_spearcon.py` | 40 | D | `cli/voiceout.py`, `spearcon.py` |
 | `test_repeat_last.py` | 12 | D | replay-last-utterance path |
 
 Mutation: **both CLOSED** — see §Mutation (`queue.py`, `speaker.py`).
@@ -158,7 +158,7 @@ filesystem paths outside `src/`.
 | `test_daemon_phase2.py`, `test_daemon_phase21.py`, `test_daemon_setup_health.py` | 67 | D | verbosity/cue-gating integration, session-start health |
 | `test_daemon_prose.py`, `test_daemon_teaching.py`→`test_teaching.py` | 36 | D | `daemon/features/prose.py`, `daemon/features/teaching.py` |
 | `test_daemon_state.py` | 5 | U | `daemon/state.py` |
-| `test_concurrency_guards.py` | 6 | D | cross-stream storm/race guards — this file owns the pre-existing flaky stress test noted above |
+| `test_concurrency_guards.py` | 8 | D | cross-stream storm/race guards — this file owns the pre-existing flaky stress test noted above |
 | `test_protocol.py` | 10 | **S** | exhaustive `MsgType` pin (both directions: every constant present, no extras) — the same file P4b's navigation fix and the `skip`-verb dead-pinning check both cite as the "would need editing on any cut" guard |
 | `test_witness.py` | 10 | D | daemon watchdog ping/alarm |
 | `test_daemon_run.py` | 1 | D | `daemon/host.py` `run()` — its own startup sequence and supervisory while-loop, otherwise exercised nowhere (every other daemon test drives the pieces run() wires together directly, never run() end-to-end); server/hotkey/speak-thread/signal-handler seams are all stubbed so the test never touches a real socket or a real background thread |
@@ -172,7 +172,7 @@ mutmut run against the remainder is still open.
 
 | File(s) | Tests | Tier | Src module(s) |
 |---|---|---|---|
-| `test_keymap.py` | 48 | D/U | `keymap.py` — largest file in the suite; its 3× copy-pasted `mac` fixture was hoisted to `conftest.py` by P4 (28 call sites across this file + `test_cli_control.py` + `test_docs_sync.py`, zero caller-side edits needed) |
+| `test_keymap.py` | 49 | D/U | `keymap.py` — largest file in the suite; its 3× copy-pasted `mac` fixture was hoisted to `conftest.py` by P4 (28 call sites across this file + `test_cli_control.py` + `test_docs_sync.py`, zero caller-side edits needed) |
 | `test_daemon_hotkeys.py`, `test_hotkeyd_contract.py` | 19 | D | hotkey dispatch → daemon |
 | `test_hotkeyd_swift.py`, `test_raise_swift.py` | 7 | **B** | shell out to `swiftc` to compile `sonari-hotkeyd.swift` / `sonari-raise.swift` |
 | `test_macos_hotkeys.py`, `test_macos_raise.py`, `test_macos_supervisor.py`, `test_macos_tts.py`, `test_macos_tts_kokoro.py`, `test_macos_earcon.py`, `test_macos_helpers.py`, `test_macos_backend.py`, `test_macos_launch_spec.py` | ~77 | U | `platform/macos/*.py` |
@@ -193,7 +193,7 @@ mutmut run against the remainder is still open.
 | File(s) | Tests | Tier | Src module(s) |
 |---|---|---|---|
 | `test_config.py` | 18 | U | `config.py` |
-| `test_manifests.py`, `test_check_meta.py`, `test_verdict.py` | 18 | D/U | `cli/checkmeta.py`, `cli/verdict.py` |
+| `test_manifests.py`, `test_check_meta.py`, `test_verdict.py` | 19 | D/U | `cli/checkmeta.py`, `cli/verdict.py` |
 | `test_client_ensure.py`, `test_client_ensure_backoff.py`, `test_client_send.py` | 9 | U | `client.py` |
 | `test_liveness.py`, `test_liveness_marks.py` | 28 | U/D | liveness watchdog marks |
 | `test_liveness_contract.py` | 3 | **B** | subprocess/text-scan contract on the liveness protocol |

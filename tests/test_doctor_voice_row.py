@@ -116,3 +116,51 @@ def test_voice_row_is_green_for_a_kokoro_voice_whose_engine_loads():
     row = _voice_row({"voice": "af_heart"},
                      list_voices=lambda: ["Samantha", "af_heart"], neural_ok=True)
     assert row == ("voice", True, "af_heart")
+
+
+def test_voice_row_cannot_load_message_is_exact():
+    """Pins the row's full spoken sentence byte-for-byte: the two literal
+    chunks either side of the {0} substitution both carry real words an
+    eyes-free owner acts on ("cannot load", "sonari voices install"), so a
+    corrupted copy of either half is a real defect, not decoration."""
+    row = _voice_row({"voice": "af_heart"},
+                     list_voices=lambda: ["Samantha", "af_heart"], neural_ok=False)
+    assert row == ("voice", False,
+                    "the configured neural voice, af_heart, cannot load - every "
+                    "utterance will fail. Run: sonari voices install.")
+
+
+def test_neural_ok_is_true_when_either_source_says_healthy():
+    """_neural_ok() is an OR of two independent healthy-signals (a locally
+    importable kokoro package, or a separately-provisioned venv that loads)
+    -- BUG-11's fail-open contract needs only ONE of them to be true, not
+    both at once."""
+    from unittest import mock
+    from sonari import kokoro, kokoro_provision
+    from sonari.cli.doctor import _neural_ok
+
+    with mock.patch.object(kokoro, "is_installed", return_value=True), \
+         mock.patch.object(kokoro_provision, "neural_healthy", return_value=False):
+        assert _neural_ok() is True
+
+    with mock.patch.object(kokoro, "is_installed", return_value=False), \
+         mock.patch.object(kokoro_provision, "neural_healthy", return_value=True):
+        assert _neural_ok() is True
+
+    with mock.patch.object(kokoro, "is_installed", return_value=False), \
+         mock.patch.object(kokoro_provision, "neural_healthy", return_value=False):
+        assert _neural_ok() is False
+
+
+def test_voice_row_computes_neural_ok_itself_when_the_caller_does_not_know_it():
+    """The lazy path: a caller with no venv to spawn a second probe for
+    passes neural_ok=None (the default) and _voice_row must ask _neural_ok()
+    itself rather than silently treating "unknown" as "unhealthy"."""
+    from unittest import mock
+    from sonari import kokoro, kokoro_provision
+
+    with mock.patch.object(kokoro, "is_installed", return_value=True), \
+         mock.patch.object(kokoro_provision, "neural_healthy", return_value=False):
+        row = _voice_row({"voice": "af_heart"},
+                         list_voices=lambda: ["Samantha", "af_heart"])
+    assert row == ("voice", True, "af_heart")

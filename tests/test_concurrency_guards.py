@@ -614,3 +614,53 @@ def test_frontier_never_retreats_across_write_paths():
     daemon.history.record("s0", "prose", "p4"); seen.append(st.frontier)  # (3,0) — arrival no move
     assert seen == [(1, 0), (1, 0), (3, 0), (3, 0)]
     assert all(b >= a for a, b in zip(seen, seen[1:]))                    # never retreats
+
+
+def test_stop_landing_between_hold_check_and_pop_requeues_and_holds():
+    """The in-lock `held` re-check (deterministic): a STOP_SESSION lands in the
+    gap between the lock-free hold check (which saw stopped=False) and the
+    locked pop. STOP sets stream.stopped but does NOT clear the queue, so the
+    re-check inside the lock must put the popped non-through-mute item BACK at
+    the front and hold — the stop must win. Injected at the pop itself (the
+    first in-lock touch of the queue), which reproduces the exact state a
+    pre-lock stop leaves: stopped=True, item still queued."""
+    from tests.daemon_helpers import make_daemon
+    daemon, queue, speaker, sessions, config = make_daemon(foreground="A")
+    daemon._enqueue("A", "prose", "caught by the stop", False)
+    st = daemon._stream("A")
+    real_pop = st.queue.pop_next
+
+    def racing_pop():
+        st.stopped = True          # the stop landing in the gap
+        return real_pop()
+
+    st.queue.pop_next = racing_pop
+    daemon._speak_loop_once()
+    assert speaker.spoken == []                          # nothing leaked through the stop
+    assert len(st.queue) == 1                            # the popped item went back...
+    assert st.queue._items[0].text == "caught by the stop"   # ...at the front, intact
+    assert daemon._current_item is None                  # no claim left behind
+
+
+def test_stop_racing_an_empty_pop_never_lets_keep_going_steal_the_voice():
+    """Same race, empty queue: the stop lands in the gap and the pop comes up
+    dry. `held` must gate the keep-going scan — a stopped speaker that merely
+    ran dry is NOT at a live idle edge, and the voice must not drift off it
+    onto a background session's backlog (that would resume speech the press
+    just silenced, from another session no less)."""
+    from tests.daemon_helpers import make_daemon
+    daemon, queue, speaker, sessions, config = make_daemon(foreground="A")
+    sessions.register("B", cwd="/x/B")
+    daemon._enqueue("B", "prose", "from b", False)
+    st = daemon._stream("A")                             # empty queue, quiescent
+    real_pop = st.queue.pop_next
+
+    def racing_pop():
+        st.stopped = True          # the stop landing in the gap
+        return real_pop()          # None: the queue is empty
+
+    st.queue.pop_next = racing_pop
+    daemon._speak_loop_once()
+    assert sessions.speaker() == "A"                     # voice pinned to the stopped speaker
+    assert speaker.spoken == []                          # B's backlog untouched
+    assert len(daemon._stream("B").queue) == 1

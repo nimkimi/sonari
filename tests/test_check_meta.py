@@ -15,3 +15,13 @@ def test_neural_voices_is_advisory_not_a_failure():
 
 def test_daemon_socket_is_a_hard_failure():
     assert checkmeta.is_warn("daemon socket") is False
+
+
+def test_claude_plugin_row_spoken_name_is_the_printed_name_verbatim():
+    """Pins the _SPOKEN entry's VALUE, not just presence -- an entry mapping
+    "Claude Code plugin" to a mangled string would make doctor's spoken
+    verdict announce that mangled string instead of the check's real name
+    (test_cli_doctor.py's own membership-only check deliberately avoids this
+    exact assertion, since spoken_name() falls back to the raw check name for
+    any check with NO entry at all -- see its comment)."""
+    assert checkmeta.spoken_name("Claude Code plugin") == "Claude Code plugin"
