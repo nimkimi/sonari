@@ -12,7 +12,6 @@ def test_defaults_has_documented_top_level_keys():
         "backlog_cap",
         "minqueue",
         "focus_follow",
-        "spearcon_voice",
         "spearcon_rate",
         "summarizer",
         "summary_voice",
@@ -25,7 +24,9 @@ def test_defaults_has_documented_top_level_keys():
 
 
 def test_spearcon_defaults():
-    assert DEFAULTS["spearcon_voice"] == "Samantha"
+    # spearcon_voice retired by the one-voice ruling 2026-08-30: the spearcon
+    # cache now follows config["voice"] directly (see spearcon.py, bootstrap.py).
+    assert "spearcon_voice" not in DEFAULTS
     assert DEFAULTS["spearcon_rate"] == 525
 
 

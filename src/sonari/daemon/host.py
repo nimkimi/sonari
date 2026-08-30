@@ -219,6 +219,9 @@ class SpeechDaemon:
         self._reload_lock = threading.Lock()      # serializes off-lock hotkey reloads
         self.raise_service = raise_service        # lazily built on first jump
         self._spearcons = spearcons              # SpearconCache, or None (no spearcons)
+        self._spearcon_repoint = None            # voice SET_VOICE recorded; applied by the
+                                                 # speak loop's lock-free top, never under
+                                                 # the daemon lock (say -v ? probe)
         # Pending permission decisions: session_id -> {"event": Event, "behavior": str|None}.
         # Mutated ONLY under self._lock (handlers); the Event is waited on ONLY outside
         # the lock (in _handle_message_guarded, after the transaction exits).
@@ -1402,6 +1405,22 @@ class SpeechDaemon:
             return None
         return self._state._streams[best_sess].queue.pop_control_cue()
 
+    def _apply_spearcon_repoint(self) -> None:
+        """Re-point the spearcon cache at the voice SET_VOICE recorded (one voice
+        for everything). Runs on the speak loop's lock-free top, like
+        _keepalive_recheck's reap branch: SpearconCache.set_voice probes
+        `say -v ?` synchronously (~350 ms, 5 s worst case), which must never run
+        under the daemon lock the handler holds. Only this lock-free loop site
+        ever invokes the blocking call. The field is swapped out under the lock
+        BEFORE the probe (O(1) critical section), so a newer SET_VOICE landing
+        mid-probe is simply applied on the next tick — never clobbered by a
+        clear that races the handler's write."""
+        with self._lock:
+            voice, self._spearcon_repoint = self._spearcon_repoint, None
+        if voice is None or self._spearcons is None:
+            return
+        self._spearcons.set_voice(voice)
+
     def _speak_loop_once(self) -> None:
         """One iteration of the speak loop. May raise; _speak_loop contains it.
 
@@ -1425,6 +1444,7 @@ class SpeechDaemon:
         SP1: speaker() == foreground(); SP2 keep-going advances speaker()
         independently."""
         self._drain_catchup_inbox()
+        self._apply_spearcon_repoint()
         self._check_witness()
         # The ONE reaping caller: this site holds no lock, so the manager's bounded
         # ~2s-per-player reap of a wedged afplay can stall nothing but this tick.

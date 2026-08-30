@@ -248,6 +248,15 @@ def on_set_voice(ctx, msg):
         return None
     ctx.host.config["voice"] = voice
     ctx.host.speaker.set_voice(voice)
+    # One voice for everything: the spearcon cache follows -- but its re-point
+    # probes `say -v ?` synchronously (~350 ms, 5 s worst case), which must
+    # never run under the daemon lock this handler holds (every hotkey, socket
+    # message and speak-loop claim queues behind it). Record it; the speak
+    # loop's lock-free top (_apply_spearcon_repoint) is the only site that
+    # invokes the blocking probe — the same "never block under the daemon
+    # lock" discipline _keepalive_recheck's reap branch keeps. Latest write wins.
+    ctx.host._spearcon_repoint = voice
+    ctx.host._wake.set()
     save_config(ctx.host.config)
     return None
 

@@ -40,3 +40,30 @@ def test_main_builds_components_and_runs():
     built = run.call_args[0][0]
     assert isinstance(built, daemon_mod.SpeechDaemon)
     assert built.config is fake_cfg
+
+
+def test_main_builds_the_spearcon_cache_with_the_main_voice():
+    """One voice for everything (owner ruling 2026-08-30): the spearcon cache
+    follows config["voice"], never the retired spearcon_voice key -- a stale
+    persisted spearcon_voice (his real config.json still carries "Samantha")
+    must not leak through and re-introduce the mismatched-voice bug."""
+    fake_cfg = {"voice": "Voice 1", "rate": 200, "verbosity": "everything",
+                "background_policy": "earcon_only", "earcons": {},
+                "spearcon_voice": "Samantha", "spearcon_rate": 525}
+    recorded = {}
+
+    class _RecordingCache:
+        def __init__(self, cache_dir, **kwargs):
+            recorded["voice"] = kwargs.get("voice")
+            recorded["rate"] = kwargs.get("rate")
+
+        def cleanup(self):
+            pass
+
+    with mock.patch("sonari.daemon.bootstrap.load_config", return_value=fake_cfg), \
+         mock.patch("sonari.spearcon.SpearconCache", _RecordingCache), \
+         mock.patch("sonari.daemon.bootstrap._start_boot_cue"), \
+         mock.patch("sonari.daemon.SpeechDaemon.run", autospec=True):
+        daemon_mod.main()
+    assert recorded["voice"] == "Voice 1"
+    assert recorded["rate"] == 525
