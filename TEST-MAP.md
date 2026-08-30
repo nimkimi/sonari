@@ -142,8 +142,8 @@ filesystem paths outside `src/`.
 | `test_hooks_json.py` | 1 | **S** | validates `hooks/hooks.json` shape directly |
 | `test_hooks_async.py`, `test_hook_install_gate.py`, `test_sonari_hook_bin.py` | 19 | **B** | subprocess-drive `bin/sonari-hook` |
 | `test_bin_shims.py`, `test_bin_sonari.py` | 8 | **B** | subprocess-drive `bin/sonari`, `bin/sonari-daemon` |
-| `test_cli_install.py`, `test_cli_install_notes.py`, `test_install_record.py`, `test_install_summary.py` | 21 | D/**B** | `cli/install.py`, `install_record.py` |
-| `test_cli_uninstall.py`, `test_uninstall_disclosure.py`, `test_uninstall_hook_gate.py`, `test_uninstall_teardown.py`, `test_macos_uninstall_rc.py` | 27 | D/**B** | `cli/teardown.py` |
+| `test_cli_install.py`, `test_cli_install_notes.py`, `test_install_record.py`, `test_install_summary.py` | 22 | D/**B** | `cli/install.py`, `install_record.py` |
+| `test_cli_uninstall.py`, `test_uninstall_disclosure.py`, `test_uninstall_hook_gate.py`, `test_uninstall_teardown.py`, `test_macos_uninstall_rc.py` | 31 | D/**B** | `cli/teardown.py` |
 
 ## 10. Daemon core, dispatch, protocol, concurrency
 
@@ -173,7 +173,7 @@ mutmut run against the remainder is still open.
 | `test_hotkeyd_swift.py`, `test_raise_swift.py` | 7 | **B** | shell out to `swiftc` to compile `sonari-hotkeyd.swift` / `sonari-raise.swift` |
 | `test_macos_hotkeys.py`, `test_macos_raise.py`, `test_macos_supervisor.py`, `test_macos_tts.py`, `test_macos_tts_kokoro.py`, `test_macos_earcon.py`, `test_macos_helpers.py`, `test_macos_backend.py`, `test_macos_launch_spec.py` | ~77 | U | `platform/macos/*.py` |
 | `test_platform_base.py` | 5 | **S** | Protocol structural guard — the 4 single-impl backends (`TtsBackend`, `EarconBackend`, `HotkeyBackend`, `SupervisorBackend`) stay `runtime_checkable`; `RaiseBackend` (the one real ABC with 2 impls) is separately exercised |
-| `test_platform_factory.py`, `test_platform_raise_seam.py`, `test_raise_service.py`, `test_transport.py` | 15 | U | `platform/__init__.py`, `raise_service.py`, `platform/transport.py` |
+| `test_platform_factory.py`, `test_platform_raise_seam.py`, `test_raise_service.py`, `test_transport.py` | 17 | U | `platform/__init__.py`, `raise_service.py`, `platform/transport.py` |
 | `test_pitch_assets.py` | 2 | **B** | reads real `.wav` assets via the `wave` module |
 | `test_kokoro_provision.py` | 13 | D | `kokoro_provision.py` |
 
@@ -193,7 +193,7 @@ mutmut run against the remainder is still open.
 | `test_client_ensure.py`, `test_client_ensure_backoff.py`, `test_client_send.py` | 9 | U | `client.py` |
 | `test_liveness.py`, `test_liveness_marks.py` | 28 | U/D | liveness watchdog marks |
 | `test_liveness_contract.py` | 3 | **B** | subprocess/text-scan contract on the liveness protocol |
-| `test_announce.py`, `test_announce_grain.py`, `test_announce_seam.py`, `test_session_announce.py`, `test_restart_line.py` | 22 | D | announce composition |
+| `test_announce.py`, `test_announce_grain.py`, `test_announce_seam.py`, `test_session_announce.py`, `test_restart_line.py` | 25 | D | announce composition |
 | `test_docs_sync.py` | 10 | **S** | `.venv/bin/python scripts/gen_docs.py --check` — generated docs match source |
 | `test_privacy_doc.py` | 8 | **S** | PRIVACY.md content assertions |
 | `test_fixtures.py` | 7 | U | fixture-loader self-test (loads `tests/fixtures/*.json`) |
