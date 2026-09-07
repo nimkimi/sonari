@@ -24,15 +24,27 @@ request_user_input is unavailable in exec mode. In ordinary Default-mode TUI, Pr
 
 The preceding transcript turn_context carries collaboration_mode.mode and a stable turn_id. The observed event_msg types contain no dedicated question-waiting event. Accepted and rejected calls both appear as response_item.function_call; results distinguish them after completion. Therefore a mapper must not blindly announce every PreToolUse request_user_input as a live ask.
 
-In the accepted Plan-mode probe, the native picker auto-added None of the above with optional notes after the two supplied choices. Pressing digit two submitted the second choice immediately; no Enter was required. PostToolUse tool_response was a JSON string containing the selected answer. Additional Escape/multiple-question/plan-prompt checks remain evidence work; no unverified universal keyboard cue is part of this contract.
+In the accepted Plan-mode probe, the native picker auto-added None of the above with optional notes after the two supplied choices. Pressing digit two submitted the second choice immediately; no Enter was required. PostToolUse tool_response was a JSON string containing the selected answer. With two questions, digit two selected the first answer and advanced to question two without a PostToolUse result. Escape on question two interrupted the entire turn, emitted Interrupt, and produced no partial result. Invalidate question options and pending permissions on interruption. Whether interruption also cancels already-arrived Sonari narration is a separately pending owner choice; elapsed time is not approval.
 
-## Confirmed transcript structure; remaining timing proof
+## Completed plans
+
+The native completed plan is event_msg.item_completed with item.type=Plan, a turn_id, and item.text. No AgentMessage was emitted for this plan. A following response_item assistant final_answer repeated the text inside proposed_plan tags but had a different ID; its internal_chat_message_metadata_passthrough.turn_id supplied correlation. Deduplicate this pair by the turn's plan artifact, not equal IDs alone. Both Stop.last_assistant_message and task_complete.last_agent_message were null, so a Stop-only adapter would miss plans entirely.
+
+The measured native picker offers: 1 Yes, implement; 2 Yes, clear context and implement; 3 No, stay in Plan mode. Digit three selected immediately; Escape dismissed the picker. Both returned to the Plan composer without Interrupt or a new turn. No persisted picker-dismissal event was found. Narrate the plan and describe the native controls contextually, without claiming that the picker remains open or making Sonari's permission hotkeys answer it. Synthetic records are in strategy-plan-samples.json alongside the probe findings.
+
+## Confirmed transcript structure and timing
 
 An isolated synthetic exec rollout recorded completed AgentMessage item events and assistant response_item messages for commentary and final_answer. Their IDs and content matched; item_completed preceded its duplicate response_item. The final also appeared in task_complete.last_agent_message. The standalone first timing probe had no hook captures, so it does NOT establish a Stop-versus-file ordering guarantee.
 
+A corrected second timing probe enabled features.hooks and registered capture hooks in its disposable CODEX_HOME/hooks.json. Exactly SessionStart, UserPromptSubmit, Stop and SessionEnd ran; normal user/plugin/Sonari hooks did not run. All four supplied the same exact transcript_path, whose filename and session_meta ID matched session_id. SessionStart, UserPromptSubmit and Stop supplied model; SessionEnd omitted it. Prompt and Stop supplied turn_id. Empty later metadata must preserve the last observed model.
+
+Commentary's duplicate response followed its completed item by 0.192 milliseconds; the final duplicate followed by 0.282 milliseconds. Stop arrived 95.426 milliseconds after the final response was visible in the file. task_complete followed Stop by another 60.141 milliseconds. Stop's final text matched the completed AgentMessage. These are observations on 0.153.4, not a universal ordering guarantee: ingest completed content promptly and use one shared fallback/deduplication path without waiting for task_complete.
+
+The SessionStart hook arrived about 1.77 seconds after session_meta became visible. At that point the file contained startup/context records and no assistant output. Hook standard streams were pipes, while the hook process was a direct Codex child and both had tty ttys005 in ps. CODEX_SESSION_ID and CODEX_THREAD_ID were exposed; inherited CLAUDE_CODE variables were also present, so environment heuristics cannot identify the harness reliably. Explicit hook registration selects the adapter.
+
 Use exact hook transcript_path, session identity, turn identity and message IDs. Do not select the newest file, assume filesystem append ordering from documentation, or attach at daemon-time EOF and silently miss messages generated before registration. Stop.last_assistant_message is a fallback that must share deduplication/turn-close ownership with the reader. Missing/unreadable transcript is source degradation, not evidence that its terminal died.
 
-Remaining empirical gates before reader implementation: SessionStart/submit attach boundary and resume behavior; final-before/after-Stop ordering; native terminal ancestry; native manifest override replacing default hooks; narrator auth/context/tool isolation. Probe owner is harness_boundaries; scratch evidence is /private/tmp/sonari-codex-hook-probe-20260907/. No live personal transcript bodies belong in fixtures or this record.
+Remaining empirical gates: native manifest override replacing default hooks, narrator auth/context/tool isolation, and integrated fresh/resumed reader boundary tests. Scratch evidence is /private/tmp/sonari-codex-hook-probe-20260907/. No live personal transcript bodies belong in fixtures or this record.
 
 ## Session identity and migration decision
 
