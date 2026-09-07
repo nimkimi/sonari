@@ -1,0 +1,80 @@
+# Codex CLI integration contract evidence — 2026-09-07
+
+Status: accepted product scope; technical reconciliation in progress. Sonari main c00c104, installed 0.12.1; Codex CLI 0.153.4. Source work is isolated in ../sonari-codex on build/codex-cli. This record supersedes stale assumptions in the August multi-harness plan, not its shared-core product direction.
+
+## Scope already accepted
+
+Complete Codex terminal CLI support using the existing Sonari speech, history, navigation, chooser, catch-up and permission controls, including commentary and final answers. Internal implementation checkpoints are not separate owner commissions. Questions and plans are narrated and answered in the native harness; only actual blocking permissions use Sonari's approve/deny hotkeys. No app-server/ACP driver or product PTY/stdout scraping. No inferred feature removals.
+
+## Measured permission contract
+
+Isolated ordinary Codex TUI using synthetic operations:
+
+- An allow decision on PermissionRequest ran the synthetic marker operation. Event order: PreToolUse(Bash), PermissionRequest(Bash), PostToolUse, Stop.
+- A deny decision displayed the hook denial/reason, did not create the marker, and produced no PostToolUse for the denied operation.
+- Empty hook stdout exposed Codex's normal three-choice approval prompt. Escape cancelled it without creating the marker.
+- A one-second hook timeout with a three-second hook body reported the timeout and exposed the same native prompt. Option three cancelled without creating the marker.
+- PermissionRequest lacks tool_use_id even where PreToolUse has it. Sonari must bind the locally-created request object, not borrow an absent native identifier.
+
+Existing Sonari has a real release-before-capture race: on_permission_request returns only session, the daemon unlocks, then its waiter reads the current session pending object. Two overlapping requests can both receive one answer. Root independently reproduced this with a deterministic barrier, inert speech and disposable child HOME. A committed internal plan at ../plans/2026-09-07-permission-request-identity.md binds the object before unlocking; replacement still releases the old request to its native prompt. There is no new FIFO policy.
+
+## Measured question contract
+
+request_user_input is unavailable in exec mode. In ordinary Default-mode TUI, PreToolUse still fires before the tool rejects the call; there is no live picker to narrate. After /plan, the same synthetic question opens the native picker. The hook permission_mode is default in BOTH cases and cannot establish collaboration mode.
+
+The preceding transcript turn_context carries collaboration_mode.mode and a stable turn_id. The observed event_msg types contain no dedicated question-waiting event. Accepted and rejected calls both appear as response_item.function_call; results distinguish them after completion. Therefore a mapper must not blindly announce every PreToolUse request_user_input as a live ask.
+
+In the accepted Plan-mode probe, the native picker auto-added None of the above with optional notes after the two supplied choices. Pressing digit two submitted the second choice immediately; no Enter was required. PostToolUse tool_response was a JSON string containing the selected answer. Additional Escape/multiple-question/plan-prompt checks remain evidence work; no unverified universal keyboard cue is part of this contract.
+
+## Confirmed transcript structure; remaining timing proof
+
+An isolated synthetic exec rollout recorded completed AgentMessage item events and assistant response_item messages for commentary and final_answer. Their IDs and content matched; item_completed preceded its duplicate response_item. The final also appeared in task_complete.last_agent_message. The standalone first timing probe had no hook captures, so it does NOT establish a Stop-versus-file ordering guarantee.
+
+Use exact hook transcript_path, session identity, turn identity and message IDs. Do not select the newest file, assume filesystem append ordering from documentation, or attach at daemon-time EOF and silently miss messages generated before registration. Stop.last_assistant_message is a fallback that must share deduplication/turn-close ownership with the reader. Missing/unreadable transcript is source degradation, not evidence that its terminal died.
+
+Remaining empirical gates before reader implementation: SessionStart/submit attach boundary and resume behavior; final-before/after-Stop ordering; native terminal ancestry; native manifest override replacing default hooks; narrator auth/context/tool isolation. Probe owner is harness_boundaries; scratch evidence is /private/tmp/sonari-codex-hook-probe-20260907/. No live personal transcript bodies belong in fixtures or this record.
+
+## Session identity and migration decision
+
+Keep the shared core's string keys and existing history. Add current explicit source binding to the existing session record, separate from mutable terminal identity. Native Claude/Codex IDs are UUIDs; validate typed input and reject malformed namespace collisions instead of building a universal arbitrary-string key system.
+
+At one ingress boundary, before Ctx.bind, registration, quarantine clearing or permissions:
+
+1. Resolve an established agent/native-ID binding first.
+2. An exact unbound legacy raw-ID bucket can continue under either an explicit Claude or Codex claim. This establishes CURRENT binding only; retain unknown historical provenance.
+3. Never overwrite a known contradictory binding. A genuinely distinct harness using the same native UUID gets a distinct namespaced key.
+4. Ordinary existing Claude raw keys remain stable. New Codex sessions use codex:<native UUID> except when continuing an exact legacy bucket. Untyped compatibility input cannot interpret prefixes or access a known typed namespace accidentally.
+
+Source metadata: agent (unknown/claude/codex), native_session_id, legacy_history, and last nonempty observed model. Keep folder and spoken number semantics. Existing old plugin activity included Codex, so assigning all old history to Claude would be false. Exact-ID continuity avoids splitting every resumed user's pile merely because old versions did not record provenance.
+
+Persist metadata with explicit backward import of v1. Preserve histories, frontiers, stop flags, stable numbers, existing quarantine and existing retention policy. Validate added metadata and key relationships in restore phase 1 using temporary objects; current host assigns history/streams before sessions.load_state, so adding late validation there would violate atomic restoration. Preserve history/streams whose roster entry is missing; unrelated existing orphan defects remain tracked in TEST-MAP.
+
+Use one shared session display label composer for mixed harnesses while retaining folder() as the actual basename. A Claude-only fleet keeps its existing wording. Mixed fleets identify known Codex/Claude sessions where the user chooses or locates them. Unknown history is not retroactively attributed.
+
+## Catch-up decision
+
+Choose the summarizer from the caught-up session's binding, never the foreground/speaking session or whichever executable is found first. Codex summaries must use saved Codex subscription authentication, not Claude or API-key environment fallback.
+
+Use the actual model observed in native hook payloads, with low effort and the existing thirty-second deadline. This avoids inventing a default model or parsing user TOML in Sonari's Python 3.9 stdlib core. Snapshot source/model together with the pinned catch-up slice. Missing/unsupported source or model degrades to the existing digest.
+
+The process must be ephemeral in a neutral temporary directory, without resume/fork, tools, hooks, applications, web, agent recursion, injected project/global instructions or API keys. Exact CLI flags require empirical isolation proof, not inference from read-only sandboxing. Cancel/timeout must terminate and reap the process group. Drain stdout/stderr continuously and bound input/output bytes; the existing Claude runner can block on pipes because it waits for exit before reading. Retain shared digest, speech rendering, cancellation and frontier behavior.
+
+## Packaging and upgrade boundary
+
+There must be ONE Codex hook registration path. This plugin is already enabled through Codex's local marketplace. Do not also write global hooks.json or replace the existing notify setting (used by CUA).
+
+Current official Codex hooks documentation supports a native .codex-plugin/plugin.json hooks override which REPLACES default hooks/hooks.json. The installed plugin-creator skill/validator contradicts this newer contract; runtime proof takes precedence over stale scaffolder assumptions. No native production manifest has been written yet.
+
+Old Sonari daemons ignore protocol v and extra agent fields; client.ensure_daemon verifies connectivity only. Add an explicit capability check using the existing PING round-trip before emitting typed adapter messages. An old {ok:true} reply lacks the capability and must not receive typed raw UUIDs. A new event envelope alone is not sufficient for prompt fallback latency: old server leaves unhandled messages unanswered until its connection timeout. Installation and doctor must check compatible running source, not just socket existence.
+
+Known independent installer defect to close in integration setup: bounded wait for daemon readiness before its spoken health verdict; current installer sometimes announces failure while startup is still in progress. Normal diagnostic output should not dump raw launchctl state.
+
+## Evidence references
+
+The installed CLI help/generated schema and isolated probes are the version-specific authority. Public supporting contracts: [Codex hooks](https://learn.chatgpt.com/docs/hooks), [noninteractive mode](https://learn.chatgpt.com/docs/non-interactive-mode), [configuration reference](https://learn.chatgpt.com/docs/config-file/config-reference). Transcript contents/availability remain explicitly empirical and unstable.
+
+## Execution notes
+
+The task-specific fresh implementer spawn returned agent thread limit reached despite completed agents. Reused the bounded identity-design agent for the separate permission correction with a committed task brief and isolated checkout; it had performed no implementation. Do not claim a fresh agent was created.
+
+The main full-suite source baseline is 2002 passed, one skipped, five expected failures. All tests/helpers must use disposable child HOME; bytecode disabled and cleared. The first native TUI permission/question probes used disposable CODEX_HOME but inherited OS HOME with user plugins disabled; later probes were instructed to use both isolated OS HOME and CODEX_HOME. This distinction is retained rather than retroactively overstating isolation.
