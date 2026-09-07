@@ -158,7 +158,7 @@ filesystem paths outside `src/`.
 | `test_daemon_phase2.py`, `test_daemon_phase21.py`, `test_daemon_setup_health.py` | 67 | D | verbosity/cue-gating integration, session-start health |
 | `test_daemon_prose.py`, `test_daemon_teaching.py`→`test_teaching.py` | 36 | D | `daemon/features/prose.py`, `daemon/features/teaching.py` |
 | `test_daemon_state.py` | 5 | U | `daemon/state.py` |
-| `test_concurrency_guards.py` | 8 | D | cross-stream storm/race guards — this file owns the pre-existing flaky stress test noted above |
+| `test_concurrency_guards.py` | 10 | D | cross-stream storm/race guards — this file owns the pre-existing flaky stress test noted above; STOP/FLUSH invalidation covers first and later prompts, with foreign-session FLUSH preserving stop requeue |
 | `test_protocol.py` | 10 | **S** | exhaustive `MsgType` pin (both directions: every constant present, no extras) — the same file P4b's navigation fix and the `skip`-verb dead-pinning check both cite as the "would need editing on any cut" guard |
 | `test_witness.py` | 10 | D | daemon watchdog ping/alarm |
 | `test_daemon_run.py` | 1 | D | `daemon/host.py` `run()` — its own startup sequence and supervisory while-loop, otherwise exercised nowhere (every other daemon test drives the pieces run() wires together directly, never run() end-to-end); server/hotkey/speak-thread/signal-handler seams are all stubbed so the test never touches a real socket or a real background thread |
@@ -330,6 +330,16 @@ present); BUG-8/12/13 (roster/persistence) were outside the fix wave's commissio
 | Low | BUG-13 a history-less roster entry survives the bounded-staleness sweep forever | `daemon/host.py`, `sessions.py` |
 
 ---
+
+### 2026-09-07 cancellation ownership follow-up
+
+| Regression | Owning drive | Owning source |
+|---|---|---|
+| A cancelled ordinary item resurrected after NAV or FLUSH had replaced its queue, either displacing a deliberate dead/muted read or returning superseded speech to playback | `test_dead_stream_voice.py::test_cancelled_old_speech_cannot_replace_a_dead_muted_navigation_read`; `test_concurrency_guards.py::test_stop_then_flush_does_not_resurrect_cancelled_speech` (first/later prompt); foreign-session boundary in `::test_other_sessions_flush_preserves_stop_requeue` | `daemon/host.py`, `queue.py` |
+
+Verified final suite: **2002 passed, 1 skipped, 5 xfailed**. Existing clusters extended;
+net three collected cases added. Test-change rationale, base probes, mutation evidence and
+runtime verification: [runtime reassessment](docs/superpowers/reviews/2026-09-07-runtime-reassessment.md).
 
 *This map reflects the audit's projected merge state, not a committed tree, at the time it was
 written. Regenerate the file-count/test-count header and the mutation table whenever the
