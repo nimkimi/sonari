@@ -32,6 +32,9 @@
 **Interfaces:**
 
 ```python
+from __future__ import annotations
+from dataclasses import dataclass, field
+
 @dataclass(frozen=True)
 class SessionSource:
     agent: str | None = None
@@ -49,6 +52,7 @@ def bind_source(self, agent, native_session_id, *, cwd=None, model=None,
                 legacy_exists=False) -> str: ...
 def source(self, session) -> SessionSource: ...
 def label(self, session) -> str | None: ...
+def adopt_restored(self, validated_manager) -> None: ...
 ```
 
 Use future annotations as the project does; no runtime evaluation of PEP604 on Python3.9. `_sessions` remains the only roster mapping, now internal key to SessionRecord. Retain number/identity maps and folder() semantics. source() returns an immutable value. A missing source returns unknown, never Claude.
@@ -63,7 +67,7 @@ Ingress normalization happens before Ctx.bind, quarantine clearing, learning int
 
 Add optional capability response through existing PING: ordinary PING remains {"ok":true}; PING with capabilities=true adds {"capabilities":{"session_source":1}}. Old daemons return no capability. A later hook task must check before typed emission; version numbers alone are insufficient because old receivers ignore v. This checkpoint does not yet advertise Codex transcript support.
 
-Persist schema version2, accepting versions1 and2 on load. v1 keys/history/frontiers/queues/numbers stay intact; absent source imports unknown with legacy_history=true. v2 roster values add a source object with agent, native_session_id, legacy_history and model. Validate known source UUID/key consistency, string/boolean field types and contradictory binding before committing any restored state. Build a temporary SessionManager during phase1; only assign validated history, streams, sessions and next_id in phase2. Preserve the same manager configuration and restoration quarantine. Do not let v2 validation fail after history has already been assigned.
+Persist schema version2, accepting versions1 and2 on load. v1 keys/history/frontiers/queues/numbers stay intact; absent source imports unknown with legacy_history=true. v2 roster values add a source object with agent, native_session_id, legacy_history and model. Validate known source UUID/key consistency, string/boolean field types and contradictory binding before committing any restored state. Build a temporary SessionManager during phase1. In phase2 adopt its already-validated roster/number/provisional dictionaries into the existing injected manager using adopt_restored, then assign validated history, streams and next_id. adopt_restored performs only dictionary/set updates, with no parsing or I/O. Preserve the injected manager identity, its configuration and existing transient focus behavior as well as restoration quarantine. Do not let v2 validation fail after history has already been assigned.
 
 - [ ] **Add failing existing-cluster tests.** Use fixed native UUIDs. Cover both exact legacy adoptions, two harnesses with the same native UUID, first SET_FOREGROUND metadata, immutable source identity, nonempty model refresh, malformed namespace collision with no state mutation, and unknown source behavior.
 
@@ -81,7 +85,7 @@ assert sessions.source(other).agent == "claude"
 - [ ] **Add migration/atomicity regressions in test_persistence.py.** Save a v1 snapshot with nonempty history, frontier, held stop, number and unknown orphan entry; load then savev2/reload; assert retained facts. A malformed v2 source must restore none of the candidate history/streams/roster. A valid source survives round trip without gaining a live terminal claim.
 - [ ] **Run new tests on unchanged source and inspect failures.** Missing new APIs can establish initial red, but final house probe must also exercise behavioral failures on the base via source-routing/migration drives.
 - [ ] **Implement records, resolver and normalization.** Reuse `_record` for folder/number semantics. Existence checks and resolver candidate lookups stay O(1); do not scan all sessions for each hook. Distinct source identities must isolate permission keys, history and streams through normal guarded dispatch.
-- [ ] **Implement version import and atomic restore.** Use `new_sessions = SessionManager(background_policy=self.sessions.background_policy)` in phase1 and load/validate there. Phase2 assigns validated objects only. Existing tests that deliberately malformed old state retain their assertions; adaptations document the schema change.
+- [ ] **Implement version import and atomic restore.** Use `new_sessions = SessionManager(background_policy=self.sessions.background_policy)` in phase1 and load/validate there. Phase2 adopts validated roster data into the existing manager (no second validation) and assigns validated objects only. Existing tests that deliberately malformed old state retain their assertions; adaptations document the schema change.
 - [ ] **Implement optional PING capability and extend its existing cluster.** Verify ordinary exact reply unchanged and requested capabilities present; unknown future capability is not inferred from ok=true.
 - [ ] **Run sessions/persistence/dispatch/context/source-related drive clusters under disposable HOME; audit changed existing assertions.** Commit as feat: track explicit harness identity for Sonari sessions.
 - [ ] **Independent task review, then root-owned red probe and diff-scoped mutation in a disposable checkout.** Actual gate scripts are ~/.claude/scripts/red-probe.sh and mutation-gate.sh. Do not mutate a working implementation checkout.
@@ -90,7 +94,7 @@ assert sessions.source(other).agent == "claude"
 
 **Files:**
 - Modify: src/sonari/sessions.py (shared label composer)
-- Modify display callsites: src/sonari/daemon/host.py, daemon/features/lifecycle.py, daemon/features/control.py, daemon/features/chooser.py, daemon/features/decisions.py, daemon/features/catchup.py
+- Modify display callsites: src/sonari/daemon/host.py, src/sonari/daemon/features/lifecycle.py, src/sonari/daemon/features/control.py, src/sonari/daemon/features/chooser.py, src/sonari/daemon/features/decisions.py, src/sonari/daemon/features/catchup.py
 - Modify: src/sonari/summarizer.py
 - Extend owning tests: test_where_roster.py, test_session_announce.py, test_chooser.py, test_decisions_answer.py, test_summarizer.py, existing TEST-MAP catch-up clusters
 
