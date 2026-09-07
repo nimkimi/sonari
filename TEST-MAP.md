@@ -74,7 +74,7 @@ session must never leak audio outside its own confirmations.
 | `test_chooser.py` | 38 | D | `daemon/features/chooser.py` |
 | `test_frontier.py` | 27 | D | frontier/candidate filtering; local `_FakeSpeaker.transient()` is a bare no-op (least-protected fake in the suite) but no test currently relies on its effect — latent risk, not a live gap |
 | `test_sp3_ring.py` (renamed from `test_sp3fix_ring.py` by P4, content-neutral) | 7 | D | dead-tty-phantom filtering in the chooser |
-| `test_dead_stream_voice.py`, `test_identity_eviction.py`, `test_where_roster.py`, `test_daemon_focus_follow.py`, `test_sp2_keepgoing.py`, `test_keepgoing_preroll.py` | 76 | D | `daemon/features/chooser.py`, `session_stream.py`, `sessions.py` |
+| `test_dead_stream_voice.py`, `test_identity_eviction.py`, `test_where_roster.py`, `test_daemon_focus_follow.py`, `test_sp2_keepgoing.py`, `test_keepgoing_preroll.py` | 78 | D | `daemon/features/chooser.py`, `session_stream.py`, `sessions.py` |
 | `test_session_stream.py` | 5 | U | `session_stream.py` |
 | `test_ttyutil.py` | 6 | U | `ttyutil.py` (tty-liveness primitive the chooser's phantom filter uses) |
 
@@ -91,7 +91,7 @@ session must never leak audio outside its own confirmations.
 
 | File(s) | Tests | Tier | Src module(s) |
 |---|---|---|---|
-| `test_keepalive_asset.py`, `test_keepalive_doctor.py`, `test_keepalive_manager.py`, `test_keepalive_presence.py`, `test_keepalive_toggle.py` | 58 | U | `daemon/keepalive.py` |
+| `test_keepalive_asset.py`, `test_keepalive_doctor.py`, `test_keepalive_manager.py`, `test_keepalive_presence.py`, `test_keepalive_toggle.py` | 59 | U | `daemon/keepalive.py` |
 | `test_keepalive_wiring.py` | 12 | D | same — through the speak loop (`test_recheck_never_raises_into_the_speak_loop`, `test_speak_loop_once_reaches_keepalive_recheck_with_reap_true`) |
 | `test_hid_idle_seconds.py` | 2 | U | `daemon/host.py` (module-level `_hid_idle_seconds()` — conftest's autouse `_inert_keepalive_seams` fixture stubs it away for every OTHER test; this file imports the real function by name at module load, before the fixture runs, so it is the only place its actual body executes) |
 
@@ -288,6 +288,28 @@ ordinary speaker-path pop (attributed, captured for ⌃⌘R, dropped by ⌃⌘M,
 | BUG-11 "healthy" with a present-but-broken Kokoro venv | `test_doctor_voice_integrity.py::test_bug11_*` + `test_doctor_voice_row.py` | `cli/doctor.py` |
 | BUG-14 one failed spawn = permanent give-up | `test_keepalive_integrity.py::test_bug14_*` + `test_keepalive_manager.py` | `daemon/keepalive.py` |
 | BUG-15 OS-focus MRU ghost (wave-2 triage side-finding) | `test_session_numbers_mru.py` | `sessions.py` |
+
+### Closed — owner gate decisions (`build/gate-decisions`, 2026-09-06)
+
+Not from `HUNT-RESULTS.json` — new findings/rulings closed directly on the owner's gate.
+
+| Decision | Pin | Src module(s) |
+|---|---|---|
+| D1 a speaker that is both dead and muted, with an ordinary (non-through-mute) head, kept the voice for the whole fleet — the held branch returned above the pop boundary for ANY stopped speaker, so rule 3's release never ran (wedge; OPUS-5's S8) | `test_dead_stream_voice.py::test_a_dead_and_muted_speaker_hands_the_voice_to_the_live_fleet` + `::test_the_release_off_a_dead_muted_speaker_keeps_its_queued_decision` | `daemon/host.py` |
+| D2 catch-up `summary_voice` "auto" picked a distinct curated voice instead of the main voice — "one voice for everything" now covers the summary body too | `test_catchup_render.py::test_resolve_summary_voice_rules` (re-pinned) + `::test_default_auto_summary_voice_speaks_body_in_main_voice` (new) + `::test_auto_summary_voice_never_picks_junk_voices` (re-pinned) — `::test_auto_summary_voice_prefers_curated_order_and_skips_main` deleted, its curated-order premise being exactly what D2 retires (net test count unchanged) | `catchup.py`, `daemon/features/catchup.py` |
+| D4 doctor's keepalive-stall row's singular "1 minute" wording was dead code — the row only fires above the 305s guard, so `minutes` can never floor below 5 | `test_keepalive_doctor.py::test_stall_message_pins_the_first_reachable_minute_count` | `cli/doctor.py` |
+
+### Closed — whole-branch review of `build/gate-decisions` (2026-09-06)
+
+Findings against the gate-decision commits themselves — the S8 wedge reached by routes D1's first
+cut left open. Driven through the REAL handlers: the D1 pins above set `st.stopped` structurally,
+which is exactly why these routes were not exercised.
+
+| Finding | Pin | Src module(s) |
+|---|---|---|
+| FABLE-1 D1 un-starved only the `flowing` variant. Driven through the handler, ⌃⌘S also sets `voice_state = "quiet-hold"`, so after the release keep-going stayed gated (speaker None, nothing spoken) and ⌃⌘W inverted into the error tone. The release now lifts `quiet-hold` the way SESSION_END already does for the same departure of the muted speaker. **Scope:** this closes the un-starving for every fleet, and the ⌃⌘W inversion only where ANOTHER session has items for the lifted voice to land on — the quiet-fleet half of the inversion is DELTA-1's row below | `test_dead_stream_voice.py::test_the_muted_speakers_dead_tty_lifts_quiet_hold_and_feeds_the_fleet` + `::test_where_am_i_after_the_recipe_still_speaks_instead_of_error_toning` + `::test_stop_all_survives_the_muted_speakers_dead_tty` (the `stopped-all` carve-out, from the mutation pass) | `daemon/host.py` |
+| OPUS-2 the whole-sanction route to the same wedge (⌃⌘W on a dead speaker, then ⌃⌘S) — pre-existing, byte-identical at `c5717f1`. A WHOLE `_deliberate_dead_read` mark kept the release from ever running while the in-lock re-check re-fronted the ordinary pop forever. The mark now expires when its stream is dead AND muted AND its head is ordinary — the exact unprogressable state; a through-mute head (nav's deliberate read) still holds the mark | `test_dead_stream_voice.py::test_the_diagnostic_gesture_then_a_mute_does_not_wedge_the_fleet` + `::test_a_whole_mark_on_a_through_mute_head_survives_the_mute` | `daemon/host.py` |
+| DELTA-1 (delta review of the FABLE-1/OPUS-2 commits) FABLE-1's own named symptom survived in the IDLE-FLEET shape: with nothing for the lifted voice to adopt, speaker stays None and ⌃⌘W's idle branch read the dead+muted workspace as unvoiceable and toned — silence from the primary status verb on the commonest morning-after fleet. The idle branch now treats a DEAD muted workspace as cue-addressable (`_pop_held_control_cue` scans every stopped stream before the speaker is resolved, so its cue is voiced with speaker None); a LIVE muted workspace still tones, because ⌃⌘S can still bring it back | `test_dead_stream_voice.py::test_where_am_i_on_a_solo_dead_muted_fleet_speaks_instead_of_toning` + `::test_where_am_i_on_an_idle_fleet_speaks_the_quiet_map_instead_of_toning` + `::test_two_where_am_i_presses_on_an_idle_fleet_both_answer_and_free_the_voice` (the WHOLE mark's expiry made audible — depends on OPUS-2) + the boundary pin `test_chooser.py::test_commit_onto_muted_no_active_reports_via_where_am_i` (live muted still tones; it fails against the broad form of this fix) | `daemon/features/control.py` |
 
 ### Open — CONFIRMED live bugs from the seam-bug hunt, not yet fixed
 

@@ -38,6 +38,7 @@ class SpeechQueue:
     def __init__(self, cap: "int | None" = None) -> None:
         self._items: "deque[SpeechItem]" = deque()
         self._cap = cap                      # None == unbounded backlog
+        self.generation = 0                 # clear invalidates in-flight claims too
 
     def enqueue(self, item: SpeechItem) -> "SpeechItem | None":
         """Append *item*. When a cap is set and the queue is full, evict and RETURN the
@@ -109,6 +110,7 @@ class SpeechQueue:
         return any(item.is_decision for item in self._items)
 
     def clear(self) -> "list[SpeechItem]":
+        self.generation += 1
         dropped = list(self._items)
         self._items.clear()
         return dropped

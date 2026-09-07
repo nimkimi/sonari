@@ -142,9 +142,11 @@ def on_catchup_result(ctx, msg):
     sessions = host.sessions
     target = cu["target"]
     ended = target not in sessions.session_ids()     # SESSION_END destroyed its live state
-    cfg_voice = host.config.get("summary_voice")     # only 'auto' consults the voice list
-    voices = host._installed_voices() if cfg_voice == "auto" else []
-    body_voice = resolve_summary_voice(cfg_voice, host.config.get("voice"), voices)
+    cfg_voice = host.config.get("summary_voice")
+    # D2 (owner ruling, 2026-09-06): 'auto' no longer picks from the installed
+    # voice list -- it always resolves to the main voice -- so there is
+    # nothing left to fetch _installed_voices() for.
+    body_voice = resolve_summary_voice(cfg_voice, host.config.get("voice"), [])
     segments = []                                    # ordered (text, voice)
     if ended:
         folder = cu["folder"]
@@ -152,7 +154,7 @@ def on_catchup_result(ctx, msg):
     body = sanitize_summary(msg.get("text", "")) if msg.get("ok") else ""
     if body:
         segments.append(("Summary:", None))          # frame -> main voice
-        segments.append((body, body_voice))          # body -> distinct voice
+        segments.append((body, body_voice))          # body -> summary voice (main by default)
     else:
         segments.append((cu["digest"], None))        # digest replaces frame+body, main voice
     if not ended and _has_decision(host, target):

@@ -420,9 +420,24 @@ def on_where_am_i(ctx, msg):
         # stream rather than error-toning (R7 discoverability). DELIVERY NOTE: the loop
         # plays speaker() (None here), so the cue must land where keep-going can adopt
         # it — a NON-stopped workspace stream (keep-going skips stopped streams). A
-        # muted/None workspace has nothing voiceable -> the honest fallback is the error
+        # None workspace has nothing voiceable -> the honest fallback is the error
         # earcon. (A workspace with no stream yet counts as playable: _enqueue creates it
         # non-stopped and keep-going then adopts it.)
+        # DELTA-1: "muted" is on that unvoiceable list only while the mute can still
+        # be LIFTED. Two routes make a mute honest to tone at: ⌃⌘S brings a live
+        # muted workspace back, so "nothing to play here" is the truth, and
+        # tests/test_chooser.py's test_commit_onto_muted_no_active_reports_via_
+        # where_am_i is that boundary. A DEAD muted workspace can never be brought
+        # back, and the delivery premise above is stale for it besides:
+        # _pop_held_control_cue (host.py) scans EVERY stopped stream before the
+        # speaker is resolved, so a control cue composed into it IS voiced with
+        # speaker None — no keep-going adoption needed. That is the commonest
+        # morning-after fleet (⌃⌘S the session you are hearing, close its terminal,
+        # nothing else waiting), and toning there inverts the product's primary
+        # status verb exactly where it is most needed. The _sanction_dead_read below
+        # covers the rest of the delivery, and its WHOLE mark expires on the next
+        # turn via _whole_mark_unprogressable (dead + muted + ordinary head), so the
+        # press answers without parking the voice on the corpse.
         # BEHAVIOR NAMED (vs (c)#4 "⌃⌘W never moves the voice"): (c)#4 forbids ⌃⌘W
         # STEALING the voice from an ACTIVE speaker. Here speaker() is None — the voice
         # is IDLE — so keep-going adopting the playable workspace (effectively
@@ -430,7 +445,9 @@ def on_where_am_i(ctx, msg):
         # where you already are, NOT a steal. This is intended, not a (c)#4 violation.
         ws = host.sessions.workspace()
         ws_st = host._streams.get(ws) if ws is not None else None
-        playable = ws is not None and not (ws_st is not None and ws_st.stopped)
+        playable = ws is not None and not (
+            ws_st is not None and ws_st.stopped
+            and host.sessions.liveness(ws) != "dead")
         if playable:
             vs = host.voice_state
             # State-cue lead + a POSITIVE keyboard location (grammar v2 — the

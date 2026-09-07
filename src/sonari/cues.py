@@ -73,7 +73,8 @@ CUES = {c.name: c for c in (
     Cue("speech", "content", "queued",
         "Spoken readout of session output"),
     Cue("summary_voice", "content", "queued",
-        "The catch-up summary's island voice"),
+        "The catch-up summary's body voice (main voice by default; a "
+        "configured name still speaks the body separately)"),
     # --- §7 witness alarm tier (out-of-band). Assets ratified (ear-batch-2);
     # load_config()'s merge of config.DEFAULTS keeps them from ever being
     # silently unconfigured; playback is a raw spawn, never the arbiter. ---

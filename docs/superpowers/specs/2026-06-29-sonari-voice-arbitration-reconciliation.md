@@ -126,6 +126,47 @@ The §6 transition table is the test oracle for the rebuilt machine. The two tha
 - **Identity announce on cross-session change:** SATISFY (`_attributed_text`). KEEP.
 - **Stop/restart never drop queued content:** stop ✓ (freezes, doesn't clear — `playback.py` sets `stopped`, doesn't `clear()`); **restart ✗** (everything is lost — R11).
 
+  > **Amended 2026-09-06 — owner ruling D3.** "Stop ✓ (freezes, doesn't clear)" above is
+  > **superseded in the letter** for one class the fix wave introduced afterward (design at
+  > `docs/superpowers/plans/2026-08-30-sonari-fix-wave.md`, Task A): a `SpeechItem` read
+  > **through a mute** (`through_mute=True`, set at the single site that produces it —
+  > `navigation.py:59,108`'s `_nav`/`_nav_response`, `through_mute=st.stopped` on a muted
+  > session's whole-response replay) rides the ordinary speaker path and is **dropped, never
+  > re-queued**, by the three **stop/restart-flavored** gestures this sentence's doctrine
+  > covers: **⌃⌘M** stop-all (`_end_through_mute` on every stream), **⌃⌘S's START fork** (the
+  > resumed stream's pre-start queue is cleared, through-mute items included), and the
+  > **automatic dead-speaker release** (`_release_dead_speaker`).
+  > **Correction (this amendment originally misnamed ⌃⌘R and catch-up here — they do not set
+  > this flag):** ⌃⌘R's own utterance and every catch-up `_enqueue` (`catchup.py:59,79,124,183`)
+  > are `control_cue=True`, voiced by the older held branch (`_pop_held_control_cue`,
+  > `host.py:1391`) that `_end_through_mute` never scans — both are structurally unaffected by
+  > these three drops, and both reach already-dropped lines from history
+  > (`history.unheard_from_frontier`), not by riding this path. (⌃⌘R's re-queue of whatever item
+  > it just interrupted, `playback.py:397`, does carry forward `cur.through_mute` — a nav-replay
+  > item cut mid-utterance by ⌃⌘R keeps its flag on that basis, not because ⌃⌘R itself reads
+  > through a mute.) *(The same `_end_through_mute` also fires whenever the voice
+  > deliberately leaves that stream via any of five other movers — ⌃⌘J, chooser commit, crossed
+  > nav, crossed ⌃⌘D, the Policy-A voice take — `playback.py`'s `voice_leaves`, docstring :8-26,
+  > full twelve-site sweep at the fix-wave delta review's Change 1e; those are pre-existing §D
+  > Preemption-class cuts, not new stop/restart exceptions, so out of scope for this amendment.)*
+  > Plain ⌃⌘S freeze (the "stop ✓" case above) still doesn't clear — the exception is the START
+  > fork's re-engage, not the stop itself. The ordinary (non-through-mute) pile is untouched by
+  > **⌃⌘M and by the automatic dead-speaker release** — both call `_end_through_mute` and nothing
+  > else. **⌃⌘S's START fork is different in kind:** its through-mute drop is subsumed by the
+  > pre-existing D2-2026-07-16 whole-queue clear of the RESUMED stream (`playback.py:157-178`),
+  > which also drops ordinary items and queued decisions; those survive in history behind the
+  > frozen frontier, and a live blocking permission stays answerable via `_pending_decisions` /
+  > ⌃⌘D (`playback.py:161-162`). General stop/restart
+  > doctrine is otherwise unchanged. The ⌃⌘W unheard count is **conserved, not lost** — a dropped
+  > item re-tiers from `waiting` to `unheard` (nav can still replay it out of history via
+  > `history.unheard_from_frontier`). Decision items (`is_decision`) stay exempt from the
+  > through-mute drop and from backlog-cap eviction (`queue.py`'s `enqueue`); the START fork's
+  > whole-queue clear is the one deliberate exception, mitigated as above.
+  > Ratified on the owner's ears 2026-08-30, built in the fix wave, merged
+  > 2026-09-06 as v0.12.0. *(Both absolutes narrowed 2026-09-06 by the whole-branch review's
+  > OPUS-1: as first written they were false for one of the three gestures they named — driven,
+  > the START fork destroys an ordinary item and a queued permission ask alike.)*
+
 ---
 
 ## E. Control surface (§8) — VERIFIED against the REAL keymap

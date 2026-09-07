@@ -49,13 +49,16 @@ def _keepalive_row(st):
     state = st.get("keepalive")
     age = st.get("keepalive_oldest_player_age_s")
     if age is not None and age > KEEPALIVE_MAX_PLAYER_AGE_S:
+        # The guard above only fires once age exceeds KEEPALIVE_MAX_PLAYER_AGE_S
+        # (305.0s), so `minutes` is always >= 5 -- never singular. D4: the old
+        # singular branch ("1 minute") was dead code; removed rather than kept
+        # unreachable.
         minutes = int(age // 60)
         return ("keepalive", False,
                 "the oldest silent player has held the audio device for "
-                "{0} minute{1} - the overlap chain stalled and Bluetooth "
+                "{0} minutes - the overlap chain stalled and Bluetooth "
                 "clipping will come back. Run: sonari keepalive off, then "
-                "sonari keepalive on.".format(
-                    minutes, "" if minutes == 1 else "s"))
+                "sonari keepalive on.".format(minutes))
     if state in ("running", "idle", "hold", "disabled"):
         return ("keepalive", True, state)
     if state == "degraded":

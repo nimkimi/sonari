@@ -136,3 +136,26 @@ def test_keepalive_stall_message_is_exact_for_a_900s_stall():
                     "15 minutes - the overlap chain stalled and Bluetooth "
                     "clipping will come back. Run: sonari keepalive off, "
                     "then sonari keepalive on.")
+
+
+def test_stall_message_pins_the_first_reachable_minute_count():
+    """red-probe: characterization -- the row only fires for age >
+    KEEPALIVE_MAX_PLAYER_AGE_S (305.0s), so `minutes = int(age // 60)` can
+    never be smaller than 5 -- every age in (305.0, 360.0) floors to 5. That
+    makes 5 the guard's own boundary: the smallest 'minutes' the row can
+    ever say, and proof the row's singular ('1 minute') wording is
+    unreachable, not merely untested. This passes against base source
+    c5717f1 (the sentence is unchanged there for every reachable case,
+    which is exactly the point) and is a deliberate characterization pin,
+    not a hollow test. Pins the whole sentence at that floor so a divisor
+    or guard-comparison regression that let a smaller count through would
+    fail here."""
+    from sonari.cli.doctor import _keepalive_row
+
+    row = _keepalive_row(
+        {"keepalive": "running", "keepalive_oldest_player_age_s": 305.5})
+    assert row == ("keepalive", False,
+                    "the oldest silent player has held the audio device for "
+                    "5 minutes - the overlap chain stalled and Bluetooth "
+                    "clipping will come back. Run: sonari keepalive off, "
+                    "then sonari keepalive on.")

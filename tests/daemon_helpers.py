@@ -202,3 +202,40 @@ def make_daemon(verbosity: str = "everything", foreground: "str | None" = "fg",
 def stream_queue(daemon, session: str):
     """The per-session speech queue, for assertions on a non-foreground session."""
     return daemon._stream(session).queue
+
+
+def inert_speaker_with_interruption(interrupt):
+    """Real Speaker, with a deterministic handler interleave in its first wait.
+
+    Only the process boundary is inert. Speaker owns the current process and
+    cancellation epoch; interrupt() runs while that first process is in flight.
+    The returned text log contains only utterances that complete successfully.
+    """
+    from sonari.speaker import Speaker
+
+    spoken = []
+    first = True
+
+    class Proc:
+        def __init__(self, text=None):
+            self.text = text
+            self.returncode = None
+
+        def wait(self, timeout=None):
+            nonlocal first
+            if first:
+                first = False
+                interrupt()
+            if self.returncode is None:
+                self.returncode = 0
+                if self.text is not None:
+                    spoken.append(self.text)
+            return self.returncode
+
+        def terminate(self):
+            if self.returncode is None:
+                self.returncode = -15
+
+    speaker = Speaker(say_runner=lambda text, voice, rate: Proc(text),
+                      afplay_runner=lambda path: Proc())
+    return speaker, spoken

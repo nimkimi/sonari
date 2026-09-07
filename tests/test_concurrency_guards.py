@@ -2,8 +2,8 @@
 
 The black-box net is synchronous and cannot see thread interleaving. These two
 tests run the REAL blocking _speak_loop against a fake say_runner while other
-threads hammer the handlers under the real lock, and a deterministic re-entrant
-speaker that fires PAUSE/FLUSH from inside speak(). They guard the M2/L2 races
+threads hammer the handlers under the real lock, and a deterministic process
+wait interleave fires STOP/FLUSH inside the real Speaker. They guard the M2/L2 races
 (cancel in the pop->speak gap; a FLUSH racing a paused-item re-queue) and the
 "list changed size during iteration" failure class. NEVER retire these.
 """
@@ -13,13 +13,16 @@ import threading
 import time
 from unittest import mock
 
+import pytest
+
 from sonari.speaker import Speaker
 from sonari.sessions import SessionManager
 from sonari.daemon import SpeechDaemon
 import sonari.daemon.host as host_mod
 from sonari.config import DEFAULTS
 from sonari.protocol import MsgType, PROTOCOL_VERSION
-from tests.daemon_helpers import FakeSpearconCache
+from tests.daemon_helpers import (FakeSpearconCache, make_daemon,
+                                  inert_speaker_with_interruption)
 
 TIMEOUT = 5.0
 
@@ -110,7 +113,7 @@ def test_stress_no_lost_duplicated_or_resurrected_item():
     pending-heard marker survives the storm. It does NOT bound queue length (cap-
     exempt cues exceed _backlog_cap by design — see the assertion note). Lost/
     duplicated/resurrected TRACKED items are pinned deterministically by
-    test_reentrant_stop_flush_requeues_item_exactly_once. Probabilistic by design."""
+    test_stop_then_flush_does_not_resurrect_cancelled_speech. Probabilistic by design."""
     runner = _FastRunner()
     daemon, speaker = _make_real_daemon(runner, foreground="s0")
     sessions = daemon.sessions
@@ -363,7 +366,7 @@ def test_stress_no_lost_duplicated_or_resurrected_item():
         # synthetic cue-storm a stream legitimately exceeds the cap (verified: ~50% of
         # isolated runs reach len up to ~1000). Those cues drain and carry no pending-
         # heard marker, so it is not a leak. The real leak/resurrection invariant lives
-        # in test_reentrant_stop_flush_requeues_item_exactly_once. Here, in the quiescent
+        # in test_stop_then_flush_does_not_resurrect_cancelled_speech. Here, in the quiescent
         # end state (storm over, speak thread joined), assert only that every pending-
         # heard marker still maps to a LIVE queued item or the in-flight claim — no
         # ORPHANED markers. Cue-volume-independent, so it keeps its teeth no matter how
@@ -385,76 +388,64 @@ def test_stress_no_lost_duplicated_or_resurrected_item():
         host_mod._select_keep_going = _orig_select_keep_going
 
 
-class _ReentrantSpeaker:
-    """Deterministic re-entrant FakeSpeaker: its speak() fires STOP_SESSION then
-    FLUSH (in that order) BEFORE returning not-completed, exactly reproducing the
-    L2 race — a FLUSH landing between speak() returning and the stop re-queue.
-    STOP_SESSION sets stream.stopped (sticky); FLUSH clears the queue but NOT
-    stopped. The L2 re-queue check inside the lock sees stopped=True and re-queues
-    the interrupted item (stop wins; sticky resume-from-spot). The queue has only
-    the one re-queued item — FLUSH's clear ran first, so there is no duplication.
-    _last_spoken_session is rolled back (the item will be re-attributed on resume)."""
+@pytest.mark.parametrize("prior_prompt", [False, True], ids=["first-prompt", "later-prompt"])
+def test_stop_then_flush_does_not_resurrect_cancelled_speech(prior_prompt):
+    """A new prompt supersedes even an in-flight utterance stopped just before it.
 
-    def __init__(self, daemon):
-        self.daemon = daemon
-        self.log: list = []
-        self._epoch = 0
-        self._fired = False
+    The transcript stays unheard and navigable, but cannot return to live playback.
+    """
+    daemon, queue, _, _, _ = make_daemon()
+    if prior_prompt:
+        daemon.handle_message(_msg(MsgType.FLUSH, "fg"))
+    entry = daemon.history.record("fg", "prose", "interrupted")
+    daemon.history.end_message("fg")
+    daemon._enqueue("fg", "prose", entry.text, False, entry=entry)
 
-    def speak(self, text, cancel_epoch=None):
-        self.log.append(text)
-        if not self._fired:
-            self._fired = True
-            # STOP_SESSION sets stream.stopped and enqueues "Stopped." (control_cue);
-            # FLUSH then clears the queue (including "Stopped.") but leaves stopped=True.
-            self.daemon.handle_message(_msg(MsgType.STOP_SESSION, "fg"))
-            self.daemon.handle_message(_msg(MsgType.FLUSH, "fg"))
-        return False  # interrupted
+    def interrupt():
+        daemon.handle_message(_msg(MsgType.STOP_SESSION, "fg"))
+        daemon.handle_message(_msg(MsgType.FLUSH, "fg"))
 
-    def cancel_epoch(self):
-        return self._epoch
-
-    def cancel(self):
-        self._epoch += 1
-
-    def earcon(self, kind):
-        self.log.append(("earcon", kind))
-
-    def set_rate(self, r):
-        pass
-
-    def set_voice(self, v):
-        pass
-
-
-def test_reentrant_stop_flush_requeues_item_exactly_once():
-    """L2 (deterministic): speak() fires STOP_SESSION then FLUSH before returning
-    not-completed. STOP_SESSION sets stream.stopped (sticky); FLUSH clears the
-    queue but NOT stopped. The re-queue check is INSIDE the lock: it sees stopped=True
-    and re-queues the interrupted item into the now-empty (flushed) queue. The item
-    is held (not spoken) because stopped=True. _last_spoken_session is rolled back
-    so the resumed utterance re-gets its attribution prefix. No duplication: the
-    item appears exactly once because the FLUSH clear and the re-queue run under
-    the same lock — they cannot interleave."""
-    sessions = SessionManager()
-    sessions.set_foreground("fg")
-    config = {k: (v.copy() if isinstance(v, dict) else v)
-              for k, v in DEFAULTS.items()}
-    config["verbosity"] = "everything"
-    daemon = SpeechDaemon(None, sessions, config)
-    speaker = _ReentrantSpeaker(daemon)
-    daemon.speaker = speaker
-    daemon._last_spoken_session = None  # pre-speak baseline
-
-    daemon._enqueue("fg", "prose", "interrupted", False)
+    daemon.speaker, spoken = inert_speaker_with_interruption(interrupt)
     daemon._speak_loop_once()
 
-    assert speaker.log == ["interrupted"]              # spoken once, not replayed yet
-    assert daemon._stream("fg").stopped is True        # sticky: FLUSH did NOT clear it
-    assert len(daemon._stream("fg").queue) == 1        # re-queued exactly once (no dup)
-    assert daemon._stream("fg").queue._items[0].text == "interrupted"
-    assert daemon._current_item is None                # claim released
-    assert daemon._last_spoken_session is None         # rolled back to pre-speak baseline
+    assert spoken == []
+    assert len(queue) == 0
+    assert daemon._stream("fg").stopped
+    assert daemon._current_item is None
+    assert not entry.heard
+    assert entry in daemon.history.entries_for_message("fg", entry.msg_id)
+    assert entry not in daemon._pending_heard.values()
+
+
+def test_other_sessions_flush_preserves_stop_requeue():
+    """Invalidation belongs to the cleared session, never the whole daemon.
+
+    red-probe: characterization — a foreign FLUSH must preserve stop-only
+    requeue, pending unheard history, original ordering and attribution.
+    """
+    daemon, _, _, sessions, _ = make_daemon()
+    sessions.register("fg", cwd="/x/foreground")
+    daemon._last_spoken_session = "other"
+    entry = daemon.history.record("fg", "prose", "interrupted")
+    daemon._enqueue("fg", "prose", entry.text, False, entry=entry)
+    daemon._enqueue("fg", "prose", "follower", False)
+
+    def interrupt():
+        daemon.handle_message(_msg(MsgType.STOP_SESSION, "fg"))
+        daemon.handle_message(_msg(MsgType.FLUSH, "other"))
+
+    daemon.speaker, spoken = inert_speaker_with_interruption(interrupt)
+    daemon._speak_loop_once()
+    assert not entry.heard
+    assert entry in daemon._pending_heard.values()
+    assert daemon._last_spoken_session == "other"
+    daemon._speak_loop_once()  # held stop confirmation
+    daemon._stream("fg").stopped = False
+    daemon._speak_loop_once()
+    daemon._speak_loop_once()
+    assert spoken == ["Stopped.", "foreground. interrupted", "follower"]
+    assert entry.heard
+    assert entry not in daemon._pending_heard.values()
 
 
 class _ReentrantFlusher:

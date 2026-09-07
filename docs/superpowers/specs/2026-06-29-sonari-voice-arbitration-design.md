@@ -408,6 +408,60 @@ past their markers). This is the contract Pass 2 checks the queue implementation
   a restart does not carry transcripts / markers over; the bounded window (§9) aged-out edge fails loud,
   never silent.
 
+  > **Amended 2026-09-06 — owner ruling D3.** The paragraph above is **superseded in the letter**
+  > by one class of content the fix wave introduced after it was written (design at
+  > `docs/superpowers/plans/2026-08-30-sonari-fix-wave.md`, Task A): a `SpeechItem` deliberately
+  > read **through a mute** — `through_mute=True`, set at the single site that produces it
+  > (`navigation.py:59` and `:108`'s `_nav`/`_nav_response`, `through_mute=st.stopped` on a
+  > muted session's whole-response replay) — rides the **ordinary speaker path**, not a side
+  > channel, and is **not** held through stop / stop-all the way the rest of the pile is.
+  > **Correction (this amendment originally misnamed ⌃⌘R and catch-up here — they do not set
+  > this flag):** ⌃⌘R's own utterance (`playback.py`'s `on_repeat_last`, :355) and every
+  > catch-up `_enqueue` (`catchup.py:59,79,124,183`) are `control_cue=True`, not
+  > `through_mute=True` — voiced by the older **held branch** (`_pop_held_control_cue`,
+  > `host.py:1391`), a path `_end_through_mute`'s `remove_where(lambda it: it.through_mute)`
+  > never scans. Both are structurally unaffected by the three drops below, and both reach
+  > already-dropped lines the same way they always did — from history
+  > (`history.unheard_from_frontier`), not by riding this path. (⌃⌘R's and the
+  > interjection-resume's re-queue of whatever item they just interrupted — `playback.py:397`,
+  > `control.py:512` — does *carry forward* `cur.through_mute`: a nav-replay item cut
+  > mid-utterance by one of them keeps its flag and stays eligible for these drops on that
+  > basis alone, not because ⌃⌘R or catch-up itself reads through a mute.) The general doctrine
+  > (transcript + marker + ordinary queued item survive stop / stop-all) stands unchanged; only
+  > through-mute content is the carved-out exception. It is **dropped, never re-queued**, by
+  > three **stop/restart-flavored** gestures — the ones this sentence's own doctrine names:
+  > **⌃⌘M** (stop-all — `_end_through_mute` runs on every stream), **⌃⌘S's START fork** (the
+  > resumed stream's pre-start queue, through-mute items included, is cleared before the session
+  > goes live), and the **automatic dead-speaker release** (`_release_dead_speaker` — the voice
+  > is holding a dead session it was never sanctioned to read). None of these three ever resumes
+  > what it drops — a through-mute item that survives to completion is heard once. *(The same
+  > `_end_through_mute` also ends a through-mute read whenever the voice deliberately LEAVES
+  > that stream by any of five other movers — ⌃⌘J, chooser commit, crossed nav, crossed ⌃⌘D, the
+  > Policy-A voice take (`playback.py`'s `voice_leaves`, docstring at :8-26; full twelve-site
+  > sweep at the fix-wave delta review's Change 1e) — those are pre-existing **Preemption-class**
+  > cuts under this section's own R-8 doctrine above ("cuts but does not resume the interrupted
+  > item"), not a new stop/restart exception, so this amendment scopes to the three that bear on
+  > *this* sentence.)* The **ordinary (non-through-mute) pile is untouched** by ⌃⌘M and by the
+  > automatic dead-speaker release — both call `_end_through_mute` and nothing else. **⌃⌘S's
+  > START fork is different in kind:** its through-mute drop is subsumed by the pre-existing
+  > D2-2026-07-16 whole-queue clear of the RESUMED stream (`playback.py:157-178`), which also
+  > drops ordinary items and queued decisions; those survive in history behind the frozen
+  > frontier, and a live blocking permission stays answerable via `_pending_decisions` / ⌃⌘D
+  > (`playback.py:161-162`). For the two `_end_through_mute` gestures the through-mute drop is
+  > additive to, not a replacement for, the general rule. The ⌃⌘W
+  > unheard count is **conserved, not lost**: a dropped item re-tiers from
+  > `waiting` (a promise of imminent queue delivery — false once dropped) to `unheard` (a promise
+  > of catch-up reachability — still true, since nav replays the dropped lines out of history via
+  > `history.unheard_from_frontier`, not the queue). **Decision items (`is_decision`) remain
+  > exempt from the through-mute drop and from backlog-cap eviction** (`queue.py`'s `enqueue`,
+  > which would rather exceed the cap than drop one); **the START fork's whole-queue clear is the
+  > one deliberate exception**, mitigated as above. Ratified on the owner's ears
+  > 2026-08-30, built in the fix wave, merged 2026-09-06 as v0.12.0. *(Both absolutes narrowed
+  > 2026-09-06 by the whole-branch review's OPUS-1: as first written they were false for one of
+  > the three gestures they named, and this text is what a future agent reads before touching the
+  > concurrency-critical drop paths — driven, `st.queue.clear()` destroys an ordinary item and a
+  > queued permission ask alike.)*
+
 ## 8. Control surface (behavior → control, reconciled with the cockpit grammar)
 
 Supersedes the 2026-06-26 cockpit-grammar spec where they differ. Every behavior the model requires

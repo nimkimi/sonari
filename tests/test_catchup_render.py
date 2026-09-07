@@ -28,8 +28,13 @@ def _drain(daemon, n=4):
 
 
 def test_resolve_summary_voice_rules():
+    # D2 (owner ruling, 2026-09-06): "one voice for everything" covers the
+    # SP5 catch-up summary too -- 'auto' now resolves to the main voice
+    # unconditionally, even when a distinct curated voice is installed. This
+    # line used to assert "Samantha" won over main "Alex"; that is exactly
+    # the case D2 retires.
     assert resolve_summary_voice("Daniel", "Alex", ["Alex", "Daniel"]) == "Daniel"
-    assert resolve_summary_voice("auto", "Alex", ["Alex", "Samantha"]) == "Samantha"
+    assert resolve_summary_voice("auto", "Alex", ["Alex", "Samantha"]) == "Alex"
     assert resolve_summary_voice("auto", "Alex", ["Alex"]) == "Alex"
     assert resolve_summary_voice("auto", None, []) is None
     assert resolve_summary_voice("off", "Alex", ["Bob"]) == "Alex"
@@ -45,6 +50,23 @@ def test_success_renders_frame_then_body_in_summary_voice():
     assert speaker.spoken[:2] == ["Summary:", "The build is green."]
     assert speaker.spoken_voices[0] is None          # frame -> main voice
     assert speaker.spoken_voices[1] == "Daniel"      # body -> summary voice
+
+
+def test_default_auto_summary_voice_speaks_body_in_main_voice():
+    # D2 (owner ruling, 2026-09-06): full-stack regression for the
+    # resolve_summary_voice fix -- the DEFAULT config (summary_voice left at
+    # "auto") must render the body in the same voice as the frame, never a
+    # different one.
+    daemon, queue, speaker, sessions, config = make_daemon()
+    assert config["summary_voice"] == "auto"         # exercising the real default
+    daemon._voices_provider = lambda: ["Alex", "Samantha"]   # a curated voice IS installed
+    sessions.set_foreground("fg", cwd="/x/myrepo")
+    config["voice"] = "Alex"
+    rid = _inflight(daemon, target="fg", folder="myrepo")
+    daemon.handle_message(_result(rid, ok=True, text="The build is green."))
+    _drain(daemon)
+    assert speaker.spoken[:2] == ["Summary:", "The build is green."]
+    assert speaker.spoken_voices[1] == "Alex"        # body -> main voice, not a curated pick
 
 
 def test_pending_decision_appends_tail_last():
@@ -169,19 +191,21 @@ def test_failure_reason_is_logged(capsys):
 
 def test_auto_summary_voice_never_picks_junk_voices():
     # Live finding: say -v ? starts with "Voice 1" (Siri placeholder) and
-    # "Albert" (breathy compact voice) — auto picked Albert and whispered the
-    # summary. Auto draws only from the curated known-good set.
+    # "Albert" (breathy compact voice) — auto used to pick Albert and whisper
+    # the summary. D2 (owner ruling, 2026-09-06) retires the curated-pick
+    # branch entirely: 'auto' no longer reads the voice list at all, so a
+    # junk-laden install can no longer leak into the summary -- it is always
+    # the main voice.
     from sonari.catchup import resolve_summary_voice
     picked = resolve_summary_voice(
         "auto", "Voice 1", ["Voice 1", "Albert", "Whisper", "Samantha", "Daniel"])
-    assert picked == "Samantha"
+    assert picked == "Voice 1"
 
-
-def test_auto_summary_voice_prefers_curated_order_and_skips_main():
-    from sonari.catchup import resolve_summary_voice
-    assert (resolve_summary_voice("auto", "Samantha",
-                                  ["Albert", "Daniel", "Samantha"]) == "Daniel")
-    # No curated voice installed besides junk -> fall back to the main voice
-    # (the "Summary:" frame still marks the synthetic channel).
-    assert (resolve_summary_voice("auto", "Voice 1",
-                                  ["Voice 1", "Albert", "Whisper"]) == "Voice 1")
+    # test_auto_summary_voice_prefers_curated_order_and_skips_main deleted
+    # (owner ruling D2, 2026-09-06): its entire premise -- 'auto' prefers a
+    # curated voice in a fixed order and skips main -- is exactly the
+    # mechanism D2 retires. Every input/output pair it checked is now
+    # subsumed in kind (not literal values) by test_resolve_summary_voice_rules
+    # (explicit-wins / auto-is-main / off-is-main) and this test (auto-is-main
+    # even with a junk+curated-laden install) -- no unique regression coverage
+    # is lost.

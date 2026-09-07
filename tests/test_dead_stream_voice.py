@@ -49,7 +49,7 @@ import threading
 from sonari import ttyutil
 from sonari.protocol import PROTOCOL_VERSION
 from sonari.sessions import Identity
-from tests.daemon_helpers import make_daemon
+from tests.daemon_helpers import make_daemon, inert_speaker_with_interruption
 
 
 def _liveness(monkeypatch, dead):
@@ -332,11 +332,17 @@ def test_single_item_grain_never_truncates_a_sanctioned_whole_read(monkeypatch):
 
 def test_a_readback_never_parks_the_voice_on_a_dead_muted_workspace(monkeypatch):
     """Anti-wedge (probe G's shape, one grain over). The single-item sanction takes
-    the IDLE voice, and a stopped stream never reaches the pop boundary at all —
-    the held branch returns above it — so claiming the voice for a dead MUTED
-    workspace would strand it there forever while live sessions wait. A muted
-    workspace has nothing voiceable whether it is live or dead: the sanction must
-    never make a dead stream more audible than the same stream would be alive."""
+    the IDLE voice, so claiming it for a dead MUTED workspace would park it on a
+    stream with nothing voiceable while live sessions wait. A muted workspace has
+    nothing voiceable whether it is live or dead: the sanction must never make a
+    dead stream more audible than the same stream would be alive.
+
+    (Owner ruling D1 rewrote half the original reasoning here, which was that "a
+    stopped stream never reaches the pop boundary at all — the held branch
+    returns above it — so it would strand there forever". A dead stopped speaker
+    now DOES reach it and rule 3 releases the voice, so the wedge is no longer
+    literal; the unvoiceable-mute line above is what still forbids the take, and
+    it is what this test asserts. Assertions unchanged.)"""
     _liveness(monkeypatch, dead={"/dev/ttysW"})
     daemon, queue, speaker, sessions, config = make_daemon(foreground=None)
     sessions.register("ws", cwd="/x/web"); _ident(sessions, "ws", "/dev/ttysW")
@@ -688,3 +694,492 @@ def test_a_muted_read_ends_when_the_dead_speaker_releases_the_voice(monkeypatch)
         "rule 3: the release silences, it never destroys -- only the through-mute "
         "rendering goes, never the ordinary pile"
     )
+
+
+# --- Owner ruling D1 (2026-09-06), from OPUS-5: rule 3 was UNREACHABLE for a
+#     stopped speaker with an ordinary head. The held branch returned above the
+#     pop boundary for ANY stopped speaker, so a speaker that is BOTH dead and
+#     muted kept the voice for the whole fleet: ⌃⌘S the session you are hearing,
+#     then close its terminal, and every live session is starved indefinitely
+#     while nothing is spoken (S8: speaker after 12 turns = B, spoken = []).
+#     The hold now yields to death — a stopped speaker holds only while it is
+#     ALIVE — and the release's existing boundary still holds: only a
+#     through-mute rendering may ever drop, so the ordinary pile survives. ---
+def _dead_muted_fleet(monkeypatch):
+    """S8's fleet: the voice is on B, B is muted and then its terminal closes,
+    and it holds an ORDINARY pile of its own; live C waits with a pile of its
+    own.
+
+    The mute is set STRUCTURALLY (st.stopped, no handler), so `voice_state`
+    stays `flowing` — this fixture pins the FLOWING variant of the wedge only.
+    It is deliberately NOT the "⌃⌘S the session you are hearing, then close its
+    terminal" recipe it once claimed to be: dispatching that gesture through the
+    handler also sets `voice_state = "quiet-hold"`, which starves the fleet a
+    second way (FABLE-1). `_muted_by_hand_then_dead` below drives the handler
+    and owns that half; the two must stay distinct or the recipe's own state is
+    never exercised."""
+    dead = set()
+    _liveness(monkeypatch, dead)
+    daemon, _, speaker, sessions, _ = make_daemon(foreground="B")
+    sessions.register("B", cwd="/x/bravo"); _ident(sessions, "B", "/dev/ttysB")
+    sessions.register("C", cwd="/x/charlie"); _ident(sessions, "C", "/dev/ttysC")
+    daemon._stream("B").stopped = True                   # ⌃⌘S on the session being heard
+    daemon._enqueue("B", "prose", "b one", False)
+    daemon._enqueue("B", "prose", "b two", False)
+    daemon._enqueue("C", "prose", "c one", False)
+    daemon._enqueue("C", "prose", "c two", False)
+    assert sessions.speaker() == "B"
+    assert not daemon._stream("B").queue.head_through_mute()   # an ORDINARY head
+    dead.add("/dev/ttysB")                               # the terminal closes
+    return daemon, speaker, sessions
+
+
+def _pile(daemon, sid="B"):
+    return [(it.id, it.text, it.is_decision, it.through_mute)
+            for it in daemon._stream(sid).queue._items]
+
+
+def test_a_dead_and_muted_speaker_hands_the_voice_to_the_live_fleet(monkeypatch):
+    """S8. The mute alone is a legitimate hold; the mute plus a closed terminal
+    is a wedge — nothing will ever start that stream again, so holding the voice
+    there silences every live session in the fleet forever."""
+    daemon, speaker, sessions = _dead_muted_fleet(monkeypatch)
+    before = _pile(daemon)
+
+    daemon._speak_loop_once()                            # exactly ONE turn
+    assert sessions.speaker() != "B", (
+        "the voice stayed on a dead+muted speaker: the held branch returned above "
+        "the pop boundary, so rule 3's release never ran and the fleet went silent"
+    )
+    _drain(daemon, 2)
+    assert any(s and "c one" in s for s in speaker.spoken)
+    assert any(s and "c two" in s for s in speaker.spoken)
+    assert not any(s and ("b one" in s or "b two" in s) for s in speaker.spoken), (
+        "the mute was broken to voice the dead pile: the release silences B, it "
+        "does not read it"
+    )
+    assert _pile(daemon) == before, (
+        "rule 3: the release silences, it never destroys — only a through-mute "
+        "rendering may ever drop, and B's pile is ordinary"
+    )
+
+
+def test_the_release_off_a_dead_muted_speaker_keeps_its_queued_decision(monkeypatch):
+    """The M2 blast radius, as a pin. A permission ask waiting in the dead+muted
+    stream is exactly what must NOT be collateral of the release (SpeechQueue.
+    enqueue: "Decision items … are EXEMPT — never silently dropped"), and ⌃⌘W's
+    clauses for B must still count it — the readout may not hide the asks that
+    matter just because the voice moved on."""
+    daemon, speaker, sessions = _dead_muted_fleet(monkeypatch)
+    daemon._enqueue("B", "permission", "Allow rm -rf?", True)
+    before = _pile(daemon)
+
+    daemon._speak_loop_once()                            # the release turn
+    assert sessions.speaker() == "C"
+    assert _pile(daemon) == before, "the release destroyed B's queued decision"
+
+    speaker.spoken.clear()
+    daemon.handle_message(_msg("where_am_i", "C"))
+    _drain(daemon, 4)
+    readout = " ".join(s for s in speaker.spoken if s)
+    assert "bravo" in readout, readout
+    assert ", decision" in readout, readout
+    assert ", muted" in readout, readout
+    assert "3 waiting" in readout, readout
+
+
+# --- FABLE-1 (whole-branch review of build/gate-decisions, 2026-09-06): D1
+#     un-starved only the FLOWING variant. The ruling's own recipe — "⌃⌘S the
+#     session you are hearing, then close its terminal" — goes through the real
+#     handler, and that handler ALSO sets the voice-global enum to `quiet-hold`
+#     (playback.py's stop fork). D1's release then hands the voice back
+#     (set_speaker(None)) but keep-going is gated on `flowing`, so the fleet
+#     stayed starved with speaker None and NOTHING spoken, and the next ⌃⌘W
+#     inverted into the error tone (control.py's idle branch: no speaker + a
+#     muted workspace = "not playable"). SESSION_END already lifts this exact
+#     enum for this exact departure (lifecycle.py's F1/M1 lift, which names the
+#     trap verbatim); a dead tty is that departure without the message. A mute
+#     is a promise to resume — a closed terminal cannot keep it, so it cannot
+#     keep the fleet quiet either. ---
+def _muted_by_hand_then_dead(monkeypatch, fleet="items"):
+    """The HANDLER recipe, not a hand-set flag: ⌃⌘S dispatched through
+    handle_message on the session being heard (so voice_state really becomes
+    quiet-hold, as it does for the owner's fingers), and only then does B's
+    terminal close.
+
+    *fleet* shapes the REST of the fleet, which is the whole variable DELTA-1
+    turned on — the lift hands the voice back either way, but only a session
+    with something to say gives it anywhere to LAND:
+
+    - "items" — live C waits with an ordinary pile of its own (FABLE-1's own
+      recipe, unchanged: keep-going adopts C and the fleet is fed).
+    - "idle"  — C is registered and live but has nothing queued.
+    - "solo"  — B is the whole fleet.
+
+    The last two are the COMMON morning-after shape (a quiet fleet), and they
+    are the shapes where the released voice stays None with the workspace still
+    pointing at the stopped, closed session.
+    """
+    dead = set()
+    _liveness(monkeypatch, dead)
+    daemon, _, speaker, sessions, _ = make_daemon(foreground="B")
+    sessions.register("B", cwd="/x/bravo"); _ident(sessions, "B", "/dev/ttysB")
+    if fleet != "solo":
+        sessions.register("C", cwd="/x/charlie"); _ident(sessions, "C", "/dev/ttysC")
+    daemon._enqueue("B", "prose", "b one", False)
+    daemon._enqueue("B", "prose", "b two", False)
+    if fleet == "items":
+        daemon._enqueue("C", "prose", "c one", False)
+        daemon._enqueue("C", "prose", "c two", False)
+    assert sessions.speaker() == "B"
+    daemon.handle_message(_msg("stop_session", "B"))     # ⌃⌘S, the real gesture
+    assert daemon.voice_state == "quiet-hold"
+    _drain(daemon, 1)                                    # its receipt: "Stopped."
+    assert speaker.spoken == ["Stopped."], speaker.spoken
+    speaker.spoken.clear()
+    dead.add("/dev/ttysB")                               # ... then the terminal closes
+    return daemon, speaker, sessions
+
+
+def test_the_muted_speakers_dead_tty_lifts_quiet_hold_and_feeds_the_fleet(monkeypatch):
+    """The recipe end to end. The departure of the muted speaker is what
+    SESSION_END lifts `quiet-hold` for; a closed terminal is the same departure,
+    so the voice must reach the live fleet instead of holding a corpse quiet."""
+    daemon, speaker, sessions = _muted_by_hand_then_dead(monkeypatch)
+    before = _pile(daemon)
+
+    _drain(daemon, 4)
+
+    assert daemon.voice_state == "flowing", (
+        "quiet-hold outlived the muted speaker it was promised for: the enum "
+        "stays set with _speaker now None, so keep-going is skipped forever"
+    )
+    assert sessions.speaker() == "C", sessions.speaker()
+    assert "Resumed." in speaker.spoken, speaker.spoken
+    assert any(s and "c one" in s for s in speaker.spoken), speaker.spoken
+    assert any(s and "c two" in s for s in speaker.spoken), speaker.spoken
+    assert not any(s and ("b one" in s or "b two" in s) for s in speaker.spoken), (
+        "the mute was broken to voice the dead pile: the lift releases the "
+        "VOICE, it never reads the session that was muted"
+    )
+    assert _pile(daemon) == before, (
+        "rule 3: the release silences, it never destroys — B's pile is ordinary"
+    )
+
+
+def test_where_am_i_after_the_recipe_still_speaks_instead_of_error_toning(monkeypatch):
+    """The primary status verb must never invert into a tone. Before the lift,
+    the recipe left speaker None with the workspace muted, so ⌃⌘W's idle branch
+    found nothing playable and answered the owner's "where am I?" with the error
+    earcon and total silence.
+
+    SHAPE COVERED: the fleet where ANOTHER session has items, so the lift's
+    keep-going adopts it and the press finds a speaker. The idle-fleet shapes —
+    where the voice is legitimately still None when the press lands — are
+    DELTA-1's, pinned below."""
+    daemon, speaker, sessions = _muted_by_hand_then_dead(monkeypatch)
+    _drain(daemon, 4)
+    speaker.spoken.clear()
+    speaker.earcons.clear()
+
+    daemon.handle_message(_msg("where_am_i", "C"))
+    _drain(daemon, 4)
+
+    readout = " ".join(s for s in speaker.spoken if s)
+    assert "bravo" in readout, readout
+    assert ", closed" in readout, readout
+    assert "error" not in speaker.earcons, (
+        "⌃⌘W answered with the error tone: speaker None + a muted workspace read "
+        "as 'nothing playable', so the readout was never composed"
+    )
+
+
+# --- DELTA-1 (whole-branch delta review of build/gate-decisions, 2026-09-06).
+#     FABLE-1's fix closed the inversion only where ANOTHER session had items to
+#     adopt: the lift releases the voice, keep-going lands on C, and the press
+#     finds a speaker. On a QUIET fleet — C registered but idle, or B alone —
+#     there is nothing to adopt, so the released voice stays None with the
+#     workspace still on the stopped, closed session, and ⌃⌘W's idle branch
+#     called that "not playable" and toned. That is the common morning-after
+#     shape, and it is the exact inversion FABLE-1 named, one fleet over.
+#
+#     The idle branch's premise ("a muted workspace has nothing voiceable") is
+#     true only while the mute can still be lifted. `_pop_held_control_cue`
+#     scans every STOPPED stream before the speaker is even resolved, so a
+#     control cue composed into a dead+muted workspace is voiced with speaker
+#     None — and a closed terminal can never keep the mute's promise to resume.
+#     A LIVE muted workspace still tones (tests/test_chooser.py's
+#     test_commit_onto_muted_no_active_reports_via_where_am_i is that boundary):
+#     it can be brought back with ⌃⌘S, so "muted, nothing to play" is honest
+#     there. ---
+_DELTA1_READOUT = "Nothing playing. Keyboard: bravo 1, closed, muted, 2 waiting."
+
+
+def test_where_am_i_on_a_solo_dead_muted_fleet_speaks_instead_of_toning(monkeypatch):
+    """B is the whole fleet. Nothing to adopt, so the released voice is still
+    None when the press lands — and the answer to "where am I?" is a readout of
+    exactly where he is, not a tone."""
+    daemon, speaker, sessions = _muted_by_hand_then_dead(monkeypatch, fleet="solo")
+    _drain(daemon, 4)
+    # The precondition the whole shape rests on: the lift ran (flowing again),
+    # handed the voice back, and had nowhere to land, so it stayed wordless.
+    assert daemon.voice_state == "flowing", daemon.voice_state
+    assert sessions.speaker() is None, sessions.speaker()
+    assert speaker.spoken == [], speaker.spoken
+    speaker.earcons.clear()
+
+    daemon.handle_message(_msg("where_am_i", "B"))
+    _drain(daemon, 4)
+
+    assert speaker.spoken == [_DELTA1_READOUT], speaker.spoken
+    assert speaker.earcons == [], (
+        "⌃⌘W inverted into the error tone on the commonest fleet shape: the "
+        "idle branch read a DEAD muted workspace as unvoiceable, but the held "
+        "control-cue scan reaches every stopped stream with speaker None"
+    )
+
+
+def test_where_am_i_on_an_idle_fleet_speaks_the_quiet_map_instead_of_toning(monkeypatch):
+    """Same press, one live-but-idle session alongside. The map's positive
+    'All quiet.' is what a quiet fleet is FOR — it must not be replaced by a
+    tone that says nothing at all."""
+    daemon, speaker, sessions = _muted_by_hand_then_dead(monkeypatch, fleet="idle")
+    _drain(daemon, 4)
+    assert daemon.voice_state == "flowing", daemon.voice_state
+    assert sessions.speaker() is None, sessions.speaker()
+    assert speaker.spoken == [], speaker.spoken
+    speaker.earcons.clear()
+
+    daemon.handle_message(_msg("where_am_i", "B"))
+    _drain(daemon, 4)
+
+    assert speaker.spoken == [_DELTA1_READOUT + " All quiet."], speaker.spoken
+    assert speaker.earcons == [], speaker.earcons
+
+
+def test_two_where_am_i_presses_on_an_idle_fleet_both_answer_and_free_the_voice(monkeypatch):
+    """The press takes a WHOLE dead-read mark on a stream that is dead, muted
+    and ordinary-headed — the exact unprogressable state OPUS-2 taught the mark
+    to expire on. So the second press must answer as fully as the first, and the
+    fleet must still be reachable afterwards: a session that speaks up later is
+    voiced, not starved behind a standing mark."""
+    daemon, speaker, sessions = _muted_by_hand_then_dead(monkeypatch, fleet="idle")
+    _drain(daemon, 4)
+    before = _pile(daemon)
+    speaker.spoken.clear()
+    speaker.earcons.clear()
+
+    daemon.handle_message(_msg("where_am_i", "B"))
+    _drain(daemon, 4)
+    daemon.handle_message(_msg("where_am_i", "B"))
+    _drain(daemon, 4)
+
+    readout = _DELTA1_READOUT + " All quiet."
+    assert speaker.spoken == [readout, readout], speaker.spoken
+    assert speaker.earcons == [], speaker.earcons
+    assert daemon._deliberate_dead_read is None, daemon._deliberate_dead_read
+    assert sessions.speaker() is None, (
+        "the readout press moved the voice onto the corpse and kept it there"
+    )
+    assert _pile(daemon) == before, (
+        "rule 3: the readout silences nothing and destroys nothing — B's two "
+        "ordinary items are still queued, still discoverable via catch-up"
+    )
+
+    # The expiry made AUDIBLE, not just asserted as state: C speaks up and is
+    # heard. Before OPUS-2's expiry a standing whole mark on B would have kept
+    # _release_dead_speaker returning early forever, and this would be silence.
+    daemon._enqueue("C", "prose", "c one", False)
+    _drain(daemon, 4)
+    assert any(s and "c one" in s for s in speaker.spoken), speaker.spoken
+    assert sessions.speaker() == "C", sessions.speaker()
+
+
+# --- OPUS-2 (whole-branch review of build/gate-decisions, 2026-09-06;
+#     pre-existing, byte-identical at c5717f1). D1 closed the AUTOMATIC route to
+#     S8; the WHOLE-SANCTION route needs no race at all — two bound hotkeys in
+#     the natural eyes-free order. ⌃⌘W on a dead speaker sanctions a WHOLE read
+#     of it (control.py's speaker branch), then ⌃⌘S mutes it. From there the
+#     mark keeps _release_dead_speaker returning early forever while the in-lock
+#     held re-check puts the ordinary pop straight back, so the stream can never
+#     go quiescent and the mark can never expire: total fleet silence,
+#     unrecoverable. The mark now expires on the exact unprogressable state —
+#     dead AND muted AND an ORDINARY head — which is the same reasoning D1
+#     itself gave ("a mute is a promise to resume; a closed terminal cannot keep
+#     it"). A THROUGH-MUTE head is the deliberate read itself and still
+#     progresses, so it still holds the mark (pinned below). ---
+def test_the_diagnostic_gesture_then_a_mute_does_not_wedge_the_fleet(monkeypatch):
+    """⌃⌘W then ⌃⌘S on a dead speaker. The gesture that DIAGNOSES the fleet must
+    not be the gesture that silences it."""
+    dead = set()
+    _liveness(monkeypatch, dead)
+    daemon, _, speaker, sessions, _ = make_daemon(foreground="B")
+    sessions.register("B", cwd="/x/bravo"); _ident(sessions, "B", "/dev/ttysB")
+    sessions.register("C", cwd="/x/charlie"); _ident(sessions, "C", "/dev/ttysC")
+    daemon._enqueue("B", "prose", "b one", False)
+    daemon._enqueue("B", "prose", "b two", False)
+    daemon._enqueue("C", "prose", "c one", False)
+    daemon._enqueue("C", "prose", "c two", False)
+    assert sessions.speaker() == "B"
+    dead.add("/dev/ttysB")                          # B's terminal is already gone
+
+    daemon.handle_message(_msg("where_am_i", "B"))  # ⌃⌘W, the diagnostic gesture
+    _drain(daemon, 1)
+    readout = " ".join(s for s in speaker.spoken if s)
+    assert "bravo" in readout and ", closed" in readout, readout
+    assert daemon._deliberate_dead_read == "B"
+    assert daemon._deliberate_dead_whole is True
+    before = _pile(daemon)
+
+    daemon.handle_message(_msg("stop_session", "B"))   # ⌃⌘S, and now mute it
+    _drain(daemon, 1)
+    assert speaker.spoken[-1] == "Stopped.", speaker.spoken
+    speaker.spoken.clear()
+
+    _drain(daemon, 20)
+
+    assert sessions.speaker() == "C", (
+        "the whole-sanction mark outlived every way its stream could progress: "
+        "dead, muted, ordinary head — the release can never run and the held "
+        "re-check re-fronts the pop forever, so the fleet is silent for good"
+    )
+    assert daemon._deliberate_dead_read is None, daemon._deliberate_dead_read
+    assert "Resumed." in speaker.spoken, speaker.spoken
+    assert any(s and "c one" in s for s in speaker.spoken), speaker.spoken
+    assert any(s and "c two" in s for s in speaker.spoken), speaker.spoken
+    assert not any(s and ("b one" in s or "b two" in s) for s in speaker.spoken), (
+        "the mute was broken to voice the dead pile: expiring the mark releases "
+        "the voice, it does not license a read"
+    )
+    assert _pile(daemon) == before, "the expiry destroyed B's pile"
+
+
+def test_cancelled_old_speech_cannot_replace_a_dead_muted_navigation_read(monkeypatch):
+    """Stop → terminal closes → previous response before the old speak returns.
+
+    Requeueing that obsolete item poisons the requested read's head: the dead
+    stream loses its sanction and the entire requested response is dropped.
+    Exercise the real Speaker's cancel/terminate path, not a scripted False.
+    """
+    dead = set()
+    _liveness(monkeypatch, dead)
+    daemon, _, _, sessions, _ = make_daemon(foreground="B")
+    sessions.register("B", cwd="/x/bravo"); _ident(sessions, "B", "/dev/ttysB")
+    sessions.register("C", cwd="/x/charlie"); _ident(sessions, "C", "/dev/ttysC")
+    for text in ("old first", "old second", "old third"):
+        daemon.history.record("B", "prose", text)
+        daemon.history.end_message("B")
+    daemon.history.start_turn("B")
+    interrupted = daemon.history.record("B", "prose", "newest unfinished")
+    daemon.history.end_message("B")
+    daemon._enqueue("B", "prose", interrupted.text, False, entry=interrupted)
+    daemon._enqueue("C", "prose", "live follower", False)
+
+    def interrupt():
+        daemon.handle_message(_msg("stop_session", "B"))
+        dead.add("/dev/ttysB")
+        daemon.handle_message(_msg("nav", "B", to="prev_response"))
+
+    daemon.speaker, spoken = inert_speaker_with_interruption(interrupt)
+    _drain(daemon, 8)
+
+    assert spoken == ["Oldest response.", "old first", "old second", "old third",
+                      "Resumed.", "charlie. live follower"]
+    assert not interrupted.heard
+    assert interrupted in daemon.history.entries_for_message("B", interrupted.msg_id)
+    assert interrupted not in daemon._pending_heard.values()
+    assert daemon._stream("B").stopped
+    assert daemon._deliberate_dead_read is None
+    assert sessions.speaker() == "C"
+
+
+def test_a_whole_mark_on_a_through_mute_head_survives_the_mute(monkeypatch):
+    """The boundary of that expiry, and why it is not simply "dead and muted".
+
+    A ⌃⌘↑ read of a session that is muted AND closed is exactly the deliberate
+    press rule 2 exists to serve: its items are THROUGH-MUTE, the hold yields to
+    them and the pop delivers them, so that stream IS progressing. Expiring its
+    mark would silence the read the owner just asked for.
+
+    red-probe: characterization — the mark's survival here is unchanged
+    behaviour; the pin exists to hold OPUS-2's expiry to the unprogressable
+    state instead of the broader "dead and muted".
+    """
+    dead = {"/dev/ttysB"}
+    _liveness(monkeypatch, dead)
+    daemon, _, speaker, sessions, _ = make_daemon(foreground="B")
+    sessions.register("B", cwd="/x/bravo"); _ident(sessions, "B", "/dev/ttysB")
+    sessions.register("C", cwd="/x/charlie"); _ident(sessions, "C", "/dev/ttysC")
+    daemon._stream("B").stopped = True                   # muted AND closed
+    for i in range(3):
+        daemon.history.record("B", "prose", "old line {0}".format(i))
+        daemon.history.end_message("B")
+    daemon.history.start_turn("B")
+    daemon.history.record("B", "prose", "the newest line")
+    daemon.history.end_message("B")
+    daemon._enqueue("C", "prose", "c one", False)
+    sessions.set_speaker("B")
+
+    daemon.handle_message(_msg("nav", "B", to="prev_response"))   # ⌃⌘↑
+    assert daemon._deliberate_dead_read == "B"
+    assert daemon._deliberate_dead_whole is True
+    _drain(daemon, 1)                                    # its receipt: "Oldest response."
+    assert speaker.spoken == ["Oldest response."], speaker.spoken
+    # The pop boundary only ever sees the read itself: the receipt above is a
+    # control cue, taken by the held scan on a turn that never reaches the
+    # release at all. What is left at the head is the press's own content.
+    assert daemon._stream("B").queue.head_through_mute()
+
+    _drain(daemon, 1)
+    assert any(s and "old line 0" in s for s in speaker.spoken), speaker.spoken
+    assert sessions.speaker() == "B", (
+        "the deliberate read was cut off: a through-mute head is the press's own "
+        "content and pops normally, so this stream was never wedged"
+    )
+    assert daemon._deliberate_dead_read == "B"
+
+    _drain(daemon, 2)
+    assert any(s and "old line 1" in s for s in speaker.spoken), speaker.spoken
+    assert any(s and "old line 2" in s for s in speaker.spoken), speaker.spoken
+
+    # And the end of the story, unchanged: once the read runs dry the stream IS
+    # quiescent, the mark expires on the pre-existing clause, and the voice goes
+    # to the live fleet. The expiry is a question of WHEN, never whether.
+    _drain(daemon, 2)
+    assert daemon._deliberate_dead_read is None
+    assert sessions.speaker() == "C", sessions.speaker()
+    assert any(s and "c one" in s for s in speaker.spoken), speaker.spoken
+
+
+def test_stop_all_survives_the_muted_speakers_dead_tty(monkeypatch):
+    """The lift's carve-out, and the reason it is a carve-out: `stopped-all` is
+    the MASTER quiet key, and every other session is still individually muted,
+    so the one speaker's terminal closing must not undo it for the fleet.
+    `quiet-hold` belongs to the speaker that just departed; `stopped-all` does
+    not. Same carve-out, same reason, as lifecycle.py's SESSION_END lift."""
+    dead = set()
+    _liveness(monkeypatch, dead)
+    daemon, _, speaker, sessions, _ = make_daemon(foreground="B")
+    sessions.register("B", cwd="/x/bravo"); _ident(sessions, "B", "/dev/ttysB")
+    daemon._enqueue("B", "prose", "b one", False)
+    assert sessions.speaker() == "B"
+
+    daemon.handle_message(_msg("stop_all", "B"))         # ⌃⌘M
+    _drain(daemon, 1)
+    assert speaker.spoken == ["All stopped."], speaker.spoken
+    speaker.spoken.clear()
+    dead.add("/dev/ttysB")                               # the speaker's terminal closes
+
+    # A session that arrives AFTER the master quiet has a fresh, un-stopped
+    # stream — the one thing keep-going would still be free to adopt.
+    sessions.register("D", cwd="/x/delta"); _ident(sessions, "D", "/dev/ttysD")
+    daemon._enqueue("D", "prose", "d one", False)
+
+    _drain(daemon, 6)
+
+    assert daemon.voice_state == "stopped-all", daemon.voice_state
+    assert not any(s and "d one" in s for s in speaker.spoken), (
+        "the master quiet was lifted by a closed terminal: R7's lasting quiet "
+        "holds until he brings each session back himself"
+    )
+    assert "Resumed." not in speaker.spoken, speaker.spoken

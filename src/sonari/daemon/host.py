@@ -101,6 +101,54 @@ def _stream_quiescent(st) -> bool:
                           and not st.assembler.has_pending())
 
 
+def _whole_mark_unprogressable(host, fg, st) -> bool:
+    """True when a WHOLE dead-read mark on *fg* can never make another sound.
+
+    OPUS-2. The mark's one-shot expiry (its stream runs dry, or the voice leaves
+    it) assumes the sanctioned read can PROGRESS. One state breaks that
+    assumption in both directions at once: the stream is dead AND muted AND its
+    head is ORDINARY. The speak loop's in-lock re-check puts an ordinary pop
+    straight back on a stopped speaker, so the queue can never empty, so
+    _stream_quiescent can never go True, so the mark never expires -- and while
+    it is set, _release_dead_speaker returns early and the voice never leaves.
+    Nothing will ever start that stream again either. The whole fleet goes
+    silent, and it is reached by two bound hotkeys in the natural eyes-free
+    order: ⌃⌘W on a dead speaker (which sanctions a WHOLE read of it,
+    control.py's speaker branch) and then ⌃⌘S.
+
+    The predicate names that unprogressable state, not "dead and muted", and the
+    difference is the whole point. A THROUGH-MUTE head is the deliberate read's
+    own content: the hold yields to it (host's `hold`) and the locked pop
+    delivers it, so that stream IS progressing and expiring its mark would cut
+    off the ⌃⌘↑ read the owner just asked for on a closed, muted session --
+    silencing exactly what rule 2 exists to serve. Nor does it touch a
+    SINGLE-ITEM mark, which already burns one step later at the spend below;
+    changing that timing would move receipts by a turn for no gain.
+
+    Same reasoning D1 gave for the hold itself: a mute is a promise to resume,
+    and a closed terminal cannot keep it.
+
+    M-note (diff-scoped mutation pass, 2026-09-06): two of this predicate's four
+    clauses are unpinnable and stay unpinned, deliberately.
+    - Dropping the WHOLE gate survives because it is timing-only on the audible
+      surface: a SINGLE-ITEM mark in this same state is already burned one line
+      below (the spend) and released on the NEXT turn, so removing the gate moves
+      the identical release one speak-loop tick earlier and nothing is spoken
+      differently. The gate stays because it names the grain the wedge belongs to.
+    - Dropping the `dead` clause survives because a mark can only ever be SET on
+      a dead session (_sanction_dead_read refuses any other), so the clause can
+      only differ for a session that came back LIVE after being marked — and
+      there the release's own liveness gate returns False either way, so the
+      voice does not move and nothing is spoken. The clause stays because it is
+      what makes this function's name true: a LIVE muted stream can progress
+      (⌃⌘S restarts it), so its mark must not expire.
+    """
+    return (host._deliberate_dead_whole
+            and st is not None and st.stopped
+            and not st.queue.head_through_mute()
+            and host.sessions.liveness(fg) == "dead")
+
+
 def _release_dead_speaker(host, fg, st) -> bool:
     """Drop the voice when it is holding a DEAD speaker unsanctioned. True if released.
 
@@ -109,6 +157,13 @@ def _release_dead_speaker(host, fg, st) -> bool:
     its queue with no liveness re-check, so a terminal closing MID-READ was read
     to the end of its pile — up to the full backlog_cap. Runs at the pop boundary,
     inside the speak-loop lock, before the pop it guards.
+
+    Reached for a STOPPED speaker too (owner ruling D1). The hold above used to
+    return unconditionally for a muted speaker, so a speaker that was dead AND
+    muted with an ordinary head never got here at all and kept the voice for the
+    whole fleet — the same wedge this function exists to prevent, one gesture
+    over (OPUS-5's S8). A mute is a promise to resume; a closed terminal cannot
+    keep it.
 
     RELEASE, not skip. Skipping the pop leaves the dead stream non-empty, so
     _stream_quiescent stays False, so the keep-going gate below never opens and
@@ -143,7 +198,8 @@ def _release_dead_speaker(host, fg, st) -> bool:
     blocker, no pin.
     """
     sanctioned = host._deliberate_dead_read
-    if sanctioned is not None and (sanctioned != fg or _stream_quiescent(st)):
+    if sanctioned is not None and (sanctioned != fg or _stream_quiescent(st)
+                                   or _whole_mark_unprogressable(host, fg, st)):
         host._deliberate_dead_read = sanctioned = None
     if fg is None:
         return False
@@ -153,6 +209,12 @@ def _release_dead_speaker(host, fg, st) -> bool:
             # holding only buffered prose (non-quiescent, nothing to pop) cannot
             # burn the mark on a turn that delivers nothing. st is non-None here:
             # a quiescent/absent stream already cleared the mark above.
+            # D1's one exception: a STOPPED sanctioned stream now reaches this
+            # boundary too, and the in-lock held re-check puts its ordinary pop
+            # straight back — so the mark IS burned on a silent turn there. That
+            # is the wanted outcome, not a leak: the item is unvoiceable on a
+            # mute (as it would be on a LIVE mute), and burning the mark lets the
+            # next turn release the voice instead of holding a corpse.
             host._deliberate_dead_read = None
         return False
     if host.sessions.liveness(fg) != "dead":
@@ -168,6 +230,25 @@ def _release_dead_speaker(host, fg, st) -> bool:
         # the five DELIBERATE movers; this is its automatic sibling (delta review
         # of b894543, opus seat N-3, driven). A live stream is untouched.
         host._end_through_mute(st)
+        # F1/M1, the SECOND door (FABLE-1). lifecycle.py's SESSION_END lift names
+        # this trap verbatim: the muted speaker DEPARTS, the enum would otherwise
+        # stay "quiet-hold" with _speaker about to become None -> keep-going is
+        # gated on "flowing" so it is permanently skipped (the voice is dead for
+        # the whole fleet) and ⌃⌘W inverts into an error tone (its idle branch
+        # finds no speaker and a muted workspace -> "not playable"). A dead tty is
+        # that same departure without the message -- and it is the departure the
+        # ruling's own recipe produces (⌃⌘S the session you are hearing, then
+        # close its terminal), which reaches this release, not SESSION_END. A mute
+        # is a promise to resume; a closed terminal cannot keep it, so it cannot
+        # keep the fleet quiet either. stopped-all STAYS (the other sessions
+        # remain individually muted) -- same carve-out, same reason, as the
+        # SESSION_END lift. The resume MARK, not a pre-pick, for that lift's own
+        # reason: the speak loop makes the real keep-going choice one block below
+        # and consumes the flag at the ACTUAL adoption, so a lift with nothing
+        # waiting stays wordless instead of riding a later unrelated adoption.
+        if host.voice_state == "quiet-hold":
+            host.voice_state = "flowing"
+            host._mark_keep_going_resume = True
     host.sessions.set_speaker(None)
     return True
 
@@ -518,10 +599,14 @@ class SpeechDaemon:
         also TAKES it, since keep-going never will — the same "the idle voice
         landing where you already are, not a steal" reasoning the idle ⌃⌘W branch
         already states, and set_speaker's chooser.py:214 idiom. A single-item
-        press never takes it onto a STOPPED stream: the held branch returns above
-        the pop boundary, so the mark could never be spent and the voice would
-        wedge there — and a muted stream is equally unvoiceable when it is alive,
-        which is the line this sanction must not cross.
+        press never takes it onto a STOPPED stream: a muted stream is equally
+        unvoiceable when it is alive, which is the line this sanction must not
+        cross. (That reasoning is now the whole of it. Before owner ruling D1 the
+        cost was a literal wedge — the held branch returned above the pop
+        boundary, so the mark could never be spent and the voice stuck there
+        forever; since D1 a dead stopped speaker falls through and the release
+        hands the voice straight back, so taking it would buy a turn of churn and
+        still nothing audible.)
 
         One-shot: cleared when the sanctioned stream runs dry, when its one item
         is delivered, or when the voice leaves it by any path (all in
@@ -1439,7 +1524,9 @@ class SpeechDaemon:
         speaker stream's own queue. Background streams accumulate untouched
         until they become the speaker. When the speaker stream is per-session
         STOPPED (⌃⌘S / ⌃⌘M), the ordinary drain is held until it is started
-        again — but a CONTROL CUE is still voiced, and since M2 that scan runs
+        again — unless that speaker is also DEAD, which nothing can ever start,
+        so the hold yields and rule 3 releases the voice to the fleet (owner
+        ruling D1) — but a CONTROL CUE is still voiced, and since M2 that scan runs
         BEFORE the speaker is even resolved, across every stopped stream and
         not just the speaker's own. (This paragraph used to say the held loop
         voiced only "Stopped." / "All stopped." as a "pause-exempt cue". Both
@@ -1469,6 +1556,30 @@ class SpeechDaemon:
             item = self._pop_held_control_cue()
             self._state._current_item = item
             cancel_epoch = self.speaker.cancel_epoch()
+            # HELD, decided in this SAME critical section (owner ruling D1). A
+            # stopped speaker holds its ordinary drain -- but ONLY WHILE IT IS
+            # ALIVE. A speaker that is both dead and muted is a wedge: nothing
+            # will ever start that stream again, so the old unconditional hold
+            # returned above the pop boundary and rule 3's release
+            # (_release_dead_speaker: "a dead speaker WITHOUT that sanction
+            # RELEASES the voice") was never evaluated for it -- the whole
+            # fleet went silent while live sessions queued (OPUS-5's S8: dead+
+            # muted B keeps the voice for 12 turns, spoken = []). Death now
+            # falls THROUGH to the pop boundary, where the release hands the
+            # voice back and keep-going reaches a live session in the same
+            # turn. It stays a RELEASE, never a read: B's ordinary pile is
+            # untouched (only a through-mute rendering may ever drop).
+            # The liveness read lives here, under the lock the release itself
+            # runs under, rather than beside the old lock-free peek -- one
+            # decision, one critical section, no second lock and no widened
+            # unlocked read (it also closes task-A Finding 1's unguarded
+            # compound head peek). Ordered last: the stat only runs once a
+            # stopped speaker with an ordinary head is established.
+            fg0 = self.sessions.speaker()
+            st0 = self._state._streams.get(fg0)
+            hold = (item is None and st0 is not None and st0.stopped
+                    and not st0.queue.head_through_mute()
+                    and self.sessions.liveness(fg0) != "dead")
         if item is not None:
             vkw = {"voice": item.voice} if item.voice is not None else {}
             failed = False
@@ -1496,14 +1607,15 @@ class SpeechDaemon:
             if failed:
                 self._back_off_after_failure()
             return
-        fg0 = self.sessions.speaker()
-        st0 = self._state._streams.get(fg0)
-        if st0 is not None and st0.stopped and not st0.queue.head_through_mute():
-            # Held: no control cue anywhere and no sanctioned read at the
-            # head -- wait until woken (a new cue, a start, a stream change).
-            # A through-mute head is a deliberate read's own content: it
-            # pops below through the ORDINARY path (attributed, captured for
-            # repeat, stoppable), never through the held scan above.
+        if hold:
+            # Held: a LIVE stopped speaker, no control cue anywhere and no
+            # sanctioned read at the head -- wait until woken (a new cue, a
+            # start, a stream change). A through-mute head is a deliberate
+            # read's own content: it pops below through the ORDINARY path
+            # (attributed, captured for repeat, stoppable), never through the
+            # held scan above. A DEAD stopped speaker is not held: see the
+            # hold's own comment -- it falls through to the pop boundary so
+            # rule 3 can release the voice to the rest of the fleet.
             self._state._wake.wait(self._poll_interval)
             self._state._wake.clear()
             return
@@ -1602,6 +1714,7 @@ class SpeechDaemon:
             # Snapshot before _attributed_text so we can roll back if a stop interrupts.
             prev = self._state._last_spoken_session
             if item is not None:
+                queue_generation = st.queue.generation
                 # Compute the attributed text under the lock so _last_spoken_session
                 # is updated atomically with the pop — a concurrent JUMP_WAITING or
                 # SET_FOREGROUND can't race the attribution read.
@@ -1637,17 +1750,19 @@ class SpeechDaemon:
             failed = True
         requeued = False
         with self._lock:
-            # Re-check INSIDE the lock (L2). A FLUSH also runs under this lock and
-            # clears the stream's queue; checking outside let a FLUSH land between
-            # check and enqueue_front, resurrecting a flushed item. Re-queue when the
-            # spoken item's OWN session got stopped mid-utterance (⌃⌘S on the
-            # foreground, or ⌃⌘M) so resume picks back up here. A through-mute
+            # Re-check under the lock against the claim's ORIGINAL stream and
+            # queue generation. A stop alone preserves the interrupted item;
+            # navigation/FLUSH/clear supersedes it even if the stream is still
+            # stopped. Looking up a fresh stream here could also recreate one
+            # that SESSION_END removed while speech was returning. A through-mute
             # item is never re-queued: a cut (skip, stop-all, a barge-in) ends
             # that item of the read -- re-queuing it would replay it through
             # the mute on the next tick.
-            if not completed and self._stream(item.session).stopped and not item.through_mute:
+            if (not completed and self._state._streams.get(item.session) is st
+                    and st.queue.generation == queue_generation
+                    and st.stopped and not item.through_mute):
                 self._state._current_item = None
-                self._stream(item.session).queue.enqueue_front(item)
+                st.queue.enqueue_front(item)
                 self._state._last_spoken_session = prev
                 requeued = True
             elif completed and not item.control_cue:

@@ -19,7 +19,7 @@ DEFAULTS = {
     # cache now follows "voice" directly (see spearcon.py, daemon/bootstrap.py).
     "spearcon_rate": 525,
     "summarizer": "auto",        # SP5 host-LLM catch-up: auto|claude|off
-    "summary_voice": "auto",     # LLM-body voice; auto=first curated say voice != main, else main
+    "summary_voice": "auto",     # LLM-body voice; auto=main voice (D2: one voice for everything)
     "summary_model": "haiku",    # claude -p --model for the summary (owner override)
     "restore_max_age_hours": 24, # SP6: max age (h) of a restored pile before drop-on-load (§4.4)
     "submit_ack_enabled": False, # D2 §6.1: prompt-submit ack tone, dark pending the owner's ear

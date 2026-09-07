@@ -94,6 +94,19 @@ Rules:
   back to the main voice when none qualifies; the frame word still marks the channel. Neural
   Kokoro names are excluded from `auto`: the per-utterance override rides the say path).
   Voice choice = owner ear-pass.
+
+  > **Amended 2026-09-06 — owner ruling D2.** The auto-picks-a-distinct-curated-voice half
+  > of the paragraph above is retired: "one voice for everything" (the 2026-08-30 spearcon
+  > ruling, which flagged this exact spot as separately ear-ratified and NOT touched then —
+  > `docs/superpowers/plans/2026-08-30-sonari-fix-wave.md`) now covers the catch-up summary
+  > too. `auto` resolves **unconditionally to the main voice** — `resolve_summary_voice`
+  > (`src/sonari/catchup.py`) no longer reads the installed-voice list or the curated
+  > candidate table at all; both are removed. The frame word ("Summary:") remains the only
+  > synthetic-channel marker; the digest floor (§4) was always main-voice-only and is
+  > unaffected. An **explicit `summary_voice` config value is untouched** — naming a voice
+  > still speaks the body in that voice, distinct from main if the owner chooses. The knob's
+  > cut/demote (dropping it from config entirely) is a separate, later Direction 5 census
+  > decision — this ruling only changes what `auto` resolves to.
 - **Sanitizer** (deterministic, before speaking): strip markdown (fences, backticks, `*`,
   `_`, `#`, bullet/list markers), collapse whitespace/newlines to spaces, split into
   sentences, **clamp to the length ceiling (8 sentences, matching §5)**; empty-after-sanitize
