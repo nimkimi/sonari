@@ -1,6 +1,6 @@
 # Runtime reassessment — 2026-09-07
 
-Status: reliability checkpoint integrated locally and installed. User authorized starting the continuation strategy and critically improving earlier solutions. Codex narration implementation remains the next stage; its initial scope is still awaiting the owner's answer.
+Status: reliability checkpoint integrated locally and installed. The owner has now approved a complete Codex CLI integration using Sonari's existing behavior and controls, including commentary and final answers. Implementation may be divided into internal tasks; individual features are not separate product commissions.
 
 ## Starting state
 
@@ -59,4 +59,4 @@ The old M0 plan should be reconciled rather than executed wholesale. Codex alrea
 
 Current Codex rollouts expose completed assistant commentary/final messages with IDs and phases, plus matching item-completed events. This supports a passive completed-message reader if in-turn narration is required, but the documented transcript format is unstable. Native Stop provides a final-answer fallback. A disposable timing/deduplication probe should precede any watcher implementation; the older newest-file/agent_message assumptions are stale.
 
-Owner scope question remains open: terminal CLI versus desktop, and commentary plus final answers versus a final-answer-only first slice. Recommendation presented: terminal CLI with completed commentary and final answers. Existing no-driver/no-PTY constraints remain. Feature removals still draw from the existing Anatomy map and owner decisions; no keep/cut decisions have been inferred from missing usage data.
+Owner scope is settled: **Codex terminal CLI, complete existing Sonari experience, including commentary and final answers**. Shared speech/history/navigation/chooser/catch-up and permission controls should work together. Questions and plans retain the existing advisory readout plus native harness interaction; this does not reopen the prior exclusion of machine-answering questions/plans. Existing no-driver/no-PTY-ingestion constraints remain. Feature removals still draw from the existing Anatomy map and owner decisions; no keep/cut decisions have been inferred from missing usage data.
