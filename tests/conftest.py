@@ -280,3 +280,10 @@ def mac(monkeypatch):
     platform._CACHE = None
     yield
     platform._CACHE = None
+
+
+@pytest.fixture(autouse=True)
+def _no_live_codex_config_probe(monkeypatch):
+    # Setup boundary tests inject a disposable CLI runner explicitly. Other
+    # doctor/install tests must not discover or consult the owner's real CLI.
+    monkeypatch.setattr("sonari.codex_setup._default_which", lambda name: None)

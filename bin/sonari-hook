@@ -1,17 +1,25 @@
 #!/usr/bin/env python3
 """Sonari hook entrypoint.
 
-Invoked by Claude Code as: bin/sonari-hook <Event>  (payload JSON on stdin).
-Thin shim: parse argv/stdin, optionally capture raw stdin, map the event to
-protocol messages via the PURE sonari.hooks_entry.handle_event, ensure the daemon
-is up, and send each message. Wrapped in a total try/except and ALWAYS exits 0
-so a failure here can never break the Claude session. Keep total work tiny.
+Claude compatibility: bin/sonari-hook <Event>. Codex: --agent codex <Event>.
+Capture native watermarks before daemon contact, then require source capabilities.
+All failures exit zero; permission failures leave the native terminal prompt.
 """
 import os
 import sys
 
 
 def main() -> None:
+    args = sys.argv[1:]
+    agent = "claude"
+    if len(args) == 3 and args[0] == "--agent" and args[1] in ("claude", "codex"):
+        agent, event = args[1:]
+    elif len(args) == 1 and not args[0].startswith("-"):
+        event = args[0]
+    else:
+        return
+    if not event.isidentifier():
+        return
     # Read raw stdin first so we can capture it even if everything else fails.
     try:
         raw = sys.stdin.buffer.read()
@@ -22,7 +30,7 @@ def main() -> None:
     capture_dir = os.environ.get("SONARI_CAPTURE")
     if capture_dir:
         try:
-            event_for_name = sys.argv[1] if len(sys.argv) > 1 else "unknown"
+            event_for_name = event
             os.makedirs(capture_dir, exist_ok=True)
             out_path = os.path.join(capture_dir, f"{event_for_name}-{os.getpid()}.json")
             with open(out_path, "wb") as f:
@@ -42,7 +50,7 @@ def main() -> None:
         sys.path.remove(src)
     sys.path.insert(0, src)
 
-    from sonari.hooks_entry import handle_event
+    from sonari.hooks_entry import typed_claude_event
     from sonari import client
 
     # Resolve plugin version (advisory) so the SessionStart message can carry it.
@@ -58,7 +66,6 @@ def main() -> None:
         except Exception:
             pass
 
-    event = sys.argv[1] if len(sys.argv) > 1 else ""
 
     # Tolerant stdin parse: empty/invalid -> {}.
     import json
@@ -71,7 +78,12 @@ def main() -> None:
     except Exception:
         payload = {}
 
-    msgs = handle_event(event, payload)
+    if agent == "codex":
+        from sonari.hooks_entry import codex_envelope
+        envelope = codex_envelope(event, payload)
+        msgs = [envelope] if envelope else []
+    else:
+        msgs = typed_claude_event(event, payload)
     if not msgs:
         return
 
@@ -94,6 +106,9 @@ def main() -> None:
     except Exception:
         pass
 
+    if not client.supports_hooks(agent):
+        return
+
     if event == "PermissionRequest":
         # Blocking ask: send ONE message, wait for the daemon's decision (its own
         # ~120s wait < this 130s socket timeout), print the decision to stdout. Any
@@ -114,7 +129,10 @@ def main() -> None:
 
     for m in msgs:
         try:
-            client.send(m)
+            if agent == "codex":
+                client.send(m, expect_reply=True, timeout=2.5)
+            else:
+                client.send(m)
         except Exception:
             pass
 

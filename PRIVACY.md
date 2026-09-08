@@ -1,37 +1,42 @@
 # Sonari — Privacy Policy
 
-_Last updated: 2026-08-11_
+_Last updated: 2026-09-08_
 
-Sonari is a macOS accessibility plugin for [Claude Code](https://claude.ai/code) that reads
-Claude Code's output aloud so you can work eyes-free. This policy explains exactly what it
+Sonari is a macOS accessibility plugin for Claude Code and Codex CLI that reads
+agent output aloud so you can work eyes-free. This policy explains exactly what it
 does — and does not do — with your data.
 
 ## The short version
 
-**Sonari runs entirely on your own Mac. It does not collect, transmit, sell, or share any of
-your data.** There are no servers, no accounts, no telemetry, no analytics, and no crash
-reporting.
+**Ordinary narration and saved history stay on your Mac.** Sonari has no servers,
+telemetry, analytics, or crash reporting.
 
-Sonari makes exactly one kind of outbound connection, and only if you ask for it: running
-`sonari voices install` downloads the neural-voice runtime and model — Python packages from
-PyPI and a ~316 MB voice model from GitHub — the same way any package install does. It sends
-nothing about you: no data of yours leaves your Mac, then or ever. Skip that command and
-Sonari never touches the network at all.
+Optional catch-up sends the selected session slice through that session's coding-agent
+CLI using your subscription login. The coding-agent provider processes that request
+under its own terms and privacy policy. Codex catch-up pins the observed model and
+attached Codex auth root; an isolated temporary profile contains the subscription
+credentials needed for that request and is removed afterward. Unsupported profiles,
+missing credentials, or an explicit `summarizer: off` use a local digest instead.
+Sonari does not use separate metered API keys for catch-up.
+
+`sonari voices install` downloads the neural-voice runtime and model: Python packages
+from PyPI and a voice model from GitHub. Setup and doctor also invoke the installed
+Codex CLI's plugin/configuration commands when available.
 
 ## What Sonari processes
 
-To speak Claude Code's output, Sonari receives the text that Claude Code passes to it through
-plugin hooks — assistant prose, the options in multiple-choice questions, plan text, and
+To speak agent output, Sonari receives Claude Code text through plugin hooks and
+reads the exact Codex transcript path attached by native hooks — assistant prose, the options in multiple-choice questions, plan text, and
 permission-prompt actions. That text is:
 
 - processed **in memory** on your machine,
 - handed to the built-in macOS `say` command to be spoken, and
 - stored **only on your machine**: Sonari keeps recent spoken text in
   `~/.sonari/state.json` so a daemon restart doesn't lose output you haven't
-  heard yet. It is never transmitted anywhere.
+  heard yet. Optional catch-up may send the selected slice as described above.
 
-Sonari's components talk to each other only over a **local socket** on your machine. Nothing
-Sonari handles ever leaves your computer.
+Sonari's components communicate over a **local socket** on your machine. Ordinary
+narration does not send session content to external servers.
 
 ## What Sonari stores on your machine
 
@@ -46,7 +51,7 @@ Sonari keeps a few small local files under `~/.sonari/` (and LaunchAgent files u
   utterances per open session, plus a small per-session roster (your
   project-folder name and an assigned number, used for voice cues like
   "session two"). Kept so your unheard backlog survives a daemon restart.
-  Local only, never transmitted — see "Removing your data" below for how to
+  Stored locally; selected text may be used by optional catch-up. See below to
   delete it.
 - `speechd.log`, `daemon.err.log`, `faulthandler.log`, `hotkeyd.log`,
   `daemon.fail_memo` — operational/diagnostic files only (startup messages,
@@ -61,7 +66,8 @@ Sonari keeps a few small local files under `~/.sonari/` (and LaunchAgent files u
   form. `sonari uninstall` does **not** remove this folder; delete
   `~/.sonari/spearcons/` yourself, or the whole `~/.sonari` folder.
 
-None of these files are transmitted off your machine.
+The saved files themselves remain local. Optional catch-up sends selected session text,
+not the saved history file, to the coding-agent provider.
 
 ## Optional diagnostic capture (off by default)
 
@@ -75,7 +81,8 @@ captured files.
 ## No personal data, no tracking
 
 Sonari does not collect personal information, does not use cookies or identifiers, does not
-profile or track usage, and contains no analytics or third-party data processors.
+profile or track usage, and contains no analytics. Optional catch-up uses the
+coding-agent provider as described above.
 
 ## Removing your data
 

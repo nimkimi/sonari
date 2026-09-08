@@ -96,3 +96,17 @@ def ensure_daemon(timeout: float = 3.0) -> None:
 
 def _connectable() -> bool:
     return socket_connectable()
+
+
+def supports_hooks(agent="claude", *, timeout=0.5):
+    """An ordinary old-daemon PING is insufficient for namespaced events."""
+    try:
+        reply = send({"type": "ping", "capabilities": True},
+                     expect_reply=True, timeout=timeout)
+        caps = reply.get("capabilities", {}) if isinstance(reply, dict) else {}
+        required = ("session_source", "codex_transcript") if agent == "codex" else ("session_source",)
+        return (isinstance(reply, dict) and reply.get("ok") is True
+                and isinstance(caps, dict)
+                and all(type(caps.get(k)) is int and caps[k] >= 1 for k in required))
+    except Exception:
+        return False

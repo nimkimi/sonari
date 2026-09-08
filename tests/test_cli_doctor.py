@@ -538,3 +538,49 @@ def test_doctor_voice_row_falls_back_to_local_kokoro_when_venv_is_not_provisione
     with mock.patch("sonari.client.send", return_value={"ok": True, "voice": "af_heart"}):
         rows = {n: (ok, d) for n, ok, d in cli.doctor.doctor()}
     assert rows["voice"] == (True, "af_heart")
+
+
+def test_reachable_old_daemon_is_incompatible():
+    _, patches = _patches(send={'ok': True})
+    rows = _as_dict(_run(patches))
+    assert rows['daemon socket'][0] is True
+    assert rows['hook compatibility'][0] is False
+
+
+def test_codex_only_install_does_not_require_claude_plugin():
+    _, patches = _patches(send={'ok': True, 'capabilities': {'session_source': 1, 'codex_transcript': 1}})
+    patches += [mock.patch('sonari.codex_setup.inspect_codex', return_value=('enabled', 'native hooks enabled')),
+                mock.patch('sonari.cli.doctor._claude_plugin_row', return_value=('Claude Code plugin', False, 'missing'))]
+    rows = _as_dict(_run(patches))
+    assert rows['Claude Code plugin'][0] is True
+    assert rows['Codex CLI plugin'][0] is True
+    assert rows['Codex capture'][0] is True
+    assert 'no active' in rows['Codex capture'][1]
+
+
+def test_claude_only_install_keeps_codex_optional():
+    _, patches = _patches(send={'ok': True, 'capabilities': {'session_source': 1}})
+    patches += [mock.patch('sonari.codex_setup.inspect_codex', return_value=('absent', 'not configured')),
+                mock.patch('sonari.cli.doctor._claude_plugin_row', return_value=('Claude Code plugin', True, 'enabled'))]
+    rows = _as_dict(_run(patches))
+    assert rows['Codex CLI plugin'][0] is True
+    assert rows['hook compatibility'][0] is True
+
+
+def test_codex_capture_degradation_is_not_terminal_death():
+    _, patches = _patches(send={'ok':True,'capabilities':{'session_source':1,'codex_transcript':1},
+                               'codex':{'degraded':True,'attached':0,'active':0}})
+    patches.append(mock.patch('sonari.codex_setup.inspect_codex', return_value=('enabled','enabled')))
+    rows = _as_dict(_run(patches))
+    assert rows['daemon socket'][0] is True
+    assert rows['Codex capture'][0] is False
+    assert 'native session remains available' in rows['Codex capture'][1]
+
+
+def test_unavailable_optional_codex_probe_does_not_break_claude_only_install():
+    _, patches = _patches(send={'ok':True,'capabilities':{'session_source':1}})
+    patches += [mock.patch('sonari.codex_setup.inspect_codex', return_value=('unknown','cannot verify')),
+                mock.patch('sonari.cli.doctor._claude_plugin_row', return_value=('Claude Code plugin',True,'enabled'))]
+    rows = _as_dict(_run(patches))
+    assert rows['Codex CLI plugin'][0] is True
+    assert 'unverified' in rows['Codex CLI plugin'][1]

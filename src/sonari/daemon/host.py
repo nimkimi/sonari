@@ -1065,8 +1065,10 @@ class SpeechDaemon:
         if self._summarizer_override is not None:
             return self._summarizer_override
         from sonari.summarizer import select_summarizer
-        return select_summarizer(
-            self.config, source=source if source is not None else self.sessions.source(session))
+        source = source if source is not None else self.sessions.source(session)
+        coordinator = getattr(self, "codex", None)
+        context = coordinator.source_context(session) if coordinator is not None else None
+        return select_summarizer(self.config, source=source, codex_context=context)
 
     def _installed_voices(self) -> list:
         """The say voices, best-effort. Overridable via _voices_provider so tests

@@ -235,6 +235,9 @@ def doctor() -> list:
     """Return a list of (check, ok, detail) health-check tuples."""
     from sonari.cli import _platform, _resolve_python
     results = []
+    from sonari.codex_setup import inspect_codex
+    codex_state, codex_detail = inspect_codex()
+    codex_enabled = codex_state == "enabled"
 
     # Platform-specific rows supplied by the OS backend (macOS: say/afplay/
     # swiftc/LaunchAgents/...; Windows: schtasks/Task/pythonw/neural voice/...).
@@ -255,9 +258,16 @@ def doctor() -> list:
 
     try:
         from sonari import client
-        reply = client.send({"v": PROTOCOL_VERSION, "type": MsgType.PING},
+        reply = client.send({"v": PROTOCOL_VERSION, "type": MsgType.PING, "capabilities": True},
                             expect_reply=True)
-        ok = bool(reply) and reply.get("ok") is True
+        ok = isinstance(reply, dict) and reply.get("ok") is True
+        caps = reply.get("capabilities", {}) if isinstance(reply, dict) else {}
+        required = ("session_source", "codex_transcript") if codex_enabled else ("session_source",)
+        compatible = (ok and isinstance(caps, dict)
+                      and all(type(caps.get(k)) is int and caps[k] >= 1 for k in required))
+        results.append(("hook compatibility", compatible,
+                        "native hook capabilities supported" if compatible else
+                        "daemon lacks required hook capabilities; restart with sonari install"))
         if ok:
             # The PING already PROVED the daemon is reachable. Supervision is
             # advisory on top of that, so its probe gets its own guard: without
@@ -343,6 +353,14 @@ def doctor() -> list:
     except Exception as exc:  # noqa: BLE001 - doctor must never raise
         results.append(("keepalive", False, f"error: {exc}"))
 
+    if codex_enabled:
+        capture = st.get("codex") if isinstance(st, dict) else None
+        degraded = isinstance(capture, dict) and capture.get("degraded") is True
+        results.append(("Codex capture", not degraded,
+                        "transcript capture degraded; native session remains available" if degraded else
+                        "no active Codex transcript attached yet" if not capture or capture.get("attached") == 0 else
+                        "{0} transcripts attached; {1} readers active".format(capture.get("attached", 0), capture.get("active", 0))))
+
     # Neural facts, probed ONCE per run: neural_healthy() spawns the venv
     # interpreter, and both the voice row (a configured Kokoro voice) and the
     # neural-voices row below need the same answer. `neural_exc` carries a
@@ -425,7 +443,15 @@ def doctor() -> list:
     # is the sole row that observes Claude Code's own state -- is the plugin
     # actually ENABLED, so a hook can fire at all.
     try:
-        results.append(_claude_plugin_row())
+        claude_row = _claude_plugin_row()
+        codex_ok = codex_state in ("enabled", "absent", "disabled")
+        if codex_state == "unknown" and claude_row[1]:
+            codex_ok = True
+            codex_detail = "optional Codex integration unverified; " + codex_detail
+        results.append(("Codex CLI plugin", codex_ok, codex_detail))
+        if codex_enabled and not claude_row[1]:
+            claude_row = ("Claude Code plugin", True, "not enabled (optional; Codex configured)")
+        results.append(claude_row)
     except Exception as exc:  # noqa: BLE001 - doctor must never raise
         results.append(("Claude Code plugin", False, f"error: {exc}"))
 

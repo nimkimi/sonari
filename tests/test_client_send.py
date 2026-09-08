@@ -83,3 +83,24 @@ def test_send_round_trip_reply(tmp_path, monkeypatch):
     reply = send({"v": PROTOCOL_VERSION, "type": "ping"}, expect_reply=True, timeout=2.0)
     assert reply == {"ok": True, "pong": "yes"}
     t.join(timeout=2.0)
+
+
+def test_typed_hook_capability_gate_rejects_old_or_partial_daemon(monkeypatch):
+    from sonari import client
+    calls = []
+    reply = {'ok': True}
+    def ping(msg, **kwargs):
+        calls.append((msg, kwargs))
+        return reply
+    monkeypatch.setattr(client, 'send', ping)
+    assert not client.supports_hooks('claude')
+    assert not client.supports_hooks('codex')
+    reply['capabilities'] = {'session_source': 1}
+    assert client.supports_hooks('claude')
+    assert not client.supports_hooks('codex')
+    reply['capabilities']['codex_transcript'] = 1
+    assert client.supports_hooks('codex')
+    reply['capabilities']['session_source'] = True
+    assert not client.supports_hooks('codex')
+    assert all(m == {'type':'ping','capabilities':True} and
+               k == {'expect_reply':True,'timeout':0.5} for m,k in calls)

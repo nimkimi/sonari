@@ -142,3 +142,42 @@ def permission_decision_stdout(reply) -> "str | None":
             "hookEventName": "PermissionRequest",
             "decision": {"behavior": behavior}}})
     return None
+
+
+def typed_claude_event(event: str, payload: dict) -> list[dict]:
+    """Explicit Claude adapter; inherited harness environment is not identity."""
+    messages = handle_event(event, payload)
+    for message in messages:
+        message["agent"] = "claude"
+        message["native_session_id"] = payload.get("session_id", "")
+        if isinstance(payload.get("model"), str) and payload["model"]:
+            message["model"] = payload["model"]
+    return messages
+
+
+CODEX_EVENTS = frozenset(("SessionStart", "UserPromptSubmit", "PreToolUse",
+                          "PostToolUse", "PermissionRequest", "Stop",
+                          "Interrupt", "SessionEnd"))
+
+
+def codex_envelope(event: str, payload: dict):
+    """Capture the exact native file watermark before any daemon contact."""
+    if event not in CODEX_EVENTS or not isinstance(payload, dict):
+        return None
+    attachment = {
+        "codex_home": os.path.abspath(os.environ.get("CODEX_HOME") or
+                                      os.path.expanduser("~/.codex")),
+        "term_program": os.environ.get("TERM_PROGRAM", ""),
+        "iterm_session_id": os.environ.get("ITERM_SESSION_ID", ""),
+        "tty": ttyutil.controlling_tty(),
+    }
+    path = payload.get("transcript_path")
+    if isinstance(path, str) and os.path.isabs(path):
+        attachment["transcript_path"] = path
+        try:
+            stat = os.stat(path)
+            attachment.update(size=stat.st_size, device=stat.st_dev, inode=stat.st_ino)
+        except (OSError, ValueError):
+            pass
+    return {"type": "codex_hook", "event": event,
+            "payload": payload, "attachment": attachment}
