@@ -394,3 +394,94 @@ def test_explicit_fresh_start_can_activate_previously_unassigned_historical_turn
     assert mapper.record(completed(turn=T2))[0]['disposition'] == 'history_only'
     assert kinds(start(mapper, T2)) == ['turn_start']
     assert mapper.record(completed(turn=T2, item_id='new'))[0]['disposition'] == 'live'
+
+
+@pytest.mark.parametrize('source', ['completed', 'response', 'plan', 'wrapped_plan', 'Stop', 'task_complete'])
+@pytest.mark.parametrize('known_turn', [False, True])
+def test_malformed_unicode_prose_is_rejected_before_allocating_or_evicting_turn(source, known_turn):
+    from sonari.adapters.codex import MAX_TURNS
+    from uuid import UUID
+    mapper = CodexMapper(SID)
+    for index in range(MAX_TURNS):
+        current = str(UUID(int=index + 1))
+        start(mapper, current)
+    turn = current if known_turn else T1
+    before = mapper.to_state()
+    bad = chr(0xd800)
+    if source == 'completed':
+        events = mapper.record(completed(bad, 'final_answer', turn=turn))
+    elif source == 'response':
+        events = mapper.record(response(bad, 'final_answer', turn=turn))
+    elif source == 'plan':
+        events = mapper.record(event('item_completed', turn, thread_id=SID,
+            item={'type': 'Plan', 'id': 'plan', 'text': bad}))
+    elif source == 'wrapped_plan':
+        events = mapper.record(response('<proposed_plan>' + bad + '</proposed_plan>',
+                                       'final_answer', turn=turn))
+    elif source == 'Stop':
+        events = hook(mapper, 'Stop', turn, last_assistant_message=bad)
+    else:
+        events = mapper.record(event('task_complete', turn, last_agent_message=bad))
+    assert events == []
+    assert mapper.to_state() == before
+    assert mapper.record(completed('Valid.', turn=current))[0]['disposition'] == 'live'
+
+
+@pytest.mark.parametrize('source', ['commentary', 'item_id', 'call_id', 'tool', 'description',
+                                    'question_id', 'question_text', 'option_description'])
+def test_malformed_unicode_event_fields_never_escape_or_consume_identity(source):
+    mapper = CodexMapper(SID)
+    start(mapper, mode='plan')
+    before = mapper.to_state()
+    bad = chr(0xdfff)
+    if source == 'commentary':
+        events = mapper.record(completed(bad))
+    elif source == 'item_id':
+        events = mapper.record(completed(item_id=bad))
+    elif source == 'call_id':
+        events = pre(mapper, call_id=bad)
+    elif source in ('tool', 'description'):
+        events = hook(mapper, 'PreToolUse', tool_use_id='tool',
+                      tool_name=bad if source == 'tool' else 'Bash',
+                      tool_input={'description': bad if source == 'description' else 'Check'})
+    else:
+        questions = deepcopy(QUESTIONS)
+        if source == 'question_id':
+            questions[0]['id'] = bad
+        elif source == 'question_text':
+            questions[0]['question'] = bad
+        else:
+            questions[0]['options'][0]['description'] = bad
+        events = mapper.record(call(questions=questions))
+    assert events == []
+    assert mapper.to_state() == before
+    assert kinds(pre(mapper)) == ['question']
+
+
+def test_valid_non_ascii_text_and_question_descriptions_are_preserved():
+    mapper = CodexMapper(SID)
+    start(mapper, mode='plan')
+    text = 'Blåbær, 日本語, café, 👩🏽‍💻'
+    assert mapper.record(completed(text, 'final_answer'))[0]['text'] == text
+    questions = deepcopy(QUESTIONS)
+    questions[0]['options'][0]['description'] = text
+    events = mapper.record(call(questions=questions))
+    assert events[0]['questions'][0]['options'][0]['description'] == text
+    assert json.dumps(events, ensure_ascii=False).encode('utf-8')
+
+
+@pytest.mark.parametrize('field', ['model', 'seen', 'pending_question'])
+def test_restore_rejects_unencodable_retained_strings(field):
+    mapper = CodexMapper(SID)
+    start(mapper, mode='plan')
+    pre(mapper)
+    state = mapper.to_state()
+    if field == 'seen':
+        state['turns'][T1]['seen'].append(chr(0xd800))
+    else:
+        state['turns'][T1][field] = chr(0xd800)
+        if field == 'pending_question':
+            state['turns'][T1]['seen'].append('call:' + chr(0xd800))
+    with pytest.raises(ValueError):
+        CodexMapper.from_state(state)
+    assert kinds(mapper.record(output())) == ['question_complete']

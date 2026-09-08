@@ -22,8 +22,18 @@ MAX_ITEMS = 512
 SCHEMA = 1
 
 
+def _unicode(value):
+    if not isinstance(value, str):
+        return False
+    try:
+        value.encode('utf-8')
+    except UnicodeEncodeError:
+        return False
+    return True
+
+
 def _string(value):
-    return isinstance(value, str) and bool(value.strip())
+    return _unicode(value) and bool(value.strip())
 
 
 def _uuid(value):
@@ -63,7 +73,7 @@ def _questions(value):
         clean = []
         for option in options:
             if not isinstance(option, dict) or any(
-                    not isinstance(option.get(k), str) for k in ('label', 'description')):
+                    not _unicode(option.get(k)) for k in ('label', 'description')):
                 return None
             if not option['label'].strip():
                 return None
@@ -95,6 +105,10 @@ def _wrapped_plan(text):
 
 def _summary(tool, tool_input):
     # Do not import hooks_entry: its terminal-probing dependencies are not pure.
+    for key in ('description', 'file_path', 'notebook_path'):
+        value = tool_input.get(key)
+        if isinstance(value, str) and not _unicode(value):
+            return None
     description = tool_input.get('description')
     if _string(description):
         return description.strip()[:120]
@@ -204,6 +218,9 @@ class CodexMapper:
         return [self._event('question_complete', turn_id, call_id=pending, reason=reason)]
 
     def _close(self, turn_id, text=None, interrupted=False):
+        # Reject malformed fallback text before closing or allocating any turn.
+        if isinstance(text, str) and not _unicode(text):
+            return []
         turn = self._turns.get(turn_id)
         if interrupted and (turn is None or turn['status'] != 'live'):
             return []
@@ -255,13 +272,16 @@ class CodexMapper:
         tool_input = _object(payload.get('tool_input'))
         if tool_input is None:
             return []
+        summary = _summary(tool, tool_input)
+        if summary is None:
+            return []
         if event == 'PermissionRequest':
-            return [self._event('permission', turn_id, tool=tool, summary=_summary(tool, tool_input))]
+            return [self._event('permission', turn_id, tool=tool, summary=summary)]
         if tool == 'request_user_input':
             return self._question(turn_id, call_id, tool_input)
         if not _string(call_id) or not self._remember(turn, 'tool:' + call_id):
             return []
-        return [self._event('tool', turn_id, tool=tool, summary=_summary(tool, tool_input), call_id=call_id)]
+        return [self._event('tool', turn_id, tool=tool, summary=summary, call_id=call_id)]
 
     def record(self, record):
         if not isinstance(record, dict) or not isinstance(record.get('payload'), dict):
