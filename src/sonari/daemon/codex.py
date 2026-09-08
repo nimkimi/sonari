@@ -257,6 +257,9 @@ class CodexCoordinator:
             else:
                 host.sessions.clear_quarantine(staged.key)
             staged = self._commit(staged, events)
+            if event == 'UserPromptSubmit':
+                from sonari.daemon.features.prose import finish_prompt_reset
+                self._safe(finish_prompt_reset, host, staged.key)
             if event == 'PermissionRequest' and any(e['kind'] == 'permission' for e in events):
                 permission = next(e for e in events if e['kind'] == 'permission')
                 msg = dict(type=MsgType.PERMISSION_REQUEST, session=staged.key,

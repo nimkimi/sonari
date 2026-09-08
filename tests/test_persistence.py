@@ -743,3 +743,23 @@ def test_codex_invalid_attachment_rejects_entire_restore_before_adoption(tmp_pat
     finally:
         src.codex.stop(); src.codex.join()
         dst.codex.stop(); dst.codex.join()
+
+
+def test_native_submit_delivers_deferred_restore_line_after_its_queue_clear(tmp_path):
+    from daemon_helpers import make_daemon
+    from test_codex_coordinator import KEY, TURN2, hook, text_record
+    from test_codex_reader import rollout, append, line
+    daemon, *_ = make_daemon(foreground=None)
+    try:
+        p = rollout(tmp_path)
+        daemon._handle_message_guarded(hook(p))
+        append(p, line(text_record('Preserved unread history.')))
+        daemon._handle_message_guarded(hook(p, 'Stop'))
+        daemon._restore_pending = True
+        daemon._handle_message_guarded(hook(p, turn=TURN2))
+        assert not daemon._restore_pending
+        assert [i.text for i in daemon._stream(KEY).queue._items] == ['One session has unheard output.']
+        assert daemon.history.current_turn(KEY) == 2
+        assert [e.text for e in daemon.history._entries[KEY]] == ['Preserved unread history.']
+    finally:
+        daemon.codex.stop(); daemon.codex.join()

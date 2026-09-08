@@ -79,3 +79,24 @@ def test_where_am_i_says_playing_after_the_lift():
     daemon.handle_message(_msg("where_am_i", "fg"))
     daemon._speak_loop_once()
     assert speaker.spoken[-1] == "Voice and keyboard: fg 1, playing."   # derivation unchanged; input no longer stale
+
+
+def test_native_submit_delivers_resume_after_reset_without_an_extra_history_turn(tmp_path):
+    from test_codex_coordinator import KEY, TURN2, hook
+    from test_codex_reader import rollout
+    daemon, *_ = make_daemon(foreground=None)
+    try:
+        p = rollout(tmp_path)
+        daemon._handle_message_guarded(hook(p))
+        daemon.voice_state = 'quiet-hold'
+        daemon._stream(KEY).queue.clear()
+        daemon._handle_message_guarded(hook(p, turn=TURN2))
+        assert daemon.voice_state == 'flowing'
+        assert not daemon._stream(KEY).announce_resume
+        assert [i.text for i in daemon._stream(KEY).queue._items] == ['Resumed.']
+        assert daemon.history.current_turn(KEY) == 2
+        daemon._handle_message_guarded(hook(p, turn=TURN2))
+        assert [i.text for i in daemon._stream(KEY).queue._items] == ['Resumed.']
+        assert daemon.history.current_turn(KEY) == 2
+    finally:
+        daemon.codex.stop(); daemon.codex.join()
