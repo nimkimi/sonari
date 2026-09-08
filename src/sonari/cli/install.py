@@ -152,7 +152,7 @@ def wait_for_daemon(*, clock=time.monotonic, sleep=time.sleep, timeout=10.0):
     deadline = clock() + min(10.0, max(0.0, timeout))
     while clock() < deadline:
         if client.supports_hooks("codex", timeout=min(0.5, deadline-clock())):
-            return True
+            return clock() < deadline
         remaining = deadline-clock()
         if remaining > 0:
             sleep(min(0.1, remaining))

@@ -13,19 +13,24 @@ class DaemonNotRunning(OSError):
 
 
 def send(msg: dict, expect_reply: bool = False, timeout: float = 2.0):
+    deadline = time.monotonic() + timeout
     try:
-        s = transport.connect(LOCK_PATH, timeout=timeout)
+        s = transport.connect(LOCK_PATH, timeout=timeout, deadline=deadline)
     except OSError as exc:
         raise DaemonNotRunning(
             "Sonari daemon is not running. Run: sonari install"
         ) from exc
     try:
+        transport.set_deadline_timeout(s, deadline)
         s.sendall(encode(msg))
+        transport.set_deadline_timeout(s, deadline)
         if not expect_reply:
             return None
         buf = b""
         while b"\n" not in buf:
+            transport.set_deadline_timeout(s, deadline)
             data = s.recv(4096)
+            transport.set_deadline_timeout(s, deadline)
             if not data:
                 break
             buf += data

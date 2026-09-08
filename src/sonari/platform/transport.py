@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import os
 import socket
+import time
 
 from sonari.atomicio import atomic_write_json
 
@@ -28,16 +29,32 @@ def read_lockfile(path):
         return None
 
 
-def connect(path, timeout=2.0):
+def set_deadline_timeout(s, deadline):
+    """Give the next socket operation only the exchange's remaining budget."""
+    remaining = deadline - time.monotonic()
+    if remaining <= 0:
+        raise TimeoutError("daemon exchange deadline expired")
+    s.settimeout(remaining)
+
+
+def connect(path, timeout=2.0, *, deadline=None):
     """Return a connected, authenticated socket, or raise OSError."""
+    if deadline is None:
+        deadline = time.monotonic() + timeout
     info = read_lockfile(path)
     if not info:
         raise OSError("daemon lockfile missing")
     s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-    s.settimeout(timeout)
-    s.connect((info["host"], info["port"]))
-    s.sendall((info["token"] + "\n").encode("utf-8"))   # token handshake first
-    return s
+    try:
+        set_deadline_timeout(s, deadline)
+        s.connect((info["host"], info["port"]))
+        set_deadline_timeout(s, deadline)
+        s.sendall((info["token"] + "\n").encode("utf-8"))   # token handshake first
+        set_deadline_timeout(s, deadline)
+        return s
+    except BaseException:
+        s.close()
+        raise
 
 
 def connectable(path) -> bool:
