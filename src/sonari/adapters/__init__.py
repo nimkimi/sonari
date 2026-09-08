@@ -1,0 +1,1 @@
+"""Pure harness event adapters."""
