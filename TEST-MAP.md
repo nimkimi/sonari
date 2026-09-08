@@ -1,5 +1,12 @@
 # TEST-MAP — Sonari suite, post test-integrity audit
 
+Packaging child-process isolation follow-up: the existing doctor shim test in
+`test_bin_sonari.py` now supplies an inert Codex executable on the child's PATH.
+The in-process Codex discovery monkeypatch cannot cross that subprocess boundary.
+All prior exit-code/output assertions remain unchanged; this is explicitly
+marked characterization. Five shim tests pass with empty inspected disposable
+HOME and CODEX_HOME. Evidence: `/private/tmp/sonari-packaging-fixes-20260908/child-doctor-isolation.log`.
+
 Scope: the **surviving suite** — `bd9a5c2` (the Receipts merge HEAD) with the three audit
 branches applied: `audit/p3-fixture-honesty` (fixture honesty), `audit/p4-cleanups` (cull +
 consolidate), `audit/p4b-pins` (survivor pins). These three branches are still separate at the
