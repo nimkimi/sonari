@@ -57,6 +57,7 @@ class HookJob:
     attachment: Attachment | None = None
     activated: bool = False
     historical: bool = False
+    ending: bool = False
 
 
 def _prepared(events):
@@ -194,6 +195,7 @@ class CodexCoordinator:
                 if known is None or not self._valid(job):
                     return True
                 self._release_permission(known.key)
+                job.ending = True
                 host.handle_message({'type': MsgType.SESSION_END, 'agent': 'codex', 'session': native})
                 job.reply = {'ok': True}
             return True
@@ -538,6 +540,8 @@ class CodexCoordinator:
             if self._current_job is not None:
                 jobs.append(self._current_job)
             for job in jobs:
+                if job is self._current_job and job.ending:
+                    continue  # Its successful lifecycle publishes the ACK after returning.
                 if job.envelope['payload']['session_id'] == attachment.reader.native:
                     job.cancelled = True
                     job.done.set()

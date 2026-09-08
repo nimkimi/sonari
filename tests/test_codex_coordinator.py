@@ -519,3 +519,23 @@ def test_guarded_permission_deadline_includes_host_lock_wait(daemon, tmp_path, m
     assert timely, 'guarded entry blocked before its registration deadline started'
     assert replies == [{'decision': None}]
     assert not ghost
+
+
+def test_session_end_publishes_ack_after_its_own_lifecycle_finishes(daemon, tmp_path, monkeypatch):
+    p = rollout(tmp_path)
+    assert daemon._handle_message_guarded(hook(p)) == {'ok': True}
+    removed, release = threading.Event(), threading.Event()
+    original = daemon.codex.remove_session
+    def paused(key):
+        original(key)
+        removed.set(); release.wait(2)
+    monkeypatch.setattr(daemon.codex, 'remove_session', paused)
+    replies = []
+    thread = threading.Thread(target=lambda: replies.append(daemon._handle_message_guarded(hook(p, 'SessionEnd'))))
+    thread.start(); assert removed.wait(1)
+    thread.join(.1)
+    early = list(replies)
+    release.set(); thread.join(2)
+    assert early == [], 'SessionEnd completed its waiter before lifecycle returned'
+    assert replies == [{'ok': True}]
+    assert daemon.codex.source_context(KEY) is None
