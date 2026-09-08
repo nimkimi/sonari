@@ -539,3 +539,92 @@ def test_session_end_publishes_ack_after_its_own_lifecycle_finishes(daemon, tmp_
     assert early == [], 'SessionEnd completed its waiter before lifecycle returned'
     assert replies == [{'ok': True}]
     assert daemon.codex.source_context(KEY) is None
+
+
+def test_native_hook_models_populate_both_contexts_without_inventing_a_turn(daemon, tmp_path):
+    p = rollout(tmp_path)
+    start = hook(p, 'SessionStart', model='gpt-6-astra')
+    start['payload'].pop('turn_id')
+    assert daemon._handle_message_guarded(start) == {'ok': True}
+    assert daemon.history.current_turn(KEY) == 0
+    assert daemon.sessions.source(KEY).model == 'gpt-6-astra'
+    assert daemon.codex.source_context(KEY).model == 'gpt-6-astra'
+    assert daemon._handle_message_guarded(hook(p, model='gpt-6-astra')) == {'ok': True}
+    assert daemon.sessions.source(KEY).model == daemon.codex.source_context(KEY).model == 'gpt-6-astra'
+    daemon._handle_message_guarded(hook(p, 'Stop', model='future-unsupported-model'))
+    assert daemon.sessions.source(KEY).model == daemon.codex.source_context(KEY).model == 'future-unsupported-model'
+
+
+def test_current_turn_model_metadata_updates_both_contexts_and_old_turns_cannot_revert(daemon, tmp_path):
+    p = rollout(tmp_path)
+    append(p, line(started()) + line({'type': 'turn_context', 'payload': {
+        'turn_id': TURN, 'model': 'gpt-6-astra'}}))
+    daemon._handle_message_guarded(hook(p))
+    assert daemon.sessions.source(KEY).model == daemon.codex.source_context(KEY).model == 'gpt-6-astra'
+    daemon._handle_message_guarded(hook(p, turn=TURN2, model='current-model'))
+    daemon._handle_message_guarded(hook(p, 'Stop', model='old-hook-model'))
+    append(p, line({'type': 'turn_context', 'payload': {'turn_id': TURN, 'model': 'old-file-model'}}))
+    daemon._handle_message_guarded(hook(p, 'SessionStart', turn=TURN2))
+    assert daemon.sessions.source(KEY).model == daemon.codex.source_context(KEY).model == 'current-model'
+    append(p, line({'type': 'turn_context', 'payload': {'turn_id': TURN2, 'model': 'new-file-model'}}))
+    wait_for(lambda: daemon.sessions.source(KEY).model == 'new-file-model')
+    assert daemon.codex.source_context(KEY).model == 'new-file-model'
+    for empty in ('', '   ', None, '\ud800'):
+        daemon._handle_message_guarded(hook(p, turn=TURN2, model=empty))
+        assert daemon.sessions.source(KEY).model == daemon.codex.source_context(KEY).model == 'new-file-model'
+
+
+def test_duplicate_submit_does_not_reseed_stale_bootstrap_model(daemon, tmp_path):
+    p = rollout(tmp_path)
+    append(p, line(started()) + line({'type': 'turn_context', 'payload': {
+        'turn_id': TURN, 'model': 'bootstrap-model'}}))
+    daemon._handle_message_guarded(hook(p))
+    daemon._handle_message_guarded(hook(p, 'SessionStart', model='new-hook-model'))
+    append(p, line(text_record('Keep the latest model.')))
+    daemon._handle_message_guarded(hook(p, model=''))
+    assert daemon.sessions.source(KEY).model == daemon.codex.source_context(KEY).model == 'new-hook-model'
+    assert texts(daemon) == ['Keep the latest model.']
+
+
+def test_no_observed_model_keeps_both_contexts_unknown(daemon, tmp_path):
+    # red-probe: characterization — unknown sources already fail closed.
+    p = rollout(tmp_path)
+    daemon._handle_message_guarded(hook(p))
+    assert daemon.sessions.source(KEY).model is None
+    assert daemon.codex.source_context(KEY).model is None
+
+
+def test_session_start_model_survives_older_bootstrap_metadata(daemon, tmp_path):
+    p = rollout(tmp_path)
+    append(p, line(started()) + line({'type': 'turn_context', 'payload': {
+        'turn_id': TURN, 'model': 'older-file-model'}}))
+    start = hook(p, 'SessionStart', model='newer-hook-model')
+    start['payload'].pop('turn_id')
+    daemon._handle_message_guarded(start)
+    daemon._handle_message_guarded(hook(p))
+    assert daemon.sessions.source(KEY).model == daemon.codex.source_context(KEY).model == 'newer-hook-model'
+
+
+def test_model_and_capture_publish_together_after_history_staging(daemon, tmp_path, monkeypatch):
+    from sonari.history import SessionHistory
+    p = rollout(tmp_path)
+    daemon._handle_message_guarded(hook(p, model='accepted-model'))
+    captured_source = daemon.sessions.source(KEY)
+    captured_context = daemon.codex.source_context(KEY)
+    monkeypatch.setattr(daemon.codex, '_poll_one', lambda: None)
+    cursor = daemon.codex.snapshot()[KEY]['reader']['cursor']
+    append(p, line({'type': 'turn_context', 'payload': {
+        'turn_id': TURN, 'model': 'file-model'}}) + line(text_record('Commit with the model.')))
+    original = SessionHistory.record
+    def fail(*args, **kwargs):
+        raise ValueError('history staging rejected')
+    monkeypatch.setattr(SessionHistory, 'record', fail)
+    assert daemon._handle_message_guarded(hook(p, 'Stop', model='hook-model')) == {'ok': False}
+    assert daemon.sessions.source(KEY).model == daemon.codex.source_context(KEY).model == 'accepted-model'
+    assert daemon.codex.snapshot()[KEY]['reader']['cursor'] == cursor
+    assert texts(daemon) == []
+    monkeypatch.setattr(SessionHistory, 'record', original)
+    assert daemon._handle_message_guarded(hook(p, 'Stop', model='hook-model')) == {'ok': True}
+    assert daemon.sessions.source(KEY).model == daemon.codex.source_context(KEY).model == 'hook-model'
+    assert texts(daemon) == ['Commit with the model.']
+    assert captured_source.model == captured_context.model == 'accepted-model'

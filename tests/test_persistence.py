@@ -763,3 +763,33 @@ def test_native_submit_delivers_deferred_restore_line_after_its_queue_clear(tmp_
         assert [e.text for e in daemon.history._entries[KEY]] == ['Preserved unread history.']
     finally:
         daemon.codex.stop(); daemon.codex.join()
+
+
+@pytest.mark.parametrize('turn_context', [False, True])
+def test_native_observed_model_restores_inactive_and_coherent(tmp_path, turn_context):
+    from daemon_helpers import make_daemon
+    from test_codex_coordinator import KEY, hook
+    from test_codex_reader import TURN, rollout, append, line
+    src, *_ = make_daemon(foreground=None)
+    dst, *_ = make_daemon(foreground=None)
+    try:
+        p = rollout(tmp_path)
+        if turn_context:
+            src._handle_message_guarded(hook(p))
+            append(p, line({'type': 'turn_context', 'payload': {'turn_id': TURN, 'model': 'observed-model'}}))
+            src._handle_message_guarded(hook(p, 'Stop'))
+        else:
+            start = hook(p, 'SessionStart', model='observed-model')
+            start['payload'].pop('turn_id')
+            src._handle_message_guarded(start)
+        src.codex.stop(); src.codex.join()
+        src._store.save(src._snapshot_state())
+        dst._restore_state()
+        assert dst.codex._thread is None
+        assert not dst.codex._attachments[KEY].active
+        assert dst.sessions.is_provisional(KEY)
+        assert dst.sessions.source(KEY).model == dst.codex.source_context(KEY).model == 'observed-model'
+        assert dst.sessions.is_provisional(KEY)
+    finally:
+        src.codex.stop(); src.codex.join()
+        dst.codex.stop(); dst.codex.join()

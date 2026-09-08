@@ -11,7 +11,7 @@ import os
 import threading
 import time
 
-from sonari.adapters.codex import CodexMapper, _uuid
+from sonari.adapters.codex import CodexMapper, _string, _uuid
 from sonari.assembler import ProseAssembler, PARAGRAPH_BREAK
 from sonari.daemon.codex_reader import RolloutReader, CaptureError
 from sonari.daemon.registry import handler
@@ -239,11 +239,21 @@ class CodexCoordinator:
             return False
         mapper = CodexMapper.from_state(staged.mapper.to_state())
         events = mapper.hook(event, payload)
-        if event == 'UserPromptSubmit':
-            # Seed matching metadata only AFTER the authoritative native turn opens.
-            for record in staged.reader.metadata:
-                if record['payload'].get('turn_id') == payload['turn_id']:
-                    mapper.record(record)
+        if event == 'UserPromptSubmit' and any(e['kind'] == 'turn_start' for e in events):
+            # Seed once, AFTER the authoritative native turn opens. A duplicate
+            # Submit must not restore older capture-boundary metadata.
+            self._seed_metadata(staged, mapper, payload['turn_id'])
+        model = payload.get('model')
+        current = mapper.current_turn_id
+        if not (_string(model) and (
+                current is not None and payload.get('turn_id') == current or
+                event == 'SessionStart' and (current is None or not payload.get('turn_id')))):
+            model = None
+        if model is not None and current is not None:
+            # Hook metadata is observed after its file barrier. Keep it in the
+            # current mapper turn so a later unrelated file read cannot undo it.
+            mapper.record({'type': 'turn_context', 'payload': {
+                'turn_id': current, 'model': model}})
         staged = replace(staged, mapper=mapper)
         events = _prepared(events)
         with host._state.transaction():
@@ -256,7 +266,7 @@ class CodexCoordinator:
                     MsgType.SET_FOREGROUND if event == 'UserPromptSubmit' else MsgType.SESSION_START))
             else:
                 host.sessions.clear_quarantine(staged.key)
-            staged = self._commit(staged, events)
+            staged = self._commit(staged, events, model=model)
             if event == 'UserPromptSubmit':
                 from sonari.daemon.features.prose import finish_prompt_reset
                 self._safe(finish_prompt_reset, host, staged.key)
@@ -293,6 +303,18 @@ class CodexCoordinator:
         msg.update({k: capture[k] for k in ('term_program', 'tty', 'iterm_session_id') if isinstance(capture.get(k), str)})
         return msg
 
+    def _seed_metadata(self, attachment, mapper, turn):
+        # Captured bootstrap metadata predates any model already observed through
+        # a hook. Preserve that newer observation when opening its first turn.
+        with self.host._lock:
+            model = self.host.sessions.source(attachment.key).model
+        for record in attachment.reader.metadata:
+            if record['payload'].get('turn_id') == turn:
+                mapper.record(record)
+        if _string(model):
+            mapper.record({'type': 'turn_context', 'payload': {
+                'turn_id': turn, 'model': model}})
+
     def _map_records(self, attachment, records):
         mapper = CodexMapper.from_state(attachment.mapper.to_state())
         events = []
@@ -315,9 +337,7 @@ class CodexCoordinator:
                 for event in bootstrap:
                     event['bootstrap'] = True
                 events += bootstrap
-                for meta in attachment.reader.metadata:
-                    if meta['payload'].get('turn_id') == turn:
-                        mapper.record(meta)
+                self._seed_metadata(attachment, mapper, turn)
             events += mapper.record(record)
         return mapper, events
 
@@ -361,7 +381,7 @@ class CodexCoordinator:
             pd['event'].set()
             self._safe(self.host._expire_permission, key, pd)
 
-    def _commit(self, attachment, events, *, historical=False):
+    def _commit(self, attachment, events, *, historical=False, model=None):
         """Stage just this session's bounded history, then publish with its cursor.
 
         No external parsing, IO, or callbacks after publication may reject capture.
@@ -435,7 +455,13 @@ class CodexCoordinator:
             elif kind in ('interruption', 'turn_complete') and live:
                 effects.append((kind, None))
         retained = {e.turn_id for e in history._entries.get(key, [])}
-        recent = attachment.mapper.to_state()['turns']
+        state = attachment.mapper.to_state()
+        recent = state['turns']
+        current_model = recent.get(state['current_turn_id'], {}).get('model')
+        observed_model = model if _string(model) else current_model
+        record = host.sessions._sessions[key]
+        source = (replace(record.source, model=observed_model)
+                  if _string(observed_model) else record.source)
         bindings = {native: ordinal for native, ordinal in bindings.items() if native in recent or ordinal in retained}
         accepted = replace(attachment, bindings=bindings, question=question)
         # Publication is assignment-only, under the host transaction.
@@ -443,6 +469,7 @@ class CodexCoordinator:
             target = getattr(host.history, name)
             if key in getattr(history, name):
                 target[key] = getattr(history, name)[key]
+        record.source = source
         self._attachments[key] = accepted
         if accepted.status is None:
             self._capture_errors.pop(accepted.reader.native, None)
@@ -496,9 +523,7 @@ class CodexCoordinator:
         attachment = self._attachments.get(internal_session)
         if attachment is None:
             return None
-        state = attachment.mapper.to_state()
-        turn = state['turns'].get(state['current_turn_id'], {})
-        return SourceContext(attachment.reader.native, turn.get('model'),
+        return SourceContext(attachment.reader.native, self.host.sessions.source(internal_session).model,
                              attachment.codex_home, attachment.reader.path)
 
     def status_snapshot(self):

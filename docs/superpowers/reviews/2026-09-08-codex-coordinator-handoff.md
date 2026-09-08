@@ -124,3 +124,28 @@ An earlier run using the probe’s external path passed too but generated a
 keepalive WAV in its disposable HOME because that path bypassed suite-scoped
 isolation. That residue was inspected before cleanup; no live HOME was touched.
 Independent delta review and final integration gates remain with the parent.
+
+
+## Native model integration correction
+
+The real packaged-hook probe found that native hook model metadata never reached
+SessionSource, while SourceContext only consulted the mapper's current turn.
+SessionStart without a turn therefore could not supply a model, and even captured
+turn_context models left narrator routing without matching source metadata.
+
+The coordinator now stages an immutable SessionSource replacement before publishing
+history/cursor state. SourceContext reads that same durable value, including after
+inactive restore. A valid nonempty current-turn hook model is observed after its
+file barrier and also seeds the current mapper turn; later current turn_context
+records may replace it. Unsupported nonempty names replace older names so routing
+can reject them honestly. Empty, malformed UTF-8, and late old-turn metadata do not
+replace the current model. SessionStart may supply session metadata without opening
+a history turn. Bootstrap metadata is seeded once and cannot undo a newer hook
+observation; duplicate Submit does not replay it. Never-observed models remain None.
+
+No envelope, persistence schema, mapper, packaging or narrator interface changed.
+Seven new functions/eight cases extend existing owners without modifying old tests.
+Base `139c98f`: seven failures and one marked characterization pass. Final focused
+cluster: 291 passing; all disposable HOME residues empty and bytecode disabled and
+cleared. Exact red evidence: `/private/tmp/sonari-model-red-bl62axda/base-red.log`.
+Parent retains independent review, mutation gates and packaged integration replay.

@@ -509,3 +509,21 @@ owning conftest’s isolation applied, then removed. An earlier external-path ru
 also passed 197 but created `.sonari/keepalive.wav` only in its disposable HOME;
 that residue was inspected before cleanup and is not claimed as an empty run.
 Parent owns independent delta review and integration full/red/mutation gates.
+
+
+### Codex coordinator — native model propagation
+
+Extend the existing coordinator and persistence owners: seven new test functions,
+eight cases; zero pre-existing tests or assertions modified/deleted. Guarded hooks
+and real worker file reads now pin shared immutable source/context models, current
+turn precedence, unknown/invalid model handling, SessionStart without a turn,
+bootstrap/duplicate Submit ordering, capture publication failure, and inactive
+restore with quarantine retained. Unknown-model behavior is explicitly marked
+`red-probe: characterization`.
+
+Against `139c98f`, the eight cases produced **7 failed, 1 characterization passed**
+(`/private/tmp/sonari-model-red-bl62axda/base-red.log`). Focused reader, mapper,
+coordinator, persistence, sessions, summarizer and catch-up press verification:
+**291 passed in 1.91 seconds**. Fresh HOME residue was empty in both runs; bytecode
+was disabled and checkout caches cleared. Parent owns independent delta review,
+mutation gates and the real packaged-hook narrator-selection replay.
