@@ -24,5 +24,7 @@ def test_codex_manifest_overrides_default_and_registers_once():
         hook = entries[0]['hooks'][0]
         assert hook['command'] == '"${CLAUDE_PLUGIN_ROOT}/bin/sonari-hook" --agent codex ' + event
         assert not hook.get('async', False)
-        assert hook['timeout'] == (135 if event == 'PermissionRequest' else 10)
+        # Native Codex caps terminal teardown hooks at three seconds.
+        assert hook['timeout'] == {'PermissionRequest': 135, 'Interrupt': 3,
+                                   'SessionEnd': 3}.get(event, 10)
     assert {p.stem for p in (root / 'commands').glob('*.md')} >= {'install', 'doctor', 'status', 'uninstall'}

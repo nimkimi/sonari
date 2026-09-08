@@ -72,7 +72,7 @@
           {
             "type": "command",
             "command": "\"${CLAUDE_PLUGIN_ROOT}/bin/sonari-hook\" --agent codex Interrupt",
-            "timeout": 10
+            "timeout": 3
           }
         ]
       }
@@ -83,7 +83,7 @@
           {
             "type": "command",
             "command": "\"${CLAUDE_PLUGIN_ROOT}/bin/sonari-hook\" --agent codex SessionEnd",
-            "timeout": 10
+            "timeout": 3
           }
         ]
       }
