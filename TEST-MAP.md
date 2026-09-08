@@ -372,6 +372,12 @@ All previous assertions remain unchanged; tests are additive. The implementation
 uses immutable source values and pure roster adoption after complete v2 validation.
 Full-suite/red/mutation gates are owned by the parent integration checkout.
 
+The source-identity mutation follow-up extends these same owners with five cases
+for content-before-start workspace metadata and atomic rejection of malformed
+roster rows. All five fail the original base; two exact surviving mutants are
+killed. No previous tests changed. Full-suite and per-survivor evidence are in
+`docs/superpowers/reviews/2026-09-08-source-identity-verification.md`.
+
 ### 2026-09-08 mixed-source labels and catch-up routing (Task 2)
 
 Existing owning clusters extended: `test_where_roster`, `test_session_announce`,
