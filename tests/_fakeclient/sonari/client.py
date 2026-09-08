@@ -57,3 +57,7 @@ def send(msg: dict, expect_reply: bool = False, timeout: float = 2.0):
         with open(log, "a") as f:
             f.write(json.dumps(msg) + "\n")
     return None
+
+
+def supports_hooks(agent="claude", *, timeout=0.5):
+    return not os.environ.get("SONARI_FAKE_OLD")

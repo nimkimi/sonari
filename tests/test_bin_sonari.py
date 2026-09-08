@@ -32,11 +32,21 @@ def test_shim_no_args_returns_2():
     assert proc.returncode == 2
 
 
-def test_shim_forwards_subcommand_exit_code():
+def test_shim_forwards_subcommand_exit_code(tmp_path):
     # 'doctor' returns 1 when any check fails; with no daemon the socket check
     # fails, so we expect a non-zero exit and printed output.
+    # red-probe: characterization — isolation only; existing assertions unchanged.
+    # In-process monkeypatches do not reach this doctor child. Keep optional
+    # Codex discovery at an inert executable instead of the owner's real CLI.
+    tools = tmp_path / "tools"
+    tools.mkdir()
+    codex = tools / "codex"
+    codex.write_text("#!/bin/sh\nexit 1\n")
+    codex.chmod(0o755)
+    env = _env()
+    env["PATH"] = str(tools) + os.pathsep + env.get("PATH", "")
     proc = subprocess.run([SHIM, "doctor"], capture_output=True, text=True,
-                          env=_env())
+                          env=env)
     assert proc.returncode in (0, 1)
     assert "say" in proc.stdout
 

@@ -15,6 +15,9 @@ def _no_neural_venv(monkeypatch):
     this a machine that has run `sonari voices install` would flip these tests onto
     the venv-interpreter path. Default neural OFF; the venv-path test overrides it."""
     monkeypatch.setattr(kp, "neural_enabled", lambda: False)
+    # This cluster owns install mechanics; readiness is driven with an injected
+    # clock in test_install_summary, without a real daemon startup here.
+    monkeypatch.setattr(cli.install, "wait_for_daemon", lambda: True)
 
 
 # --- install() dispatch contract (OS mechanics live in the backend tests) ---

@@ -1,9 +1,9 @@
 # Sonari
 
-**Eyes-free text-to-speech for [Claude Code](https://claude.ai/code) on macOS — an
+**Eyes-free text-to-speech for [Claude Code](https://claude.ai/code) and Codex CLI on macOS — an
 accessibility tool for blind and low-vision developers.**
 
-Sonari reads Claude Code's output aloud — prose, plans, multiple-choice questions, and
+Sonari reads Claude Code and Codex CLI output aloud — prose, plans, multiple-choice questions, and
 permission prompts — in order, plays a distinct sound the instant a decision needs you, and
 lets you answer and control the speech without looking. Run a full session with the screen
 off.
@@ -12,16 +12,17 @@ off.
 - **Per-decision earcons** — a distinct sound the moment a question, plan, permission, or error appears.
 - **Selection by number** — answer prompts with the option's number; no key injection.
 - **Global hotkeys** — stop, repeat, jump between sessions, jump-to-decision, where-am-I, re-read options, verbosity, rate — all work mid-speech. Catch-up and skip-the-pile ship unbound, ready to bind.
-  - **Catch-up** summarizes a session via your own logged-in coding-agent CLI (no separate API key). It draws from that subscription's usage — roughly 16–32k tokens a press, far cheaper on repeats within the hour — and falls back to a plain last-line digest when the summary is unavailable.
+  - **Catch-up** summarizes a session via your own logged-in coding-agent CLI (no separate API key). It draws from that subscription's usage and falls back to a plain last-line digest when the summary is unavailable.
 - **Self-contained core** — the speech engine runs on the macOS system Python; no pip, no third-party packages. (The optional Kokoro neural voice is a separate ~316 MB add-on — see Voices.)
 
 ## Privacy
 
-Sonari runs entirely on your own Mac. It collects nothing, sends nothing over the network,
-and has no servers, telemetry, or analytics.
+Sonari stores and speaks session output on your own Mac, with no Sonari servers,
+telemetry, or analytics. Optional catch-up sends the selected session slice through
+that session's coding-agent CLI using your existing subscription login.
 
 Sonari stores session text locally in ~/.sonari/state.json so unheard speech survives
-restarts. Nothing leaves your Mac. Uninstall preserves this file — delete ~/.sonari to
+restarts. Ordinary narration stays local. Uninstall preserves this file — delete ~/.sonari to
 remove everything. See [PRIVACY.md](PRIVACY.md).
 
 ## Requirements
@@ -31,22 +32,22 @@ remove everything. See [PRIVACY.md](PRIVACY.md).
   picks the best `python3 >= 3.9` it can find automatically.
 - Xcode Command Line Tools for global hotkeys — `xcode-select --install`. (Speech
   works without them; only the hotkeys need `swiftc`.)
-- Claude Code 2.1.162 or newer.
+- Claude Code 2.1.162 or newer, or Codex CLI with native hooks and plugins.
+  The candidate Codex narrator is verified against Codex 0.153.4;
+  unsupported builds use the local digest.
 
 ## Install
 
-Sonari installs from a Claude Code marketplace. You start hearing Claude as soon as the
-plugin is enabled; one more command turns on global hotkeys and autostart.
+For Claude Code, install Sonari from its marketplace, then run setup to start the
+shared speech daemon and enable global hotkeys and autostart.
 
 1. Add the marketplace: `/plugin marketplace add nimkimi/sonari` (or, in a shell,
    `claude plugin marketplace add nimkimi/sonari`).
 2. Install the plugin: `/plugin install sonari@sonari` (or
    `claude plugin install sonari@sonari`). The marketplace is named `sonari`, so the
-   install target is `sonari@sonari`. You will start hearing Claude immediately — the
-   daemon lazy-starts on the first hook.
-3. Run `/sonari:install` from inside Claude Code to finish setup (each step is printed and
-   spoken). Until you run it, every new session Sonari reminds you once: *"Sonari is reading
-   aloud. To enable hotkeys and autostart, run /sonari:install."*
+   install target is `sonari@sonari`.
+3. Run `/sonari:install` from inside Claude Code to start the shared runtime and finish
+   setup. The final health verdict is printed and spoken in an interactive terminal.
 4. Run `/sonari:doctor` to confirm everything is green (the only expected failure is
    `swiftc` / Xcode Command Line Tools on a machine without them — speech still works;
    only the hotkeys need them).
@@ -65,6 +66,35 @@ sonari install
 daemon, writes both LaunchAgents, and places the `~/.local/bin/sonari` launcher.
 After a plugin update, Sonari says once — *"Sonari was updated. Run /sonari:install
 to apply."* — so you can refresh the copy.
+
+### Codex CLI candidate integration
+
+Version 0.13.0 adds Codex CLI native hooks alongside Claude Code. Enable Sonari in
+Codex's plugin manager, then use its migrated Sonari install/doctor/status/uninstall
+skills or the shared `sonari` CLI. `sonari install` enables the native hooks feature
+only when the Sonari Codex plugin is already enabled. It does not enable the plugin,
+change hook trust, install global hooks, or replace `notify`. Normal Codex hook trust
+remains your control. Claude-only installations remain supported.
+
+After a plugin or runtime upgrade, run `sonari install` and restart the coding-agent
+CLI so its hook commands and the copied daemon runtime agree. Setup waits up to ten
+seconds for the running daemon's capabilities before reporting its health.
+
+Codex commentary and final replies are read from the exact native transcript attached
+to each session. Native questions, plans, tool announcements and permission prompts
+join the same session queue. Shared speech controls, session navigation and catch-up
+work across both harnesses; mixed sessions announce their harness name. A missing or
+unreadable transcript is capture degradation, not evidence that the terminal died.
+A permission-hook failure leaves Codex's native prompt available and never auto-allows.
+
+Catch-up pins the selected session's observed model and Codex auth root together.
+Its isolated narrator uses a verified CLI build, bundled model validation, subscription
+credentials, and a profile with tools, hooks and plugins disabled. Missing attachment,
+model or safe narrator support falls back to a local last-line digest. Setting
+`summarizer` to `off` preserves that digest-only behavior; `summary_model` continues
+to configure Claude summaries only. This candidate does not cover Codex desktop or
+generic headless stream capture. The owner's Escape interruption-audio choice remains
+pending; this candidate does not settle it.
 
 ### Development
 

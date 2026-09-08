@@ -306,3 +306,20 @@ def test_daemon_preserves_captured_unknown_provenance_after_live_source_adoption
     # A later live identity must not authorize an earlier unknown-source slice.
     assert daemon._summarizer(native, source=captured) is None
     assert isinstance(daemon._summarizer(native), ClaudeCliSummarizer)
+
+
+def test_codex_selection_requires_matching_attached_source(tmp_path):
+    from types import SimpleNamespace
+    from sonari.summarizer import select_summarizer
+    from sonari.sessions import SessionSource
+    from sonari.codex_summarizer import CodexCliSummarizer
+    source = SessionSource('codex', 'native', model='gpt-6-astra')
+    context = SimpleNamespace(native_session_id='native', model='gpt-6-astra',
+                              codex_home=str(tmp_path), transcript_path='/exact/session')
+    adapter = select_summarizer({'summarizer': 'claude'}, source=source, codex_context=context)
+    assert isinstance(adapter, CodexCliSummarizer)
+    assert adapter._model == source.model and adapter._codex_home == str(tmp_path)
+    assert select_summarizer({'summarizer': 'off'}, source=source, codex_context=context) is None
+    assert select_summarizer({}, source=source) is None
+    context.model = 'other'
+    assert select_summarizer({}, source=source, codex_context=context) is None

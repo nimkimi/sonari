@@ -248,3 +248,36 @@ def test_catchup_captures_target_source_model_before_worker_and_later_focus_chan
     workers[0]()
     assert calls == [captured] and calls[0].model == "opus"
     assert "Original slice." in fake.calls[0] and "Later content." not in fake.calls[0]
+
+
+def test_codex_catchup_captures_attachment_model_and_auth_root_before_worker(monkeypatch, tmp_path):
+    from types import SimpleNamespace
+    import sonari.codex_summarizer as module
+    import sonari.daemon.features.catchup as catchup
+    daemon, _, _, sessions, config = make_daemon(foreground=None)
+    sid = '11111111-1111-4111-8111-111111111111'
+    claude = sessions.bind_source('claude', sid, cwd='/x/repo', model='opus')
+    codex = sessions.bind_source('codex', sid, cwd='/x/repo', model='gpt-6-astra')
+    sessions.focus(codex)
+    sessions.set_speaker(claude)
+    config['summarizer'] = 'claude'
+    context = SimpleNamespace(native_session_id=sid, model='gpt-6-astra',
+                              codex_home=str(tmp_path), transcript_path='/exact/native')
+    daemon.codex = SimpleNamespace(source_context=lambda session: context if session == codex else None)
+    workers, captured = [], []
+    class DeferredThread:
+        def __init__(self, target, daemon): self.target = target
+        def start(self): workers.append(self.target)
+    monkeypatch.setattr(catchup.threading,'Thread',DeferredThread)
+    def summarize(self, text, **kwargs):
+        captured.append((self._model,self._codex_home,text))
+        return SummarizeResult.ok('Correct session.')
+    monkeypatch.setattr(module.CodexCliSummarizer,'summarize',summarize)
+    daemon.history.record(codex,'prose','Original slice.')
+    daemon.handle_message(_catch_up(claude))
+    context.model = 'other'
+    context.codex_home = '/wrong'
+    sessions.focus(claude)
+    workers[0]()
+    assert captured[0][:2] == ('gpt-6-astra', str(tmp_path))
+    assert 'Original slice.' in captured[0][2]

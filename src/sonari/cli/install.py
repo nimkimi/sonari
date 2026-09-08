@@ -5,6 +5,7 @@ import json
 import os
 import shutil
 import sys
+import time
 
 from sonari import paths
 from sonari import keymap
@@ -133,9 +134,29 @@ def _install_body() -> int:
     except Exception:  # noqa: BLE001 - voice check must never break install
         pass
 
+    # Native Codex config is changed only for an already-enabled Sonari plugin.
+    from sonari.codex_setup import configure_codex
+    codex_ok, codex_detail = configure_codex()
+    print(codex_detail)
+    if not codex_ok:
+        return 1
+
     # 8. OS-specific next steps.
     sup.post_install_notes()
     return 0
+
+
+def wait_for_daemon(*, clock=time.monotonic, sleep=time.sleep, timeout=10.0):
+    """Wait for this runtime's capabilities, bounded even during startup."""
+    from sonari import client
+    deadline = clock() + min(10.0, max(0.0, timeout))
+    while clock() < deadline:
+        if client.supports_hooks("codex", timeout=min(0.5, deadline-clock())):
+            return clock() < deadline
+        remaining = deadline-clock()
+        if remaining > 0:
+            sleep(min(0.1, remaining))
+    return False
 
 
 def install() -> int:
@@ -149,11 +170,15 @@ def install() -> int:
     policy, so the printed/spoken summary here and `sonari doctor` can never
     drift apart (spec §8)."""
     rc = _install_body()
+    ready = wait_for_daemon() if rc == 0 else None
     import argparse
     from sonari.cli import voiceout
     from sonari.cli.doctor import doctor, should_speak
     from sonari.cli.verdict import verdict
     rows = doctor()
+    if ready is False:
+        rows.append(("daemon startup", False, "compatible daemon did not become ready within 10 seconds"))
+        rc = 1
     for check, ok, detail in rows:
         print("[{0}] {1}: {2}".format("ok " if ok else "FAIL", check, detail))
     if should_speak(argparse.Namespace(speak=False, quiet=False)):

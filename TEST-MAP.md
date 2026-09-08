@@ -1,5 +1,12 @@
 # TEST-MAP — Sonari suite, post test-integrity audit
 
+Packaging child-process isolation follow-up: the existing doctor shim test in
+`test_bin_sonari.py` now supplies an inert Codex executable on the child's PATH.
+The in-process Codex discovery monkeypatch cannot cross that subprocess boundary.
+All prior exit-code/output assertions remain unchanged; this is explicitly
+marked characterization. Five shim tests pass with empty inspected disposable
+HOME and CODEX_HOME. Evidence: `/private/tmp/sonari-packaging-fixes-20260908/child-doctor-isolation.log`.
+
 Scope: the **surviving suite** — `bd9a5c2` (the Receipts merge HEAD) with the three audit
 branches applied: `audit/p3-fixture-honesty` (fixture honesty), `audit/p4-cleanups` (cull +
 consolidate), `audit/p4b-pins` (survivor pins). These three branches are still separate at the
@@ -552,3 +559,65 @@ Their exact mutant failures supply the depth proof. Every test run used a fresh
 disposable HOME, empty inspected residue, disabled/cleared bytecode and inert
 backends. Per-ID evidence and limitations are in
 `docs/superpowers/reviews/2026-09-08-routing-mutation-gap-closeout.md`.
+
+
+### 2026-09-08 native Codex packaging and setup
+
+Existing hook/bin, client, manifest, install-summary, CLI doctor and catch-up owners
+are extended. The legacy pure Claude mapper and its original expected messages stay
+unchanged; `typed_claude_event` adds source metadata at the emitting boundary, including
+the first foreground message. Native bin tests cover exact pre-start stat watermarks,
+explicit source despite inherited Claude variables, missing files, synchronous ACK
+waits, permission allow/deny/null/timeout stdout, capture naming and malformed arguments.
+Client tests own the old/partial capability fallback. Native manifest structure stays
+in `test_hooks_json`; migrated command files remain part of that contract.
+
+New owner `test_codex_setup.py` covers the small supported-CLI configuration boundary:
+installed/enabled listing, effective features, hooks-only enablement, optional absent
+or unverifiable CLI, and refusal to enable disabled plugins. No live CLI is discovered
+by tests: the conftest seam disables default discovery; these tests inject a runner.
+`test_install_summary` owns bounded clock/sleep readiness and one final verdict after
+the wait. `test_cli_doctor` distinguishes old-but-reachable daemons, Codex-only and
+Claude-only installations, optional unverified Codex, and capture degradation without
+claiming terminal death. `test_catchup_press` freezes Codex model/auth-root before a
+deferred worker while Claude owns the voice.
+
+Test tamper audit: original behavioral assertions are retained. The existing subprocess
+hook helper now accepts an argv list as well as its old single event; its fake client
+adds an explicit capability seam. `test_cli_install` stubs readiness in its existing
+install-mechanics fixture because the dedicated summary owner drives readiness. Global
+test discovery of Codex is disabled so install/doctor regressions never touch real
+configuration. Version expectations move together to the candidate 0.13.0.
+
+TDD evidence: initial new source/envelope tests failed on missing metadata and absent
+Codex emissions; native manifest and narrator selection failed before wiring; setup,
+readiness and old-daemon doctor tests failed before their implementation. The optional
+unverified-Codex tests subsequently caught and closed a Claude-only startup regression.
+Focused combined cluster: **163 passed**. Separate client socket owner: **3 passed**
+outside the network sandbox under disposable HOME/CODEX_HOME (the first sandboxed run
+could not bind loopback). Install/doctor regression cluster: **92 passed** before the
+final additive optional-harness fixes. HOME residue and bytecode inspections were empty.
+The controller owns independent review, full suite, base red probes, mutation gates,
+native plugin execution/command migration verification and final installation.
+
+Packaging review corrections extend the existing client, install-summary and doctor
+owners. The socket fake advances a shared monotonic clock while obeying each socket
+timeout; real transport authentication, request framing and reply parsing remain in
+the drive. Four deadline cases cover cumulative connect/auth/request/receive work and
+dribbling replies; on-time capability and 120-second permission replies retain their
+success paths. Startup rejects late success and bounds the real capability exchange.
+Doctor cases cover absent, failed and malformed capture status, exact boolean/count
+types, valid idle, active counts and initial degraded capture with zero attachments.
+
+Review test audit: the Codex-only doctor fixture now includes a valid idle status;
+all its prior assertions remain. The global isolation fixture tolerates only the exact
+absence of `sonari.codex_setup`, so source-only base probes reach feature behavior.
+An isolated baseline selection now has two feature failures (missing typed Claude
+entrypoint and no explicit Codex emission), one unchanged hook pass and no fixture
+errors; the same selection passes all three on head. Deadline TDD produced six
+behavioral failures before the fix; doctor TDD produced thirteen. Green verification:
+50 client/transport/readiness/bin regressions and 87 doctor/setup/install regressions.
+Local socket tests passed after the sandbox's bind restriction was lifted. Every run
+used fresh disposable HOME/CODEX_HOME with empty residue and no bytecode. Retained
+logs and runner: `/private/tmp/sonari-packaging-fixes-20260908/`. The controller still
+owns final independent delta review, house red/mutation/full gates and native integration.

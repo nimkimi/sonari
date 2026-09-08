@@ -387,3 +387,12 @@ def test_decision_earcons_carry_the_session():
     msgs = handle_event("Notification", {"session_id": "s1",
                                          "notification_type": "permission_prompt"})
     assert msgs[0] == {"v": 1, "type": "earcon", "kind": "permission", "session": "s1"}
+
+
+def test_claude_source_metadata_including_first_foreground():
+    from sonari.hooks_entry import typed_claude_event
+    for event in ('SessionStart', 'UserPromptSubmit', 'MessageDisplay'):
+        msgs = typed_claude_event(event, {'session_id': 'native', 'model': 'opus'})
+        assert msgs
+        assert all(m.get('agent') == 'claude' and m.get('native_session_id') == 'native'
+                   and m.get('model') == 'opus' for m in msgs)

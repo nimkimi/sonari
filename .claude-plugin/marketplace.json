@@ -1,7 +1,7 @@
 {
   "$schema": "https://anthropic.com/claude-code/marketplace.schema.json",
   "name": "sonari",
-  "description": "Sonari — an eyes-free cockpit for Claude Code (accessibility: blind and low-vision developers)",
+  "description": "Sonari — an eyes-free cockpit for Claude Code and Codex CLI (accessibility: blind and low-vision developers)",
   "owner": {
     "name": "Nima Hakimi",
     "email": "hakimi.nima1@gmail.com"
@@ -9,8 +9,8 @@
   "plugins": [
     {
       "name": "sonari",
-      "version": "0.12.1",
-      "description": "Eyes-free cockpit for Claude Code (macOS): every session narrated in order and restart-safe, per-decision sounds, answer-by-number, global hotkeys to jump between sessions, and a catch-up summary of what you missed.",
+      "version": "0.13.0",
+      "description": "Eyes-free cockpit for Claude Code and Codex CLI (macOS): every session narrated in order and restart-safe, per-decision sounds, answer-by-number, global hotkeys to jump between sessions, and a catch-up summary of what you missed.",
       "author": {
         "name": "Nima Hakimi"
       },
