@@ -490,3 +490,22 @@ session announce: **342 passed in 1.57 seconds**. Disposable HOME residue was em
 checkout bytecode caches were cleared before/after. `git diff --check` passed.
 Full suite, house base-red probe, diff-scoped mutation, independent review and real
 native integration remain assigned to the parent integration controller.
+
+### Codex coordinator — independent review delta
+
+The reviewer’s four deterministic failures were reproduced against `4467991`.
+Existing coordinator/reader owners gain guarded-entry deadline tests for valid and
+invalid capture stat, SessionEnd completion-publication ordering, future watermark
+shrink before/after a bounded read, and preservation of older-watermark behavior.
+Existing `test_voice_state_submit.py` and `test_persistence.py` own native deferred
+resume/restore announcements after reset; neither path allocates a second history
+turn or repeats a duplicate Submit announcement. All prior assertions remain.
+
+Corrections: `57cd213`, `6f2f5b4`, `ea7bd58`, `cf3b886`. Final focused verification
+with the four unchanged reviewer probes: **197 passed in 6.96 seconds**, empty
+disposable HOME residue, bytecode disabled/cleared, clean `git diff --check`.
+The exact external probe contents were temporarily copied beneath `tests/` so the
+owning conftest’s isolation applied, then removed. An earlier external-path run
+also passed 197 but created `.sonari/keepalive.wav` only in its disposable HOME;
+that residue was inspected before cleanup and is not claimed as an empty run.
+Parent owns independent delta review and integration full/red/mutation gates.

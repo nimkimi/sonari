@@ -93,3 +93,34 @@ All tests used disposable child HOME and inert backends, with bytecode disabled
 and checkout caches cleared before/after. HOME residue was empty before cleanup.
 `git diff --check` passed. Parent owns final full suite, base-red, mutation,
 independent review, native binary integration and packaging/installation gates.
+
+## Independent review corrections
+
+All four independently reported failures reproduced against `4467991` and now
+have permanent regression coverage in their owning clusters:
+
+- `57cd213`: guarded native dispatch schedules directly before acquiring the host
+  transaction. The registration deadline starts at `submit_hook` entry; invalid
+  capture-stat degradation runs on the worker. Both valid and invalid permission
+  requests return fallback within a 50 ms budget while the host lock remains held
+  for the test’s 200 ms observation, with no pending ask appearing after release.
+- `6f2f5b4`: the actively completing SessionEnd job is excluded from its own lifecycle
+  cancellation. Its ACK publishes after lifecycle returns; queued/in-flight other
+  work still invalidates normally. A deterministic pause after removal proves no
+  premature fallback completion.
+- `ea7bd58`: current file size must cover a future capture watermark before and after
+  the bounded read. A shrink above the committed cursor can no longer masquerade
+  as a completed barrier. An older hook watermark remains a no-op without rewind.
+- `cf3b886`: native Submit and existing FLUSH share `finish_prompt_reset` for deferred
+  resume and restore cues. Native state publication still assigns the history turn
+  once; duplicate Submit preserves arrived speech and does not repeat these cues.
+
+Final review-delta verification: **197 passed in 6.96 seconds**, including the
+four unchanged external reviewer probes and the affected deadline, reader,
+permission, persistence, voice-state and control-cue owners. Probe contents were
+copied temporarily under the suite’s `tests/` isolation scope and removed afterward.
+Disposable HOME residue was empty; bytecode was disabled/cleared; diff check clean.
+An earlier run using the probe’s external path passed too but generated a
+keepalive WAV in its disposable HOME because that path bypassed suite-scoped
+isolation. That residue was inspected before cleanup; no live HOME was touched.
+Independent delta review and final integration gates remain with the parent.
