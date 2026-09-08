@@ -181,4 +181,22 @@ unchanged behavior. Independent review passed193 cases, including28 independent
 JSON edge cases; six expected diagnostic base failures reproduced. All58
 pre-existing test functions and assertions remain unchanged. Review evidence:
 `/private/tmp/sonari-restore-health-independent-u01_1toz/final-review.json`.
-Version0.13.1 metadata is prepared; house gate and patch installation are pending.
+Version0.13.1 metadata and final test delta `8606964` are independently reviewed
+clean. The five authoritative version surfaces agree; all35 prior assertions in
+the two final test owners remain, plus one added diagnostic-prefix assertion.
+Root seven-owner verification:223 passed0.95s. Independent selection:175 passed
+0.84s (`/private/tmp/sonari-release-delta-independent-yydxv072/final-review.json`).
+
+Health house gate `8a092ff`→`3d2b2bb`: one genuine base-failing test file plus one
+declared characterization file; no hollow files. Mutation cohort10:9 initial
+kills, one diagnostic-prefix survivor. Exact saved survivor2 with the final
+additive assertion fails behaviorally; effective10 killed, no survivors/timeouts.
+Evidence: `/private/tmp/sonari-restore-health-gates-20260908/final-dispositions.json`.
+Initial wrapper exit expectation and patch strip-level mistakes are retained;
+they applied no product change and are not counted as test failures or kills.
+All disposable homes remained empty and bytecode absent. Patch installation is
+the remaining step; preserve the original400-entry backup and make a new one.
+
+The first installation's protected-file audit confirms original Codex auth,
+Codex configuration (including notify/native trust), global hooks, Claude
+settings, voice environment configuration, hotkey map and helper hashes unchanged.

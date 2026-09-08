@@ -913,5 +913,8 @@ cosmetic diagnostic-prefix mutation. An additive assertion now protects the
 reported unsupported value and prefix. `test_manifests.py` updates only its
 version constant to0.13.1; all pre-existing assertions remain unchanged. The
 seven affected release owners pass223 cases in0.95s, with empty disposable homes
-and no bytecode (`sonari-patch-release-check-k6q1bxmd`). Exact mutation replay
-and release-diff independent review remain pending.
+and no bytecode (`sonari-patch-release-check-k6q1bxmd`). Exact saved mutation2 now fails the added prefix assertion: effective10/10
+killed, no survivor/timeout. Independent final metadata/test audit is clean;
+all35 previous assertions in the final two owners remain. Independent175 owner
+cases passed in0.84s. Evidence: `sonari-restore-health-gates-20260908/` and
+`sonari-release-delta-independent-yydxv072/`.
