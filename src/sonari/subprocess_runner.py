@@ -102,22 +102,28 @@ def run_process(argv, *, input_bytes, cwd, env, deadline, cancel=None,
     helpers = [threading.Thread(target=drain, args=(proc.stdout, 0), daemon=True),
                threading.Thread(target=drain, args=(proc.stderr, 1), daemon=True),
                threading.Thread(target=feed, daemon=True)]
+    def failure_reason():
+        if cancel is not None and cancel.is_set():
+            return "cancel"
+        if overflow.is_set():
+            return "overflow"
+        if io_error.is_set():
+            return "error"
+        if time.monotonic() >= deadline:
+            return "timeout"
+        return ""
+
     reason = ""
     try:
         for helper in helpers:
             helper.start()
         while True:
-            if cancel is not None and cancel.is_set():
-                reason = "cancel"
-            elif overflow.is_set():
-                reason = "overflow"
-            elif io_error.is_set():
-                reason = "error"
-            elif time.monotonic() >= deadline:
-                reason = "timeout"
-            if reason:
-                break
-            if proc.poll() is not None and not any(t.is_alive() for t in helpers):
+            # Observe child/helper completion FIRST. is_alive synchronizes with
+            # thread termination, so a completed helper's final error/overflow
+            # cannot arrive after the checks that authorize success below.
+            completed = proc.poll() is not None and not any(t.is_alive() for t in helpers)
+            reason = failure_reason()
+            if reason or completed:
                 break
             time.sleep(min(.01, max(0, deadline-time.monotonic())))
     finally:
@@ -137,8 +143,9 @@ def run_process(argv, *, input_bytes, cwd, env, deadline, cancel=None,
                 pipe.close()
             except (OSError, ValueError):
                 pass
-    if cancel is not None and cancel.is_set():
-        reason = "cancel"
+    final_reason = failure_reason()
+    if final_reason == "cancel" or not reason:
+        reason = final_reason
     with lock:
         return ProcessResult(not reason, bytes(chunks[0]), bytes(chunks[1]),
                              proc.returncode, reason)

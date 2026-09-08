@@ -114,3 +114,62 @@ def test_cancellation_during_reap_cannot_publish_success(tmp_path):
 def test_child_that_closes_stdin_before_full_slice_cannot_claim_success(tmp_path):
     result=run_child(tmp_path,"import os; os.close(0); print('partial answer')",text=b'x'*120000)
     assert not result.completed and result.reason=="error"
+
+
+@pytest.mark.parametrize("failure", ["overflow", "input", "read", "deadline"])
+def test_poll_releases_final_io_failure_before_reporting_exit(tmp_path, monkeypatch, failure):
+    """poll crosses the completion boundary only after every helper has exited."""
+    import io
+    from types import SimpleNamespace
+    import sonari.subprocess_runner as runner
+
+    release = threading.Event()
+    helpers = []
+    now = [0.0]
+    real_thread = threading.Thread
+    def thread(*args, **kwargs):
+        helper = real_thread(*args, **kwargs)
+        helpers.append(helper)
+        return helper
+    monkeypatch.setattr(runner.threading, "Thread", thread)
+    monkeypatch.setattr(runner, "time", SimpleNamespace(monotonic=lambda: now[0]))
+    signals = []
+    monkeypatch.setattr(runner, "_signal_group", lambda proc, force=False: signals.append(force))
+
+    class Output(io.BytesIO):
+        def read(self, size=-1):
+            assert release.wait(1), "poll did not release the drain"
+            if failure == "read":
+                raise OSError("synthetic read failure")
+            return super().read(size)
+
+    class Input(io.BytesIO):
+        def write(self, data):
+            assert release.wait(1), "poll did not release the writer"
+            if failure == "input":
+                raise BrokenPipeError("synthetic incomplete input")
+            return super().write(data)
+
+    class Proc:
+        pid = 4242
+        returncode = 0
+        stdin = Input()
+        stdout = Output(b"x"*32 if failure == "overflow" else b"answer")
+        stderr = io.BytesIO()
+        def poll(self):
+            release.set()
+            for helper in helpers:
+                helper.join(1)
+                assert not helper.is_alive(), "helper did not finish at the barrier"
+            if failure == "deadline":
+                now[0] = 5.0
+            return 0
+        def wait(self, timeout=None):
+            return 0
+
+    result = runner.run_process(["inert"], input_bytes=b"whole slice", cwd=str(tmp_path),
+        env={}, deadline=5, max_output_bytes=8, popen=lambda *args, **kwargs: Proc())
+    assert not result.completed
+    assert result.reason == {"overflow":"overflow", "input":"error", "read":"error", "deadline":"timeout"}[failure]
+    assert len(result.stdout)+len(result.stderr) <= 8
+    assert signals == [False, True]
