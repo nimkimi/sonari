@@ -310,3 +310,15 @@ def test_codex_selection_requires_matching_attached_source(tmp_path):
     assert select_summarizer({}, source=source) is None
     context.model = 'other'
     assert select_summarizer({}, source=source, codex_context=context) is None
+
+
+def test_explicit_unknown_source_snapshot_cannot_adopt_later_claude_identity():
+    from tests.daemon_helpers import make_daemon
+    daemon, _, _, sessions, config = make_daemon(foreground=None)
+    native = '22222222-2222-4222-8222-222222222222'
+    sessions.register(native,cwd='/work/project')
+    captured = sessions.source(native)
+    sessions.bind_source('claude',native,cwd='/work/project')
+    config['summarizer'] = 'claude'
+    assert daemon._summarizer(native,source=captured) is None
+    assert isinstance(daemon._summarizer(native),ClaudeCliSummarizer)

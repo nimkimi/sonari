@@ -629,3 +629,28 @@ def test_valid_attached_codex_capture_reports_counts():
     row = _as_dict(_run(patches))['Codex capture']
     assert row[0] is True
     assert '2 transcripts attached' in row[1] and '1 readers active' in row[1]
+
+
+def test_doctor_negotiates_both_capabilities_for_enabled_codex():
+    def send(msg, **kwargs):
+        reply = {'ok': True, 'codex': {'degraded':False,'attached':0,'active':0}}
+        if msg.get('capabilities') is True:
+            reply['capabilities'] = {'session_source':1,'codex_transcript':1}
+        return reply
+    _, patches = _patches()
+    patches[3] = mock.patch('sonari.client.send',side_effect=send)
+    patches.append(mock.patch('sonari.codex_setup.inspect_codex',return_value=('enabled','enabled')))
+    assert _as_dict(_run(patches))['hook compatibility'][0] is True
+
+
+@pytest.mark.parametrize('codex,claude,codex_ok,claude_ok', [
+    ('disabled',True,True,True), ('absent',False,True,False),
+    ('unknown',False,False,False), ('hooks_disabled',True,False,True),
+])
+def test_optional_harness_health_requires_an_enabled_integration(codex,claude,codex_ok,claude_ok):
+    _, patches = _patches()
+    patches += [mock.patch('sonari.codex_setup.inspect_codex',return_value=(codex,'configuration detail')),
+                mock.patch('sonari.cli.doctor._claude_plugin_row',return_value=('Claude Code plugin',claude,'plugin detail'))]
+    rows = _as_dict(_run(patches))
+    assert rows['Codex CLI plugin'][0] is codex_ok
+    assert rows['Claude Code plugin'][0] is claude_ok
