@@ -2,7 +2,7 @@
 import threading
 import time
 import pytest
-from daemon_helpers import make_daemon
+from tests.daemon_helpers import make_daemon
 from test_codex_reader import SID, TURN, append, capture, line, rollout
 
 TURN2 = '33333333-3333-4333-8333-333333333333'

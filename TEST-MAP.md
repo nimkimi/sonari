@@ -771,3 +771,12 @@ attachment now seeds a cloned mapper before the capture commit even when duplica
 Submit emits no turn start. Two coordinator cases preserve queued speech/history
 and prove replacement metadata wins without a new hook model, while an explicit
 new hook model still wins. Pre-fix: 1 failed / 1 passed (`test-fhfe95xe`).
+
+### Integrated receipt and protocol owner coherence
+
+Coordinator/persistence imports now use `tests.daemon_helpers` consistently so
+all fake speakers share the receipt registry. Both existing protocol inventories
+add the supported `CODEX_HOOK: codex_hook` entry. Tamper audit: import qualification
+only in existing coordinator/persistence tests; two expected dictionaries gain one
+supported key each. All old exact-equality, uniqueness and receipt assertions stay.
+Final mutation owner verification includes receipt and protocol owners.
