@@ -2,16 +2,16 @@
 
 This bounded follow-up extends the three existing TEST-MAP owners. Production source is unchanged from `33c4be1`; no live install, configuration, auth, model execution, or network operation occurred.
 
-- Focused suite: **93 passed**, up from 53: Codex 23 → 49, runner 13 → 23, Claude 17 → 21. All original test files are exact preserved prefixes; **40 added cases, zero existing assertions changed or removed**.
-- Every original survivor/suspicious patch was replayed once in a new disposable worktree, with narrowly targeted replays for JWT padding, deadline/model validation and buffered-input follow-up. Exact results: **88 killed, 52 survived with individual dispositions, 2 confirmed hard timeouts**. All four original suspicious IDs were killed. This is a replay result, not a claim that the root's final house gate has run.
-- The original population was 336 killed, 136 survived, 4 suspicious, 2 timeouts. Of the 140 survivor/suspicious patches, 88 now fail and 52 remain. The two timeout patches are separately confirmed, not counted as ordinary assertion kills.
+- Focused suite: **97 passed**, up from 53: Codex 23 → 50, runner 13 → 26, Claude 17 → 21. All original test files are exact preserved prefixes; **44 added cases, zero existing assertions changed or removed**.
+- Every original survivor/suspicious patch was replayed in a new disposable worktree, with targeted follow-ups for JWT padding, deadline/model validation, buffered input and the independent-review findings below. Exact results: **92 killed, 48 survived with individual dispositions, 2 confirmed hard timeouts**. All four original suspicious IDs were killed. This is a replay result, not a claim that the root's final house gate has run.
+- The original population was 336 killed, 136 survived, 4 suspicious, 2 timeouts. Of the 140 survivor/suspicious patches, 92 now fail and 48 remain. The two timeout patches are separately confirmed, not counted as ordinary assertion kills.
 - No implementation defect was found in unchanged source. The strongest added coverage includes exact auth/input/output boundaries, UTC age/expiry margins, nonfinite JWT expiry, usable TOML/private-file argv, Windows environment allowlisting, catalog/model failures with plausible partial output, cancellation during cleanup, descendant termination, graceful TERM, prompt forced kill, and a synchronized real closed-stdin case proving small buffered writes cannot claim whole-slice delivery.
-- Real child processes are harmless local Python programs. Every test/helper process that imports Sonari used a fresh disposable HOME and disabled bytecode; checkout caches were cleared before/after, and HOME residue was inspected and empty before cleanup. Fake credentials only. The original gate worktree/cache were not mutated. All mutation applications occurred in `/private/tmp/sonari-narrator-survivor-followup/wt`; its source was restored afterward.
-- Initial broad replays used 90 cases; four narrow auth/deadline replays used 92; the final buffered-input replay and final green suite used 93. No original assertion changed. Root owns the final integrated suite, red-probe, fresh house mutation gate, and independent review.
+- Real child processes are harmless local Python programs. Every test/helper process that imports Sonari used a fresh disposable HOME and disabled bytecode; checkout caches were cleared before/after, and HOME residue was inspected and empty before cleanup. Fake credentials only. The original gate worktree/cache were not mutated. The initial mutation applications occurred in `/private/tmp/sonari-narrator-survivor-followup/wt`, restored afterward. The four independent-review closeout patches used fresh disposable archive checkouts; no production checkout was mutated.
+- Initial broad replays used 90 cases; four narrow auth/deadline replays used 92; the buffered-input replay used 93; independent-review closeout added four cases and the final green suite used 97. No original assertion changed. Root owns the final integrated suite, red-probe, fresh house mutation gate, and independent review.
 
 ## Important remaining limits
 
-The 52 dispositions below are **not all equivalence claims**. Default production compatibility hashes are checked against the approved recorded artifact, while executable tests use real fake-file hashing with an injected fake allowlist. UTC Z normalization has an older-Python coverage limitation. The three daemon-thread flag mutants retain an explicit abnormal-I/O shutdown limitation. The cleanup join mutant increases only the pathological helper-join allowance (0.6 → 3.6 seconds total); it is bounded but not equal latency. These source protections remain unchanged for root review.
+The 48 remaining dispositions below are **not all equivalence claims**. Default production compatibility hashes are checked against the approved recorded artifact, while executable tests use real fake-file hashing with an injected fake allowlist. ID93 and the three daemon-thread flag mutants are now assertion-killed by the independent-review closeout. The cleanup join mutant increases only the pathological helper-join allowance (0.6 → 3.6 seconds total); it is bounded but not equal latency. These source protections remain unchanged for root review.
 
 Failure-reason text is diagnostic: the consumer uses `ok`/`text` to select the full pinned digest, while `reason` is written only to stderr in `daemon/features/catchup.py:134-139`. No tests were added merely to kill private exception-message or annotation changes.
 
@@ -19,11 +19,44 @@ Failure-reason text is diagnostic: the consumer uses `ok`/`text` to select the f
 
 Original timeout #421 removes the helper list and reaches unbounded `proc.wait()` before I/O can be fed/drained. #439 turns the loop's break into continue and cannot leave after completion or deadline. Both exceeded an independent 15-second cap, then a focused 4-second cap on the first runner test whose deadline is 2 seconds. One-second faulthandler stacks locate the respective wait/loop; `timeout-proof.json` records elapsed time and empty HOME residue. These are real loss-of-boundedness mutants, not noisy suite timing.
 
-Suspicious #54 now fails the first successful Codex summary after its 5-second budget expires. #432 and #437 fail the existing bounded cleanup test after approximately 10.37 seconds. #440 fails the existing one-second Claude large-stream success case because its 1.01-second polling interval consumes the budget. Original source passes the full 93-case suite in approximately 3.3 seconds.
+Suspicious #54 now fails the first successful Codex summary after its 5-second budget expires. #432 and #437 fail the existing bounded cleanup test after approximately 10.37 seconds. #440 fails the existing one-second Claude large-stream success case because its 1.01-second polling interval consumes the budget. Original source passes the final 97-case suite in 4.49 seconds.
 
 ## Evidence
 
 Local artifacts: `/private/tmp/sonari-narrator-survivor-followup/` contains `baseline.log`, `results.json`, `results-initial.json`, all `mutant-ID.log` files, `dispositions.json`, the replay helpers, and `timeout-proof-{421,439}.log`/`timeout-proof.json`. Exact patches came from original `mutation-gate.log`; timeout patches were generated from a copied cache, never applied to the evidence checkout.
+
+## Independent-review closeout
+
+Four additive cases close IDs **93, 417, 419 and 420** with no production changes.
+The auth case rejects a fresh timestamp ending in `XXZXX` before any preflight call;
+the exact ID93 mutation incorrectly accepts it even on Python 3.13. Its earlier
+interpreter-only justification was therefore incomplete and has been replaced.
+
+Each shutdown case runs the real runner in an outer interpreter with a real,
+self-limited harmless child. One pipe operation duplicates an actual OS descriptor
+and blocks against a peer held by the pytest parent. This models an independently
+retained helper handle: closing only the public handle cannot release that syscall.
+The test confirms the syscall is still blocked after the runner returns and its
+child has been reaped, then requires the outer interpreter to exit within three
+seconds. Each exact non-daemon mutant holds that interpreter open and fails its
+corresponding stdout, stderr or stdin case. The parent releases its pipe peer and
+reaps the outer process even on this failure path; only its owned direct outer
+process may receive a fallback kill. No detached descendants are created.
+
+The initial same-descriptor FileIO attempt did not create a lingering operation on
+macOS and did not kill these mutants; it was replaced by the duplicated OS-handle
+drive with an explicit still-blocked assertion. No tests inspect the daemon flag.
+Fresh final verification: **97 passed in 4.49s**; ID93 **1 failed**; each shutdown
+mutant **1 failed, 2 passed** at the expected interpreter-exit assertion. All test
+processes use disposable HOME/CODEX_HOME, disabled bytecode and inspected empty
+residue. The prior 7273660 test files remain exact prefixes; zero old assertions
+were changed. Combined original population: **428 assertion kills, 48 individually
+disposed survivors, 2 confirmed hard timeouts** (478 total).
+
+Closeout evidence: `/private/tmp/sonari-narrator-shutdown-closeout/` contains `run.py`,
+exact `mutant-ID.patch` files, `ID.log`/`ID.json`, `green.log`/`green.json`, and merged
+`dispositions.json`/`results.json` retaining prior log references. Original evidence
+is untouched. Root owns independent delta review and final house/integration gates.
 
 ## Per-ID disposition
 
@@ -54,7 +87,7 @@ Each row references `mutant-ID.log` in that artifact directory. `bad_survived` m
 | 80 | bad_survived | Survived | Private ValueError wording only. summarize catches the same exception class and returns the same failed result; the exception text is never propagated or spoken. |
 | 87 | bad_survived | Survived | Private ValueError wording only. summarize catches the same exception class and returns the same failed result; the exception text is never propagated or spoken. |
 | 92 | bad_survived | Survived | Private ValueError wording only. summarize catches the same exception class and returns the same failed result; the exception text is never propagated or spoken. |
-| 93 | bad_survived | Survived | Interpreter-limited equivalence: Python 3.13 used here accepts terminal Z in datetime.fromisoformat, so omitting explicit normalization still parses the same UTC time. This is NOT a cross-version equivalence claim; Python 3.9/3.10 compatibility of this mutation was not exercised. Original normalization is preserved. |
+| 93 | bad_survived | Killed | tests/test_codex_summarizer.py::test_malformed_refresh_timezone_is_rejected_before_preflight; 1 failed; exact mutation accepts malformed XXZXX timezone on current Python. Evidence: `/private/tmp/sonari-narrator-shutdown-closeout/93.log`. |
 | 94 | bad_survived | Killed | tests/test_codex_summarizer.py::test_access_expiry_margin_and_nonfinite_claims[{"exp":1788869161}-True]; 1 failed, 31 passed in 0.19s |
 | 99 | bad_survived | Killed | tests/test_codex_summarizer.py::test_refresh_age_boundaries_use_fixed_utc_clock[-60.5-False]; 1 failed, 27 passed in 0.18s |
 | 100 | bad_survived | Killed | tests/test_codex_summarizer.py::test_refresh_age_boundaries_use_fixed_utc_clock[-60-True]; 1 failed, 26 passed in 0.18s |
@@ -149,9 +182,9 @@ Each row references `mutant-ID.log` in that artifact directory. `bad_survived` m
 | 409 | bad_survived | Survived | After output overflow, continue drains until controller cleanup instead of exiting that helper immediately. overflow remains set, remaining is zero, retained output stays capped, and controller terminates/reaps on its next poll. No partial success or output growth becomes possible. |
 | 411 | bad_survived | Survived | Pipe chunk size 8192 to 8193 only. Total input/output budgets and observed whole-byte contents remain unchanged; reads/writes still occur in separate helpers and cancellation/deadline remains on the controller. No exact per-read/write quantum was approved. |
 | 414 | bad_survived | Survived | Defensive zero-write path only. A blocking nonempty subprocess stdin pipe writes a positive count or raises (including BrokenPipeError); it does not return zero. With an injected zero-returning stream, io_error remains set and controller still fails/kills; the changed helper exit path is outside the concrete blocking-pipe contract. |
-| 417 | bad_survived | Survived | Shutdown fallback limitation, NOT general equivalence: only the helper daemon flag changes. In the supported macOS tests, owned process groups are killed/reaped and every pipe helper exits, so interpreter daemon status is not observed. An escaped descendant or uninterruptible/nonstandard pipe could make non-daemon helpers hold interpreter exit; that scenario was not tested or waived as safe. Original daemon=True protection is unchanged; root review must retain this explicit limitation. |
-| 419 | bad_survived | Survived | Shutdown fallback limitation, NOT general equivalence: only the helper daemon flag changes. In the supported macOS tests, owned process groups are killed/reaped and every pipe helper exits, so interpreter daemon status is not observed. An escaped descendant or uninterruptible/nonstandard pipe could make non-daemon helpers hold interpreter exit; that scenario was not tested or waived as safe. Original daemon=True protection is unchanged; root review must retain this explicit limitation. |
-| 420 | bad_survived | Survived | Shutdown fallback limitation, NOT general equivalence: only the helper daemon flag changes. In the supported macOS tests, owned process groups are killed/reaped and every pipe helper exits, so interpreter daemon status is not observed. An escaped descendant or uninterruptible/nonstandard pipe could make non-daemon helpers hold interpreter exit; that scenario was not tested or waived as safe. Original daemon=True protection is unchanged; root review must retain this explicit limitation. |
+| 417 | bad_survived | Killed | tests/test_subprocess_runner.py::test_lingering_pipe_helper_cannot_hold_outer_interpreter_exit[stdout]; 1 failed, 2 passed; outer interpreter exceeds 3-second exit bound after runner returned and child reaped. Parent releases peer and reaps outer. Evidence: `/private/tmp/sonari-narrator-shutdown-closeout/417.log`. |
+| 419 | bad_survived | Killed | tests/test_subprocess_runner.py::test_lingering_pipe_helper_cannot_hold_outer_interpreter_exit[stderr]; 1 failed, 2 passed; outer interpreter exceeds 3-second exit bound after runner returned and child reaped. Parent releases peer and reaps outer. Evidence: `/private/tmp/sonari-narrator-shutdown-closeout/419.log`. |
+| 420 | bad_survived | Killed | tests/test_subprocess_runner.py::test_lingering_pipe_helper_cannot_hold_outer_interpreter_exit[stdin]; 1 failed, 2 passed; outer interpreter exceeds 3-second exit bound after runner returned and child reaped. Parent releases peer and reaps outer. Evidence: `/private/tmp/sonari-narrator-shutdown-closeout/420.log`. |
 | 421 | bad_timeout | Confirmed timeout | Removing helpers blocks in proc.wait with stdin undelivered and output undrained. Independent single-test replay exceeded 4 s despite a 2 s process deadline; faulthandler stack captured. See timeout-proof-421.log and timeout-proof.json. |
 | 430 | bad_survived | Survived | Initial local reason sentinel is overwritten by failure_reason on every entered loop iteration before normal cleanup. Normal and failure return values are unchanged. Exceptions before the first check are not newly introduced by this mutation and are not a supported result path. |
 | 431 | bad_survived | Survived | Initial local reason sentinel is overwritten by failure_reason on every entered loop iteration before normal cleanup. Normal and failure return values are unchanged. Exceptions before the first check are not newly introduced by this mutation and are not a supported result path. |

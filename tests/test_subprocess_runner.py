@@ -292,3 +292,114 @@ def test_closed_child_stdin_cannot_hide_small_slice_in_a_write_buffer(tmp_path):
         "import os,time; os.close(0); print('ready',flush=True); time.sleep(.05); print('partial answer')",
         text=b"whole slice", popen=spawn)
     assert not result.completed and result.reason == "error"
+
+
+@pytest.mark.skipif(os.name != "posix", reason="inherited POSIX pipe shutdown")
+@pytest.mark.parametrize("blocked", ["stdout", "stderr", "stdin"])
+def test_lingering_pipe_helper_cannot_hold_outer_interpreter_exit(tmp_path, blocked):
+    """An owned child is reaped, but an external pipe peer keeps one helper blocked.
+
+    The parent holds the peer until it observes outer interpreter exit. On failure
+    it closes that peer to release the helper before reaping the outer process.
+    No process escapes its owned cleanup boundary; the inner child self-limits too.
+    """
+    from pathlib import Path
+    import textwrap
+
+    outer_home, outer_codex = tmp_path/"outer-home", tmp_path/"outer-codex"
+    inner_home, inner_codex = tmp_path/"inner-home", tmp_path/"inner-codex"
+    for directory in (outer_home, outer_codex, inner_home, inner_codex):
+        directory.mkdir()
+    read_fd, write_fd = os.pipe()
+    if blocked == "stdin":
+        # Fill the real pipe before inheritance so the first helper write blocks.
+        os.set_blocking(write_fd, False)
+        try:
+            while True:
+                os.write(write_fd, b"x"*8192)
+        except BlockingIOError:
+            pass
+        os.set_blocking(write_fd, True)
+    inherited, peer = ((write_fd, read_fd) if blocked == "stdin" else (read_fd, write_fd))
+    code = textwrap.dedent("""
+        import os, subprocess, sys, threading, time
+        from sonari.subprocess_runner import run_process
+        blocked, inherited, inner_home, inner_codex = sys.argv[1:]
+        children = []
+        class LingeringPipe:
+            # Model a helper retaining its own OS handle while the public handle
+            # closes. macOS wakes FileIO blocked on the exact closed descriptor;
+            # a duplicated handle stays blocked on the real external pipe peer.
+            def __init__(self, fd):
+                self.fd = fd
+                self.entered = threading.Event()
+                self.finished = threading.Event()
+            def operation(self, function, argument):
+                held = os.dup(self.fd)
+                self.entered.set()
+                try:
+                    return function(held, argument)
+                finally:
+                    os.close(held)
+                    self.finished.set()
+            def read(self, count): return self.operation(os.read, count)
+            def write(self, data): return self.operation(os.write, data)
+            def close(self):
+                if self.fd is not None:
+                    os.close(self.fd)
+                    self.fd = None
+        pipe = LingeringPipe(int(inherited))
+        def spawn(*args, **kwargs):
+            child = subprocess.Popen(*args, **kwargs)
+            children.append(child)
+            getattr(child, blocked).close()
+            setattr(child, blocked, pipe)
+            return child
+        result = run_process([sys.executable, '-B', '-c', 'import time; time.sleep(2)'],
+            input_bytes=b'whole slice', cwd=os.getcwd(),
+            env={'HOME':inner_home,'CODEX_HOME':inner_codex,'PYTHONDONTWRITEBYTECODE':'1'},
+            deadline=time.monotonic()+.15, popen=spawn)
+        assert not result.completed
+        assert pipe.entered.is_set() and not pipe.finished.is_set(), 'pipe operation did not remain blocked'
+        assert children[0].returncode is not None
+        try:
+            os.waitpid(children[0].pid, os.WNOHANG)
+        except ChildProcessError:
+            pass
+        else:
+            raise AssertionError('runner did not reap its child')
+        print('runner returned and child reaped', flush=True)
+    """)
+    env = {"HOME":str(outer_home), "CODEX_HOME":str(outer_codex),
+           "PYTHONDONTWRITEBYTECODE":"1", "PYTHONPATH":str(Path(__file__).resolve().parents[1]/"src")}
+    outer = None
+    timed_out = False
+    out = err = b""
+    try:
+        outer = subprocess.Popen([sys.executable, "-B", "-c", code, blocked,
+                                  str(inherited), str(inner_home), str(inner_codex)],
+                                 cwd=str(tmp_path), env=env, pass_fds=(inherited,),
+                                 stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                 start_new_session=True)
+        os.close(inherited)
+        inherited = None
+        try:
+            out, err = outer.communicate(timeout=3)
+        except subprocess.TimeoutExpired:
+            timed_out = True
+    finally:
+        if inherited is not None:
+            os.close(inherited)
+        os.close(peer)
+        if outer is not None:
+            try:
+                out, err = outer.communicate(timeout=3)
+            except subprocess.TimeoutExpired:
+                # Only our direct outer process is signalled, never a guessed PID/group.
+                outer.kill()
+                out, err = outer.communicate(timeout=3)
+        for directory in (outer_home, outer_codex, inner_home, inner_codex):
+            assert list(directory.iterdir()) == []
+    assert out == b"runner returned and child reaped\n", err.decode()
+    assert not timed_out, "lingering " + blocked + " helper held interpreter shutdown"
+    assert outer.returncode == 0, err.decode()

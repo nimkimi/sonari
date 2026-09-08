@@ -366,3 +366,13 @@ def test_nonstring_model_is_rejected_before_any_process(tmp_path, monkeypatch):
     adapter, records, _, _ = setup_adapter(tmp_path, monkeypatch, model=123)
     assert not adapter.summarize("slice").is_ok
     assert records == []
+
+
+def test_malformed_refresh_timezone_is_rejected_before_preflight(tmp_path, monkeypatch):
+    stamp = datetime.now(timezone.utc).isoformat().replace("+00:00", "XXZXX")
+    adapter, records, source, before = setup_adapter(
+        tmp_path, monkeypatch, auth=auth_document(last_refresh=stamp))
+    result = adapter.summarize("Whole pinned slice.")
+    assert not result.is_ok and result.text == ""
+    assert records == []
+    assert (source/"auth.json").read_bytes() == before

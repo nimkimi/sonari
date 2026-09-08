@@ -346,3 +346,20 @@ runtime verification: [runtime reassessment](docs/superpowers/reviews/2026-09-07
 *This map reflects the audit's projected merge state, not a committed tree, at the time it was
 written. Regenerate the file-count/test-count header and the mutation table whenever the
 underlying branches change materially.*
+
+
+### 2026-09-08 narrator independent-review closeout
+
+Existing Codex summarizer and process-runner owners gain four cases; all old test
+files remain exact prefixes and production source is unchanged. Malformed `XXZXX`
+refresh timestamps fail before preflight. Three outer-interpreter drives keep a
+real OS-pipe syscall blocked through a duplicated helper descriptor after runner
+cleanup/reap, proving that each lingering stdin/stdout/stderr helper cannot hold
+interpreter shutdown. Parent-held peer release and bounded outer reaping own cleanup.
+
+Exact IDs 93/417/419/420 are assertion-killed, replacing the prior four unresolved
+dispositions. Final narrator owners: 97 passed. Combined original 478-mutant scope:
+428 assertion kills, 48 individually disposed survivors, 2 confirmed hard timeouts.
+No prior assertion changed; every child HOME/CODEX_HOME was disposable and inspected
+empty, with bytecode disabled. The narrator mutation report records exact evidence
+and helper rationale; independent delta review and final house gates remain root-owned.
