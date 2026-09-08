@@ -293,3 +293,16 @@ def test_claude_rejects_oversized_whole_slice_without_spawn():
     fake=_FakePopen(_ok())
     result=ClaudeCliSummarizer(popen=fake,which=lambda n:"/c",env={}).summarize("é"*70000)
     assert not result.is_ok and fake.calls==[]
+
+
+def test_daemon_preserves_captured_unknown_provenance_after_live_source_adoption():
+    from tests.daemon_helpers import make_daemon
+    daemon, _, _, sessions, config = make_daemon(foreground=None)
+    native = '22222222-2222-4222-8222-222222222222'
+    sessions.register(native, cwd='/work/project')
+    captured = sessions.source(native)
+    sessions.bind_source('claude', native, cwd='/work/project')
+    config['summarizer'] = 'claude'
+    # A later live identity must not authorize an earlier unknown-source slice.
+    assert daemon._summarizer(native, source=captured) is None
+    assert isinstance(daemon._summarizer(native), ClaudeCliSummarizer)

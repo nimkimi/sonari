@@ -238,3 +238,25 @@ def test_mixed_source_permission_redirection_names_actual_asker():
     assert any("Codex repo" in text for text in speaker.spoken)
     assert pending["behavior"] is None and not pending["event"].is_set()
     assert "error_misdirected" in speaker.earcons
+
+
+@pytest.mark.parametrize('agent, expected', [
+    # red-probe: characterization — legacy fallback predates routing; exact mutants 12/14 fail it.
+    (None, 'No ask here — another session is asking.'),
+    ('codex', 'No ask here — Codex another session is asking.'),
+])
+def test_misdirected_permission_without_folder_keeps_audible_source_and_fallback(agent, expected):
+    daemon, _, speaker, sessions, _ = make_daemon(foreground=None)
+    sessions.set_foreground('keyboard', cwd='/work/editor')
+    native = '22222222-2222-4222-8222-222222222222'
+    request = {'type': MsgType.PERMISSION_REQUEST, 'session': native,
+               'tool': 'Bash', 'summary': 'Deploy?'}
+    if agent:
+        request['agent'] = agent
+    with daemon._state.transaction():
+        sentinel = daemon.handle_message(request)
+    _dispatch(daemon, {'type': MsgType.ANSWER_PERMISSION, 'behavior': 'allow'})
+    daemon._speak_loop_once()
+    assert speaker.spoken[-1] == expected
+    assert sentinel['pending']['behavior'] is None
+    assert not sentinel['pending']['event'].is_set()
