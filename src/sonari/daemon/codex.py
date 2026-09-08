@@ -304,14 +304,15 @@ class CodexCoordinator:
         return msg
 
     def _seed_metadata(self, attachment, mapper, turn):
-        # Captured bootstrap metadata predates any model already observed through
-        # a hook. Preserve that newer observation when opening its first turn.
+        # Preserve a hook observation only for its matching turn (or the first
+        # turn after SessionStart without an ID). A replacement file may contain
+        # a newer turn whose own metadata supersedes the previous turn's model.
         with self.host._lock:
             model = self.host.sessions.source(attachment.key).model
         for record in attachment.reader.metadata:
             if record['payload'].get('turn_id') == turn:
                 mapper.record(record)
-        if _string(model):
+        if attachment.mapper.current_turn_id in (None, turn) and _string(model):
             mapper.record({'type': 'turn_context', 'payload': {
                 'turn_id': turn, 'model': model}})
 

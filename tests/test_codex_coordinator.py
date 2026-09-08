@@ -628,3 +628,15 @@ def test_model_and_capture_publish_together_after_history_staging(daemon, tmp_pa
     assert daemon.sessions.source(KEY).model == daemon.codex.source_context(KEY).model == 'hook-model'
     assert texts(daemon) == ['Commit with the model.']
     assert captured_source.model == captured_context.model == 'accepted-model'
+
+
+def test_new_attachment_bootstrap_model_replaces_previous_turn_model(daemon, tmp_path):
+    p = rollout(tmp_path)
+    assert daemon.codex.submit_hook(hook(p, model='previous-turn-model')) == {'ok': True}
+    folder = tmp_path / 'replacement'; folder.mkdir()
+    replacement = rollout(folder)
+    append(replacement, line(started(TURN2)) + line({'type': 'turn_context', 'payload': {
+        'turn_id': TURN2, 'model': 'current-turn-model'}}))
+    replacement.replace(p)
+    assert daemon.codex.submit_hook(hook(p, turn=TURN2)) == {'ok': True}
+    assert daemon.sessions.source(KEY).model == daemon.codex.source_context(KEY).model == 'current-turn-model'

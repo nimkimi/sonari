@@ -527,3 +527,14 @@ coordinator, persistence, sessions, summarizer and catch-up press verification:
 **291 passed in 1.91 seconds**. Fresh HOME residue was empty in both runs; bytecode
 was disabled and checkout caches cleared. Parent owns independent delta review,
 mutation gates and the real packaged-hook narrator-selection replay.
+
+### Codex coordinator — replacement-file model precedence review
+
+Independent review adds one case to the existing coordinator owner: same-path,
+new-inode capture opens a newer turn with a model in bootstrap metadata while the
+Submit hook omits model. The prior turn's hook observation must not win. The new
+case failed on `b2980d8`; after matching preserved hook models to their turn, the
+focused cluster (including pending additive mutation pins) passes 337 cases in
+1.97 seconds, fresh HOME/CODEX_HOME empty. Exact red/green evidence lives in
+`/private/tmp/sonari-coordinator-mutation-loop/test-9bw0vjnh` and `test-dkj88fpo`.
+Additional mutation coverage and independent delta review remain pending.
