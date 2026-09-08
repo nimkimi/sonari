@@ -63,8 +63,15 @@ are confined to disposable HOME/CODEX_HOME and are not product features.
   and Codex catch-up while Claude owns speech. The latter pins model/auth-root
   to the Codex target. Final integrated repeat: **4 passed, 3.03 seconds**,
   `run-ik_w3fkr`, with empty disposable homes.
-- Native resumed-session verification is in progress. Earlier launch/keypress
-  probe failures are retained and do not count as product regression failures.
+- Native resumed session: **1 passed, 11.59 seconds**, `run-gijs5jff`,
+  independently inspected. Two distinct main turns retain one native UUID, Sonari
+  key, rollout path, model and auth root; commentary/final each appear twice in
+  history and speech, with no replay of already-read output. Three POSTs are
+  two main turns plus one native title-generation request, all local synthetic
+  SSE. This tests resume after Interrupt and bounded exact-child SIGKILL cleanup
+  (exit -9), not graceful SessionEnd retention. Both children were reaped; no
+  auth files or bytecode appeared. Earlier diagnostic startup/keypress/request-
+  count failures remain retained and are not product regression failures.
 
 Native artifacts live under `/private/tmp/sonari-candidate-flow-20260908/`.
 The isolated narrator request proof additionally verifies empty tools and no
@@ -118,17 +125,22 @@ All production corrections below are independently reviewed and integrated:
 
 ## Remaining release conditions
 
-- One owner behavior choice remains pending: whether Escape also stops that
-  turn's arrived speech. Both policies have tested paths behind an explicit seam;
-  no shipped default or installation before the answer. Recommendation: stop
-  same-turn speech, preserve history and other sessions.
-- Finish native resume verification. Combined packaged flows and the final full
-  suite already pass. Runtime imports also pass under macOS system Python3.9
+- One owner behavior choice remains pending: whether Escape also stops the
+  interrupted Codex session's current and queued Sonari speech. The policy seam
+  operates on that session's speech queue; it does not delete history or affect
+  other sessions. Both policies have tested paths. No shipped default or
+  installation before the answer; recommend stopping that session's speech.
+- Native functional verification, combined packaged flows, independent reviews
+  and final full suite are complete. Runtime imports also pass under system Python3.9
   and the installed neural voice Python3.12, using fresh empty homes; evidence
   `/private/tmp/sonari-runtime-imports-fsrmg9l8/`.
-- After those gates and the behavior answer, back up and update local runtime
+- After the behavior answer, set and verify the chosen default, then back up
+  and update local runtime
   and plugin caches; verify health and source identity. Preserve history, neural
   voice environment, notify, global hooks and native trust settings.
-- No remote push/publication. Preserve main's untracked drafts/ and scratchpad/.
+- Installed runtime is empirically unchanged: all71 tracked package files match
+  installed source `c568f43`, and the install record still declares0.12.1. Main
+  has only its pre-existing untracked drafts/ and scratchpad/; candidate work is
+  committed on build/codex-cli. No remote push/publication.
 - Five existing xfails remain backlog: resume pile bury, aged-out frontier,
   orphan muted stream, unregistered auto-voice, and historyless roster retention.
