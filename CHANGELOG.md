@@ -6,6 +6,8 @@
   questions, plans, tools, permissions and session lifecycle.
 - Keep Claude and Codex session identity separate, including mixed-session labels
   and catch-up routing. Claude's existing hook mapping remains compatible.
+- Use shared allow/deny hotkeys for Codex permissions; questions and plans are
+  narrated and re-readable, with answers handled by Codex's native controls.
 - Capture transcript watermarks before contacting the daemon; require advertised
   source and transcript capabilities before sending typed Codex events.
 - Route Codex catch-up through the target's observed model and attached auth root,

@@ -87,6 +87,10 @@ work across both harnesses; mixed sessions announce their harness name. A missin
 unreadable transcript is capture degradation, not evidence that the terminal died.
 A permission-hook failure leaves Codex's native prompt available and never auto-allows.
 
+Use Sonari's allow/deny hotkeys for Codex tool permissions. Answer questions and
+choose what to do with plans in Codex's own terminal controls. Sonari's re-read
+options shortcut reads those questions and plans again.
+
 Catch-up pins the selected session's observed model and Codex auth root together.
 Its isolated narrator uses a verified CLI build, bundled model validation, subscription
 credentials, and a profile with tools, hooks and plugins disabled. Missing attachment,
