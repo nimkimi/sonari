@@ -11,12 +11,15 @@ class _FakeProc:
     def __init__(self, out, err="", returncode=0):
         self.returncode = returncode
         self.pid = 4242
-        self.stdin = io.StringIO()
-        self.stdout = io.StringIO(out)
-        self.stderr = io.StringIO(err)
+        self.stdin = io.BytesIO()
+        self.stdout = io.BytesIO(out.encode())
+        self.stderr = io.BytesIO(err.encode())
 
     def poll(self):
         return self.returncode      # already complete
+
+    def wait(self, timeout=None):
+        return self.returncode
 
 
 class _FakePopen:
@@ -150,18 +153,24 @@ class _HangingPopen:
 
         class _P:
             pid, returncode = 4243, None
-            stdin, stdout, stderr = io.StringIO(), io.StringIO(""), io.StringIO("")
-            poll = staticmethod(lambda: None)          # never completes
+            stdin, stdout, stderr = io.BytesIO(), io.BytesIO(), io.BytesIO()
+            def poll(self): return self.returncode
+            def wait(self, timeout=None): return self.returncode
+
         return _P()
 
 
 def test_timeout_kills_group_and_returns_timeout(monkeypatch):
     import sonari.summarizer as m
-    killed = {"n": 0}
-    monkeypatch.setattr(m, "_kill_group", lambda p: killed.__setitem__("n", killed["n"] + 1))
+    import sonari.subprocess_runner as runner
+    killed = []
+    def terminate(proc, force=False):
+        killed.append(force)
+        proc.returncode = -9 if force else -15
+    monkeypatch.setattr(runner, "_signal_group", terminate)
     r = m.ClaudeCliSummarizer(popen=_HangingPopen(), which=lambda n: "/c",
                               env={}).summarize("x", timeout_s=0.05)
-    assert not r.is_ok and r.reason == "timeout" and killed["n"] == 1
+    assert not r.is_ok and r.reason == "timeout" and killed == [False, True]
 
 
 def test_select_summarizer_off_auto_claude():
@@ -221,3 +230,41 @@ def test_select_summarizer_auto_uses_fallback_resolution(tmp_path, monkeypatch):
     monkeypatch.setattr(m, "_FALLBACK_DIRS", (str(tmp_path),))
     s = m.select_summarizer({"summarizer": "auto", "summary_model": "haiku"})
     assert isinstance(s, m.ClaudeCliSummarizer)
+
+
+def test_claude_drains_large_stream_before_exit_and_reaps(tmp_path):
+    import os
+    import subprocess
+    import sys
+    import time
+    import threading
+    children=[]
+    watchdogs=[]
+    output=_stream(_assistant(_thinking("x"*100000), _text("The build passed.")), _result())
+    home=tmp_path/"child-home"
+    home.mkdir()
+    def spawn(argv, **kwargs):
+        proc=subprocess.Popen([sys.executable,"-B","-c",
+            "import os,sys; os.write(2,b'e'*100000); print("+repr(output)+"); sys.stdin.read()"], **kwargs)
+        children.append(proc)
+        watchdog=threading.Timer(2,proc.kill)
+        watchdog.start()
+        watchdogs.append(watchdog)
+        return proc
+    started=time.monotonic()
+    result=ClaudeCliSummarizer(popen=spawn,which=lambda n:"/fake/claude",
+        env={"HOME":str(home),"PYTHONDONTWRITEBYTECODE":"1"}).summarize("a"*120000,timeout_s=1)
+    for watchdog in watchdogs:
+        watchdog.cancel()
+        watchdog.join()
+    assert result.is_ok and result.text=="The build passed."
+    assert time.monotonic()-started < 2
+    assert list(home.iterdir())==[]
+    with __import__('pytest').raises(ChildProcessError):
+        os.waitpid(children[0].pid,os.WNOHANG)
+
+
+def test_claude_rejects_oversized_whole_slice_without_spawn():
+    fake=_FakePopen(_ok())
+    result=ClaudeCliSummarizer(popen=fake,which=lambda n:"/c",env={}).summarize("é"*70000)
+    assert not result.is_ok and fake.calls==[]
