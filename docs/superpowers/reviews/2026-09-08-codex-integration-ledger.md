@@ -1,9 +1,10 @@
 # Codex CLI integration ledger
 
-This records verified source and the authorized local installation in progress. The accepted deliverable
+This records verified source and the completed authorized local installation. The accepted deliverable
 is complete native terminal CLI support with shared Sonari controls. Internal
-checkpoints do not reduce that scope. Runtime 0.13.0 is installed and healthy;
-the independently reviewed restore-health correction is being verified for 0.13.1.
+checkpoints do not reduce that scope. Runtime and both native plugins are installed
+at0.13.1, with all live health rows green. Existing CLI sessions need restarting
+to load the refreshed plugin hooks.
 
 ## Integrated candidate
 
@@ -124,7 +125,7 @@ All production corrections below are independently reviewed and integrated:
 8. Missing/malformed capture status is diagnosed separately from healthy idle.
 9. Test isolation and hook default-home resolution share the canonical paths seam.
 
-## Remaining release conditions
+## Release decisions and retained backlog
 
 - Nima approved Escape stopping the interrupted Codex session's current and
   queued speech, preserving history and other sessions. Source/test `c15df75`
@@ -137,8 +138,10 @@ All production corrections below are independently reviewed and integrated:
   and final full suite are complete. Runtime imports also pass under system Python3.9
   and the installed neural voice Python3.12, using fresh empty homes; evidence
   `/private/tmp/sonari-runtime-imports-fsrmg9l8/`.
-- Local installation is authorized. Back up and update runtime and plugin caches; verify health and source identity. Preserve history, neural
-  voice environment, notify, global hooks and native trust settings.
+- Authorized installation is complete. Runtime and both plugin caches are
+  verified at0.13.1. Current history, neural voice environment, notify, global
+  hooks and native trust settings are preserved; the original history backup
+  additionally retains entries expired by the pre-existing age policy.
 - Runtime 0.13.0 and both native plugin caches were installed from `8a092ff`.
   All85 checked cache files matched source. The daemon and hotkey LaunchAgents
   are running; the subsequent live health check passed every row. Main contains
@@ -194,9 +197,48 @@ additive assertion fails behaviorally; effective10 killed, no survivors/timeouts
 Evidence: `/private/tmp/sonari-restore-health-gates-20260908/final-dispositions.json`.
 Initial wrapper exit expectation and patch strip-level mistakes are retained;
 they applied no product change and are not counted as test failures or kills.
-All disposable homes remained empty and bytecode absent. Patch installation is
-the remaining step; preserve the original400-entry backup and make a new one.
+All disposable homes remained empty and bytecode absent. The original400-entry
+backup was preserved, and the patch installation used a distinct backup below.
 
 The first installation's protected-file audit confirms original Codex auth,
 Codex configuration (including notify/native trust), global hooks, Claude
 settings, voice environment configuration, hotkey map and helper hashes unchanged.
+
+
+## Final installed result — 2026-09-08
+
+The complete native Codex CLI deliverable is installed at**0.13.1** from
+`3b5fa89`, alongside the existing Claude Code integration. Both native plugin
+commands updated their Sonari caches; all87 checked source/bin/hook/metadata
+files in each cache match source. All78 tracked installed package files match
+source. Main is fast-forwarded; only its pre-existing drafts/ and scratchpad/
+remain untracked. No remote push/publication. Subsequent ledger commits change
+documentation only.
+
+Patch backup: `~/.sonari/backups/20260908-121757-before-0.13.1/`. The already
+reviewed maintenance wrapper changed only source/version/new-backup constants.
+Both services restarted successfully (speechd60847, hotkeyd60850 at verification),
+every fenced shim mode was restored, and all26 final doctor rows passed. Initial
+redundant unload messages are expected because the wrapper had already unloaded
+the jobs before calling the existing installer. Live Codex capture is healthy
+idle; no user transcript was injected to test installation. Native behavior
+was tested independently in isolated CLI sessions, as recorded above.
+
+The final audit confirms unchanged Codex auth, complete semantic Codex config
+(including notify and native trust), global hooks, Claude settings, voice
+environment config, keymap, helper binaries and helper hashes. The version2
+live history retains the same200 entries as before the patch, byte-equivalent
+after ignoring the existing wall-stamp refresh. The original version1 backup
+still contains all400 entries including the older expired session. No source
+bytecode remains. Final evidence in the patch backup:
+`cache-source-audit.json`, `final-install-audit.json`, `final-doctor.log`,
+`maintenance-fence-restored.json`, and the native update/install logs.
+
+Verification closure: full approved-default suite2598 passed/1 skipped/5 known
+xfails; targeted final patch223 passed plus independent175; independent shared
+version-contract review193 passed; native CLI flows and all mutation cohorts
+closed with their explicit qualifications above. Independent read-only audit
+confirmed all10 health-patch mutation kills, including the exact replay.
+The five known xfails remain cleanup backlog, not a claim of a bug-free app.
+Restart existing Codex/Claude terminal sessions to load updated plugin hooks;
+no further setup or permission request is required by Sonari's installation.
