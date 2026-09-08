@@ -262,6 +262,7 @@ def test_permission_deadline_remains_bounded_during_slow_announcement(daemon, tm
     timely = not t.is_alive()
     release.set(); t.join(2)
     daemon._handle_message_guarded(hook(p, 'Stop'))
+    assert not any(i.is_decision for i in daemon._stream(KEY).queue._items)
     assert timely, 'registration timeout blocked behind an external effect'
     assert replies == [{'decision': None}]
     assert KEY not in daemon._pending_decisions
@@ -331,6 +332,7 @@ def test_permission_registration_publishes_exact_reply_before_returning_to_worke
     release.set(); t.join(2)
     assert replies[0].get('__await_decision__') is True
     assert replies[0]['pending'] is daemon._pending_decisions[KEY]
+    assert replies[0]['session'] == KEY
 
 
 def test_unverified_foreign_record_cannot_bootstrap_native_turn(daemon, tmp_path):
@@ -711,3 +713,584 @@ def test_same_turn_replacement_refreshes_model_without_repeating_submit(daemon, 
     assert texts(daemon) == ['Already arrived.']
     assert daemon.history.current_turn(KEY) == 1
     assert list(daemon._stream(KEY).queue._items) == queued
+
+
+@pytest.mark.parametrize('field,value', [('agent', 'codex'), ('session', SID), ('event', 'Unknown')])
+def test_ambiguous_or_unknown_native_envelope_never_registers(daemon, tmp_path, field, value):
+    message = hook(rollout(tmp_path))
+    message[field] = value
+    assert daemon.codex.submit_hook(message) == {'ok': False}
+    assert daemon.sessions.session_ids() == []
+
+
+def test_native_lifecycle_without_turn_and_relative_auth_root_rejection(daemon, tmp_path):
+    p = rollout(tmp_path)
+    message = hook(p)
+    message['attachment']['codex_home'] = 'relative-auth'
+    assert daemon.codex.submit_hook(message) == {'ok': False}
+    message = hook(p, 'SessionStart'); message['payload'].pop('turn_id')
+    assert daemon.codex.submit_hook(message) == {'ok': True}
+    message = hook(p, 'SessionEnd'); message['payload'].pop('turn_id')
+    assert daemon.codex.submit_hook(message) == {'ok': True}
+    assert daemon.sessions.session_ids() == []
+
+
+def test_native_terminal_identity_and_folder_are_registered_at_hook_boundary(daemon, tmp_path):
+    from sonari.sessions import Identity
+    message = hook(rollout(tmp_path))
+    message['attachment'].update(term_program='iTerm.app', tty='/dev/ttys123', iterm_session_id='native-pane')
+    assert daemon.codex.submit_hook(message) == {'ok': True}
+    assert daemon.sessions.folder(KEY) == 'project'
+    assert daemon.sessions.identity(KEY) == Identity('iTerm.app', '/dev/ttys123', 'native-pane')
+
+
+@pytest.mark.parametrize('verbosity', ['quiet', 'normal', 'everything'])
+def test_native_tool_history_and_forward_speech_follow_verbosity(daemon, tmp_path, verbosity):
+    daemon.config.update({'verbosity': verbosity})
+    p = rollout(tmp_path)
+    daemon.codex.submit_hook(hook(p))
+    daemon.codex.submit_hook(hook(p, 'PreToolUse', tool_name='exec_command',
+        tool_input={'command': 'git status'}, tool_use_id='tool1'))
+    entries = list(daemon.history._entries[KEY])
+    assert len(entries) == 1 and entries[0].kind == 'tool'
+    assert entries[0].text == 'Run command'
+    queued = [i for i in daemon._stream(KEY).queue._items if i.text == entries[0].text]
+    assert bool(queued) == (verbosity == 'everything')
+    if queued:
+        assert not queued[0].is_decision and queued[0].forward
+        assert queued[0].kind == 'tool_announce'
+    append(p, line(text_record('Native prose.')))
+    daemon.codex.submit_hook(hook(p, 'Stop'))
+    assert any(e.kind == 'prose' and e.text == 'Native prose.' for e in daemon.history._entries[KEY])
+    assert ('Native prose.' in [i.text for i in daemon._stream(KEY).queue._items]) == (verbosity != 'quiet')
+
+
+def test_post_tool_completion_clears_only_matching_native_question(daemon, tmp_path):
+    p = rollout(tmp_path); append(p, line(started()))
+    daemon.codex.submit_hook(hook(p))
+    question = {'questions': [{'id': 'target', 'header': 'Target', 'question': 'Which target?',
+        'options': [{'label': 'Mobile', 'description': 'Touch.'}]}]}
+    daemon.codex.submit_hook(hook(p, 'PreToolUse', tool_name='request_user_input', tool_input=question, tool_use_id='q'))
+    assert daemon._stream(KEY).options
+    daemon.codex.submit_hook(hook(p, 'SessionStart'))
+    assert daemon._stream(KEY).options
+    assert daemon.codex.submit_hook(hook(p, 'PostToolUse', tool_name='request_user_input', tool_use_id='q')) == {'ok': True}
+    assert daemon._stream(KEY).options is None
+
+
+def test_native_permission_replacement_releases_exact_previous_waiter(daemon, tmp_path):
+    p = rollout(tmp_path); daemon.codex.submit_hook(hook(p))
+    first = daemon.codex.submit_hook(hook(p, 'PermissionRequest', tool_name='exec_command', tool_input={'command': 'pwd'}))
+    second = daemon.codex.submit_hook(hook(p, 'PermissionRequest', tool_name='exec_command', tool_input={'command': 'git status'}))
+    assert first['pending']['event'].is_set() and first['pending']['behavior'] is None
+    assert second['session'] == KEY and second['pending'] is daemon._pending_decisions[KEY]
+    assert not second['pending']['event'].is_set()
+    assert second['pending']['text'] == 'exec_command: Run command'
+
+
+@pytest.mark.parametrize('current_session,speaker_session,expected', [(KEY, 'other', True), ('other', KEY, True), ('other', 'other', False)])
+def test_native_submit_cancels_only_speech_owned_by_current_session(daemon, tmp_path, current_session, speaker_session, expected):
+    from types import SimpleNamespace
+    p = rollout(tmp_path); daemon.codex.submit_hook(hook(p))
+    daemon.sessions.register('other')
+    daemon.sessions.set_speaker(speaker_session)
+    daemon._current_item = SimpleNamespace(session=current_session)
+    before = daemon.speaker.cancels
+    daemon.codex.submit_hook(hook(p, turn=TURN2))
+    assert (daemon.speaker.cancels > before) is expected
+    daemon._current_item = None
+
+
+@pytest.mark.parametrize('stop_audio,current_session,expected', [(True, KEY, True), (True, 'other', False), (False, KEY, False)])
+def test_native_interrupt_policy_applies_to_current_speech(daemon, tmp_path, stop_audio, current_session, expected):
+    from types import SimpleNamespace
+    p = rollout(tmp_path); daemon.codex.submit_hook(hook(p))
+    daemon.codex.interrupt_audio = stop_audio
+    daemon._current_item = SimpleNamespace(session=current_session)
+    before = daemon.speaker.cancels
+    daemon.codex.submit_hook(hook(p, 'Interrupt'))
+    assert (daemon.speaker.cancels > before) is expected
+    daemon._current_item = None
+
+
+def test_native_submit_ack_is_opt_in_and_does_not_repeat_for_duplicates(daemon, tmp_path):
+    p = rollout(tmp_path)
+    daemon.config.update({'submit_ack_enabled': True})
+    daemon.codex.submit_hook(hook(p))
+    assert daemon.speaker.earcons.count('submit_ack') == 1
+    daemon.codex.submit_hook(hook(p))
+    assert daemon.speaker.earcons.count('submit_ack') == 1
+
+
+def test_coordinator_context_and_attachment_snapshots_are_immutable(daemon, tmp_path):
+    from dataclasses import FrozenInstanceError
+    p = rollout(tmp_path); daemon.codex.submit_hook(hook(p))
+    with pytest.raises(FrozenInstanceError):
+        daemon.codex.source_context(KEY).codex_home = '/foreign'
+    with pytest.raises(FrozenInstanceError):
+        daemon.codex._attachments[KEY].active = False
+
+
+def test_default_global_partial_buffer_cap_spans_sessions(daemon, tmp_path, monkeypatch):
+    from uuid import UUID
+    monkeypatch.setattr(daemon.codex, '_poll_one', lambda: None)
+    for n in range(5):
+        native = str(UUID(int=n + 1))
+        p = tmp_path / f'{n}.jsonl'
+        p.write_bytes(line({'type': 'session_meta', 'payload': {'id': native}}))
+        message = hook(p); message['payload']['session_id'] = native
+        assert daemon.codex.submit_hook(message) == {'ok': True}
+        append(p, b'x' * (1048576 if n < 4 else 1))
+        message = hook(p, 'SessionStart'); message['payload']['session_id'] = native
+        assert daemon.codex.submit_hook(message) == {'ok': n < 4}
+    assert daemon.codex.status_snapshot()['degraded']
+
+
+def test_default_hook_queue_capacity_rejects_next_waiter_without_losing_accepted_jobs(daemon, tmp_path, monkeypatch):
+    p = rollout(tmp_path)
+    entered, release = threading.Event(), threading.Event()
+    step = daemon.codex._step
+    def paused(job):
+        entered.set(); release.wait(3)
+        return step(job)
+    monkeypatch.setattr(daemon.codex, '_step', paused)
+    replies = []
+    threads = [threading.Thread(target=lambda: replies.append(daemon.codex.submit_hook(hook(p)))) for _ in range(65)]
+    try:
+        threads[0].start(); assert entered.wait(1)
+        for t in threads[1:]: t.start()
+        wait_for(lambda: len(daemon.codex._jobs) >= 64)
+        assert daemon.codex.submit_hook(hook(p), timeout_s=.1) == {'ok': False}
+        assert len(daemon.codex._jobs) == 64
+    finally:
+        release.set()
+        for t in threads:
+            if t.ident is not None: t.join(3)
+    assert replies == [{'ok': True}] * 65
+
+
+def test_coordinator_stop_terminates_worker_and_retains_inactive_context(daemon, tmp_path):
+    p = rollout(tmp_path); daemon.codex.submit_hook(hook(p))
+    daemon.codex.stop(); daemon.codex.join(.2)
+    assert not daemon.codex._thread.is_alive()
+    assert daemon.codex.status_snapshot()['active'] == 0
+    assert daemon.codex.source_context(KEY) is not None
+    assert daemon.codex.submit_hook(hook(p)) == {'ok': False}
+
+
+def test_fresh_native_start_and_unpunctuated_text_are_captured_in_one_batch(daemon, tmp_path, monkeypatch):
+    p = rollout(tmp_path)
+    daemon.codex.submit_hook(hook(p, 'SessionStart'))
+    monkeypatch.setattr(daemon.codex, '_poll_one', lambda: None)
+    append(p, line(started()) + line(text_record('Unpunctuated tail')))
+    assert daemon.codex.submit_hook(hook(p, 'Stop')) == {'ok': True}
+    assert texts(daemon) == ['Unpunctuated tail']
+    assert daemon.history.current_turn(KEY) == 1
+    assert any(i.text == 'Unpunctuated tail' for i in daemon._stream(KEY).queue._items)
+
+
+def test_history_stage_failure_after_one_record_preserves_preexisting_history(daemon, tmp_path, monkeypatch):
+    from sonari.history import SessionHistory
+    p = rollout(tmp_path); daemon.codex.submit_hook(hook(p))
+    append(p, line(text_record('Already committed.')))
+    daemon.codex.submit_hook(hook(p, 'SessionStart'))
+    monkeypatch.setattr(daemon.codex, '_poll_one', lambda: None)
+    previous = daemon.codex.snapshot()[KEY]['reader']['cursor']
+    append(p, line(text_record('Candidate only.', item='candidate')) + line(text_record('Reject batch.', item='reject')))
+    original = SessionHistory.record
+    def record(self, session, kind, text):
+        if text == 'Reject batch.':
+            raise RuntimeError('rejected staging')
+        return original(self, session, kind, text)
+    monkeypatch.setattr(SessionHistory, 'record', record)
+    start = time.monotonic()
+    assert daemon.codex.submit_hook(hook(p, 'Stop'), timeout_s=.5) == {'ok': False}
+    assert time.monotonic() - start < .2, 'failed apply kept retrying the same batch'
+    assert daemon.codex.status_snapshot()['degraded']
+    assert texts(daemon) == ['Already committed.']
+    assert daemon.codex.snapshot()[KEY]['reader']['cursor'] == previous
+    monkeypatch.setattr(SessionHistory, 'record', original)
+    assert daemon.codex.submit_hook(hook(p, 'Stop')) == {'ok': True}
+    assert texts(daemon) == ['Already committed.', 'Candidate only.', 'Reject batch.']
+
+
+@pytest.mark.parametrize('count', [2, 3])
+def test_idle_polling_visits_every_native_attachment(daemon, tmp_path, monkeypatch, count):
+    from uuid import UUID
+    poll = daemon.codex._poll_one
+    monkeypatch.setattr(daemon.codex, '_poll_one', lambda: None)
+    keys = []
+    for n in range(count):
+        native = str(UUID(int=n + 1)); keys.append('codex:' + native)
+        p = tmp_path / f'{n}.jsonl'
+        p.write_bytes(line({'type': 'session_meta', 'payload': {'id': native}}))
+        message = hook(p); message['payload']['session_id'] = native
+        daemon.codex.submit_hook(message)
+        record = text_record(f'From session {n}.'); record['payload']['thread_id'] = native
+        append(p, line(record))
+    for _ in range(count): poll()
+    assert [daemon.history._entries[k][0].text for k in keys] == [f'From session {n}.' for n in range(count)]
+
+
+def test_external_end_cancels_current_hook_before_file_barrier_returns(daemon, tmp_path, monkeypatch):
+    from sonari.daemon.codex_reader import RolloutReader
+    p = rollout(tmp_path); daemon.codex.submit_hook(hook(p))
+    monkeypatch.setattr(daemon.codex, '_poll_one', lambda: None)
+    original = RolloutReader.read
+    entered, release = threading.Event(), threading.Event()
+    def paused(self, limit=None):
+        entered.set(); release.wait(2)
+        return original(self, limit)
+    monkeypatch.setattr(RolloutReader, 'read', paused)
+    replies = []
+    request = threading.Thread(target=lambda: replies.append(daemon.codex.submit_hook(hook(p, 'SessionStart'))))
+    request.start(); assert entered.wait(1)
+    try:
+        daemon._handle_message_guarded({'type': 'session_end', 'agent': 'codex', 'session': SID})
+        request.join(.2)
+        timely = not request.is_alive()
+    finally:
+        release.set(); request.join(2)
+    daemon.codex.stop(); daemon.codex.join()
+    assert timely and replies == [{'ok': False}]
+    assert KEY not in daemon.sessions.session_ids()
+    assert daemon.codex.source_context(KEY) is None
+
+
+def test_constructor_interrupt_audio_policy_controls_native_speech(daemon, tmp_path):
+    from sonari.daemon.codex import CodexCoordinator
+    from types import SimpleNamespace
+    daemon.codex = CodexCoordinator(daemon, interrupt_audio=True)
+    p = rollout(tmp_path); daemon.codex.submit_hook(hook(p))
+    daemon._current_item = SimpleNamespace(session=KEY)
+    before = daemon.speaker.cancels
+    daemon.codex.submit_hook(hook(p, 'Interrupt'))
+    assert daemon.speaker.cancels > before
+    daemon._current_item = None
+
+
+def test_permission_at_exact_deadline_cannot_publish_a_pending_decision(daemon, tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    from sonari.daemon import codex
+    from sonari.daemon.codex_reader import RolloutReader
+    p = rollout(tmp_path); daemon.codex.submit_hook(hook(p))
+    monkeypatch.setattr(daemon.codex, '_poll_one', lambda: None)
+    clock = [10.0]
+    monkeypatch.setattr(codex, 'time', SimpleNamespace(monotonic=lambda: clock[0]))
+    original = RolloutReader.read
+    entered, release = threading.Event(), threading.Event()
+    def paused(self, limit=None):
+        entered.set(); release.wait(2)
+        return original(self, limit)
+    monkeypatch.setattr(RolloutReader, 'read', paused)
+    replies = []
+    message = hook(p, 'PermissionRequest', tool_name='exec_command', tool_input={})
+    waiter = threading.Thread(target=lambda: replies.append(daemon.codex.submit_hook(message, timeout_s=1)))
+    waiter.start(); assert entered.wait(1)
+    clock[0] = 11.0
+    release.set(); waiter.join(2)
+    assert replies == [{'decision': None}]
+    assert KEY not in daemon._pending_decisions
+
+
+def test_default_native_hook_budget_bounds_a_stalled_capture(daemon, tmp_path, monkeypatch):
+    from sonari.daemon.codex_reader import RolloutReader
+    p = rollout(tmp_path); daemon.codex.submit_hook(hook(p))
+    monkeypatch.setattr(daemon.codex, '_poll_one', lambda: None)
+    original = RolloutReader.read
+    release = threading.Event()
+    def paused(self, limit=None):
+        release.wait(4)
+        return original(self, limit)
+    monkeypatch.setattr(RolloutReader, 'read', paused)
+    start = time.monotonic()
+    try:
+        assert daemon.codex.submit_hook(hook(p, 'PermissionRequest', tool_name='exec_command', tool_input={})) == {'decision': None}
+        elapsed = time.monotonic() - start
+    finally:
+        release.set()
+    assert elapsed < 2.3, 'default native hook exceeded its two-second capture budget'
+
+
+def test_completed_turn_late_output_stays_historical_with_native_plan_wording(daemon, tmp_path, monkeypatch):
+    from sonari.daemon.features.decisions import ADVISORY_SUFFIX
+    p = rollout(tmp_path); append(p, line(started()))
+    daemon.codex.submit_hook(hook(p))
+    monkeypatch.setattr(daemon.codex, '_poll_one', lambda: None)
+    plan = {'type': 'event_msg', 'payload': {'type': 'item_completed', 'thread_id': SID,
+        'turn_id': TURN, 'item': {'type': 'Plan', 'id': 'plan', 'text': 'Build it.'}}}
+    append(p, line(plan))
+    assert daemon.codex.submit_hook(hook(p, 'Stop')) == {'ok': True}
+    expected = ('Plan ready. Build it. Native options: implement; clear context and implement; '
+        'stay in Plan mode. The native picker may have closed since this advisory.') + ADVISORY_SUFFIX
+    assert [e.text for e in daemon.history._entries[KEY]] == [expected]
+    assert any(i.text == expected and i.forward for i in daemon._stream(KEY).queue._items)
+    daemon._stream(KEY).queue.clear()
+    plan['payload']['item'].update(id='late-plan', text='Later revision.')
+    append(p, line(text_record('Late current-turn prose.', item='late')) + line(plan))
+    assert daemon.codex.submit_hook(hook(p, 'SessionStart')) == {'ok': True}
+    assert [(e.kind, e.turn_id) for e in daemon.history._entries[KEY]] == [('plan', 1), ('prose', 1), ('plan', 1)]
+    assert 'Later revision.' in daemon.history._entries[KEY][-1].text
+    assert not daemon._stream(KEY).queue._items
+
+
+def test_empty_paragraphs_do_not_drop_later_native_output_or_earlier_speech(daemon, tmp_path, monkeypatch):
+    p = rollout(tmp_path); daemon.codex.submit_hook(hook(p))
+    monkeypatch.setattr(daemon.codex, '_poll_one', lambda: None)
+    append(p, line(text_record('\n\nFirst.\n\n\n\nSecond.')))
+    assert daemon.codex.submit_hook(hook(p, 'Stop')) == {'ok': True}
+    assert texts(daemon) == ['First.', 'Second.']
+    assert [i.text for i in daemon._stream(KEY).queue._items] == ['First.', 'Second.']
+
+
+def test_idle_worker_does_not_spin_when_no_hooks_or_file_changes(daemon, tmp_path, monkeypatch):
+    calls = []
+    poll = daemon.codex._poll_one
+    def counted():
+        calls.append(time.monotonic())
+        return poll()
+    monkeypatch.setattr(daemon.codex, '_poll_one', counted)
+    daemon.codex.submit_hook(hook(rollout(tmp_path)))
+    calls.clear()
+    time.sleep(.1)
+    assert len(calls) < 20, 'idle worker repeatedly polls without yielding'
+
+
+def test_queued_submit_waits_for_earlier_same_session_capture_without_per_batch_delay(daemon, tmp_path, monkeypatch):
+    from dataclasses import replace
+    from sonari.daemon.codex_reader import RolloutReader
+    p = rollout(tmp_path); daemon.codex.submit_hook(hook(p))
+    monkeypatch.setattr(daemon.codex, '_poll_one', lambda: None)
+    a = daemon.codex._attachments[KEY]
+    daemon.codex._attachments[KEY] = replace(a, reader=replace(a.reader, record_budget=1))
+    append(p, b''.join(line(text_record(f'Row {i}.', item=str(i))) for i in range(128)))
+    entered, release = threading.Event(), threading.Event()
+    read = RolloutReader.read
+    def paused(self, limit=None):
+        if self.scan == a.reader.scan and limit != self.scan:
+            entered.set(); release.wait(2)
+        return read(self, limit)
+    monkeypatch.setattr(RolloutReader, 'read', paused)
+    counts = []
+    commit = daemon.codex._commit
+    def observed(attachment, events, **kw):
+        if any(e['kind'] == 'turn_start' and e['turn_id'] == TURN2 for e in events):
+            counts.append(len(daemon.history._entries.get(KEY, [])))
+        return commit(attachment, events, **kw)
+    monkeypatch.setattr(daemon.codex, '_commit', observed)
+    replies = []
+    first = threading.Thread(target=lambda: replies.append(daemon.codex.submit_hook(hook(p, 'Stop'), timeout_s=1)))
+    second = threading.Thread(target=lambda: replies.append(daemon.codex.submit_hook(hook(p, turn=TURN2), timeout_s=1)))
+    try:
+        first.start(); assert entered.wait(1)
+        second.start(); wait_for(lambda: bool(daemon.codex._jobs))
+    finally:
+        release.set(); first.join(2)
+        if second.ident is not None: second.join(2)
+    assert replies == [{'ok': True}, {'ok': True}]
+    assert counts == [128]
+
+
+def test_unknown_session_end_finishes_without_capture_degradation(daemon, tmp_path):
+    before = time.monotonic()
+    assert daemon.codex.submit_hook(hook(rollout(tmp_path), 'SessionEnd'), timeout_s=.5) == {'ok': False}
+    assert time.monotonic() - before < .2
+    assert not daemon.codex.status_snapshot()['degraded']
+
+
+def test_capture_time_stop_excludes_later_bytes_and_poll_recovers_them_silently(daemon, tmp_path, monkeypatch):
+    p = rollout(tmp_path); daemon.codex.submit_hook(hook(p))
+    poll = daemon.codex._poll_one
+    monkeypatch.setattr(daemon.codex, '_poll_one', lambda: None)
+    envelope = hook(p, 'Stop')
+    append(p, line(text_record('After captured stop.')))
+    assert daemon.codex.submit_hook(envelope) == {'ok': True}
+    assert texts(daemon) == []
+    poll()
+    assert texts(daemon) == ['After captured stop.']
+    assert not daemon._stream(KEY).queue._items
+
+
+@pytest.mark.parametrize('idle', [False, True])
+def test_malformed_record_diagnostic_keeps_valid_capture_active(daemon, tmp_path, monkeypatch, idle):
+    p = rollout(tmp_path); daemon.codex.submit_hook(hook(p))
+    poll = daemon.codex._poll_one
+    monkeypatch.setattr(daemon.codex, '_poll_one', lambda: None)
+    append(p, b'broken json\n' + line(text_record('Valid after malformed.')))
+    if idle:
+        poll()
+    else:
+        assert daemon.codex.submit_hook(hook(p, 'SessionStart')) == {'ok': True}
+    assert texts(daemon) == ['Valid after malformed.']
+    assert daemon.codex.status_snapshot()['degraded']
+    assert daemon.codex.status_snapshot()['active'] == 1
+    append(p, line(text_record('Still captured.', item='next')))
+    poll()
+    assert texts(daemon) == ['Valid after malformed.', 'Still captured.']
+
+
+def test_repeated_sessionstart_refreshes_native_terminal_identity(daemon, tmp_path):
+    p = rollout(tmp_path); daemon.codex.submit_hook(hook(p))
+    message = hook(p, 'SessionStart'); message['attachment']['tty'] = '/dev/ttys123'
+    assert daemon.codex.submit_hook(message) == {'ok': True}
+    assert daemon.sessions.identity(KEY).tty == '/dev/ttys123'
+
+
+def test_old_turn_permission_never_registers_or_degrades_current_turn(daemon, tmp_path):
+    p = rollout(tmp_path); daemon.codex.submit_hook(hook(p))
+    daemon.codex.submit_hook(hook(p, turn=TURN2))
+    assert daemon.codex.submit_hook(hook(p, 'PermissionRequest', tool_name='exec_command', tool_input={})) == {'decision': None}
+    assert KEY not in daemon._pending_decisions
+    assert not daemon.codex.status_snapshot()['degraded']
+
+
+@pytest.mark.parametrize('bootstrap', [False, True])
+def test_unbound_output_does_not_hide_following_bound_output_or_diagnostic(daemon, tmp_path, monkeypatch, bootstrap):
+    p = rollout(tmp_path)
+    if bootstrap: append(p, line(started(TURN2)))
+    daemon.codex.submit_hook(hook(p, 'SessionStart'))
+    monkeypatch.setattr(daemon.codex, '_poll_one', lambda: None)
+    content = line(text_record('Unbound.'))
+    if not bootstrap: content += line(started(TURN2))
+    append(p, content + line(text_record('Bound.', turn=TURN2, item='bound')))
+    assert daemon.codex.submit_hook(hook(p, 'SessionStart')) == {'ok': True}
+    assert texts(daemon) == ['Bound.']
+    assert daemon.history.current_turn(KEY) == 1
+    assert daemon.codex.status_snapshot()['degraded']
+
+
+def test_preboundary_turn_bootstrap_preserves_arrived_control_cue(daemon, tmp_path, monkeypatch):
+    p = rollout(tmp_path); append(p, line(started()))
+    daemon.codex.submit_hook(hook(p, 'SessionStart'))
+    monkeypatch.setattr(daemon.codex, '_poll_one', lambda: None)
+    daemon._stream(KEY).queue.clear()
+    daemon._enqueue(KEY, 'control', 'Preserve cue.', False)
+    before = daemon.speaker.cancels
+    append(p, line(text_record('Fresh bootstrap.')))
+    assert daemon.codex.submit_hook(hook(p, 'SessionStart')) == {'ok': True}
+    assert [i.text for i in daemon._stream(KEY).queue._items] == ['Preserve cue.', 'Fresh bootstrap.']
+    assert daemon.speaker.cancels == before
+
+
+def test_attachment_restore_rejects_relative_auth_root(daemon, tmp_path):
+    p = rollout(tmp_path); daemon.codex.submit_hook(hook(p))
+    state = daemon.codex.snapshot(); state[KEY]['codex_home'] = 'relative'
+    with pytest.raises(ValueError):
+        daemon.codex.restore_candidates(state, daemon.sessions, daemon.history)
+
+
+def test_sessionstart_matching_turn_model_precedes_older_bootstrap(daemon, tmp_path):
+    p = rollout(tmp_path)
+    append(p, line(started()) + line({'type': 'turn_context', 'payload': {'turn_id': TURN, 'model': 'older'}}))
+    assert daemon.codex.submit_hook(hook(p, 'SessionStart', model='newer')) == {'ok': True}
+    assert daemon.codex.submit_hook(hook(p)) == {'ok': True}
+    assert daemon.sessions.source(KEY).model == daemon.codex.source_context(KEY).model == 'newer'
+
+
+def test_sessionstart_model_rejects_old_turn_and_accepts_current_session_observation(daemon, tmp_path):
+    p = rollout(tmp_path); daemon.codex.submit_hook(hook(p, model='first'))
+    daemon.codex.submit_hook(hook(p, turn=TURN2, model='current'))
+    daemon.codex.submit_hook(hook(p, 'SessionStart', model='late-old'))
+    assert daemon.sessions.source(KEY).model == daemon.codex.source_context(KEY).model == 'current'
+    message = hook(p, 'SessionStart', model='newest'); message['payload'].pop('turn_id')
+    daemon.codex.submit_hook(message)
+    assert daemon.sessions.source(KEY).model == daemon.codex.source_context(KEY).model == 'newest'
+
+
+@pytest.mark.parametrize('event,expected', [('PermissionRequest', {'decision': None}), ('SessionStart', {'ok': False})])
+def test_guarded_native_coordinator_failure_returns_event_specific_fallback(daemon, tmp_path, monkeypatch, event, expected):
+    def fail(*args, **kwargs):
+        raise RuntimeError('capture unavailable')
+    monkeypatch.setattr(daemon.codex, 'submit_hook', fail)
+    assert daemon._handle_message_guarded(hook(rollout(tmp_path), event)) == expected
+
+
+@pytest.mark.parametrize('size', [True, -1])
+def test_existing_attachment_rejects_invalid_capture_watermark(daemon, tmp_path, size):
+    p = rollout(tmp_path); daemon.codex.submit_hook(hook(p))
+    message = hook(p, 'SessionStart'); message['attachment']['size'] = size
+    assert daemon._handle_message_guarded(message) == {'ok': False}
+
+
+def test_zero_capture_watermark_before_valid_header_is_observed(daemon, tmp_path):
+    p = tmp_path / 'empty.jsonl'; p.touch()
+    message = hook(p, 'SessionStart')
+    append(p, line({'type': 'session_meta', 'payload': {'id': SID}}))
+    assert daemon._handle_message_guarded(message) == {'ok': True}
+    assert daemon.codex.source_context(KEY).native_session_id == SID
+
+
+def test_restored_backlog_stays_silent_across_multiple_capture_batches(daemon, tmp_path, monkeypatch):
+    from dataclasses import replace
+    p = rollout(tmp_path); daemon.codex.submit_hook(hook(p))
+    monkeypatch.setattr(daemon.codex, '_poll_one', lambda: None)
+    state = daemon.codex.snapshot()
+    daemon.codex._attachments = daemon.codex.restore_candidates(state, daemon.sessions, daemon.history)
+    a = daemon.codex._attachments[KEY]
+    daemon.codex._attachments[KEY] = replace(a, reader=replace(a.reader, record_budget=1))
+    append(p, b''.join(line(text_record(f'Recovered {i}.', item=str(i))) for i in range(3)))
+    daemon._stream(KEY).queue.clear()
+    assert daemon.codex.submit_hook(hook(p, 'PreToolUse', tool_name='exec_command', tool_input={})) == {'ok': True}
+    assert texts(daemon)[:3] == ['Recovered 0.', 'Recovered 1.', 'Recovered 2.']
+    assert not any(i.kind == 'prose' for i in daemon._stream(KEY).queue._items)
+
+
+def test_attachment_restore_rejects_other_source_with_same_native_uuid(daemon, tmp_path):
+    p = rollout(tmp_path); daemon.codex.submit_hook(hook(p))
+    state = daemon.codex.snapshot()[KEY]
+    key = daemon.sessions.bind_source('claude', SID)
+    state['bindings'] = {}
+    with pytest.raises(ValueError):
+        daemon.codex.restore_candidates({key: state}, daemon.sessions, daemon.history)
+
+
+def test_idle_read_returning_after_external_end_cannot_degrade_or_resurrect(daemon, tmp_path, monkeypatch):
+    from sonari.daemon.codex_reader import RolloutReader
+    p = rollout(tmp_path); daemon.codex.submit_hook(hook(p))
+    poll = daemon.codex._poll_one
+    monkeypatch.setattr(daemon.codex, '_poll_one', lambda: None)
+    entered, release = threading.Event(), threading.Event()
+    original = RolloutReader.read
+    def paused(self, limit=None):
+        entered.set(); release.wait(2)
+        return original(self, limit)
+    monkeypatch.setattr(RolloutReader, 'read', paused)
+    append(p, line(text_record('Late poll.')))
+    thread = threading.Thread(target=poll)
+    try:
+        thread.start(); assert entered.wait(1)
+        daemon._handle_message_guarded({'type': 'session_end', 'agent': 'codex', 'session': SID})
+    finally:
+        release.set(); thread.join(2)
+    assert not daemon.codex.status_snapshot()['degraded']
+    assert daemon.codex.source_context(KEY) is None
+    assert texts(daemon) == []
+
+
+def test_duplicate_submit_preserves_fresher_native_plan_mode(daemon,tmp_path):
+    path=rollout(tmp_path)
+    append(path,line(started())+line({'type':'turn_context','payload':{
+        'turn_id':TURN,'collaboration_mode':{'mode':'default'}}}))
+    assert daemon._handle_message_guarded(hook(path)) == {'ok':True}
+    append(path,line({'type':'turn_context','payload':{
+        'turn_id':TURN,'collaboration_mode':{'mode':'plan'}}}))
+    assert daemon._handle_message_guarded(hook(path)) == {'ok':True}
+    question={'questions':[{'id':'target','header':'Target','question':'Which target?',
+        'options':[{'label':'Mobile','description':'Touch.'}]}]}
+    assert daemon._handle_message_guarded(hook(path,'PreToolUse',tool_name='request_user_input',
+        tool_input=question,tool_use_id='q1')) == {'ok':True}
+    assert 'Which target?' in daemon._stream(KEY).options
+    assert daemon.history.current_turn(KEY) == 1
+
+
+def test_active_replacement_stop_does_not_retake_idle_foreground(daemon,tmp_path,monkeypatch):
+    path=rollout(tmp_path)
+    assert daemon._handle_message_guarded(hook(path)) == {'ok':True}
+    monkeypatch.setattr(daemon.codex,'_poll_one',lambda:None)
+    daemon._stream(KEY).queue.clear()
+    daemon.sessions.set_foreground('other',cwd='/work/other')
+    assert daemon.sessions.foreground() == daemon.sessions.speaker() == 'other'
+    directory=tmp_path/'replacement';directory.mkdir()
+    replacement=rollout(directory);replacement.replace(path)
+    assert daemon._handle_message_guarded(hook(path,'Stop')) == {'ok':True}
+    assert daemon.sessions.foreground() == daemon.sessions.speaker() == 'other'

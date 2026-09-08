@@ -359,3 +359,35 @@ def test_complete_history_insertion_cannot_make_next_live_message_precede_fronti
     old = h.insert_complete('s', 1, 'prose', ['Late.'])[0]
     fresh = h.record('s', 'prose', 'Fresh.')
     assert fresh.msg_id > old.msg_id
+
+
+def test_complete_legacy_turn_zero_does_not_merge_with_live_message():
+    from sonari.history import SessionHistory
+    h = SessionHistory()
+    old = h.insert_complete('s', 0, 'prose', ['Recovered legacy message.'])
+    current = h.record('s', 'prose', 'Fresh message.')
+    assert old[0].turn_id == current.turn_id == 0
+    assert old[0].msg_id < current.msg_id
+    assert h.last_message('s') == [current]
+
+
+def test_complete_message_rejects_empty_or_nontext_chunks_without_mutation():
+    import pytest
+    from sonari.history import SessionHistory
+    h = SessionHistory()
+    h.start_turn('s')
+    before = h.to_state()
+    for chunks in ([], [None], ['valid', 3]):
+        with pytest.raises(ValueError):
+            h.insert_complete('s', 1, 'prose', chunks)
+        assert h.to_state() == before
+
+
+def test_consecutive_complete_messages_remain_distinct_across_restore():
+    h = SessionHistory(); h.start_turn('s')
+    first = h.insert_complete('s', 1, 'prose', ['First.'])
+    second = h.insert_complete('s', 1, 'prose', ['Second.'])
+    assert first[0].msg_id < second[0].msg_id
+    assert h.last_message('s') == second
+    restored = SessionHistory(); restored.load_state(h.to_state())
+    assert [(e.text, e.msg_id) for e in restored.last_message('s')] == [('Second.', second[0].msg_id)]

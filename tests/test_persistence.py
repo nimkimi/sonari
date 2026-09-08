@@ -845,3 +845,41 @@ def test_invalid_pending_model_provenance_rejects_entire_restore(tmp_path, pendi
     finally:
         src.codex.stop(); src.codex.join()
         dst.codex.stop(); dst.codex.join()
+
+
+def test_unknown_turnless_native_model_survives_inactive_restore(tmp_path):
+    from tests.daemon_helpers import make_daemon
+    from test_codex_coordinator import KEY, hook
+    from test_codex_reader import rollout
+    src, *_ = make_daemon(foreground=None); dst, *_ = make_daemon(foreground=None)
+    try:
+        message = hook(rollout(tmp_path), 'SessionStart'); message['payload'].pop('turn_id')
+        assert src.codex.submit_hook(message) == {'ok': True}
+        src.codex.stop(); src.codex.join()
+        src._store.save(src._snapshot_state()); dst._restore_state()
+        assert KEY in dst.sessions.session_ids()
+        assert dst.codex.status_snapshot()['active'] == 0
+        assert dst.sessions.source(KEY).model is None
+        assert dst.codex.source_context(KEY).model is None
+    finally:
+        src.codex.stop(); src.codex.join(); dst.codex.stop(); dst.codex.join()
+
+
+@pytest.mark.parametrize('opened_turn', [False, True])
+def test_restore_rejects_pending_model_without_a_pending_observation(tmp_path, opened_turn):
+    from tests.daemon_helpers import make_daemon
+    from test_codex_coordinator import KEY, hook
+    from test_codex_reader import rollout
+    src, *_ = make_daemon(foreground=None); dst, *_ = make_daemon(foreground=None)
+    try:
+        message = hook(rollout(tmp_path), 'UserPromptSubmit' if opened_turn else 'SessionStart')
+        if opened_turn: message['payload']['model'] = 'known'
+        assert src.codex.submit_hook(message) == {'ok': True}
+        src.codex.stop(); src.codex.join()
+        state = src._snapshot_state()
+        state['codex_attachments'][KEY]['session_model_pending'] = True
+        src._store.save(state); dst._restore_state()
+        assert dst.sessions.session_ids() == []
+        assert dst.codex.snapshot() == {}
+    finally:
+        src.codex.stop(); src.codex.join(); dst.codex.stop(); dst.codex.join()

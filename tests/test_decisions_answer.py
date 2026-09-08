@@ -238,3 +238,32 @@ def test_mixed_source_permission_redirection_names_actual_asker():
     assert any("Codex repo" in text for text in speaker.spoken)
     assert pending["behavior"] is None and not pending["event"].is_set()
     assert "error_misdirected" in speaker.earcons
+
+
+@pytest.mark.parametrize('count', [1, 2])
+def test_native_question_advisory_names_digit_escape_and_multiple_question_navigation(count):
+    from sonari.daemon.features.decisions import _choice_text
+    question = {'question': 'Which target?', 'options': [{'label': 'Mobile', 'description': 'Touch.'}]}
+    expected = ' '.join(['Which target? Option 1: Mobile. Touch. Option 2: None of the above; add notes.'] * count)
+    expected += ' Digit selection is immediate. Escape interrupts the turn.'
+    if count > 1:
+        expected += ' Use arrow keys to move between questions.'
+    assert _choice_text({'native_codex': True, 'questions': [question] * count}) == expected
+
+
+def test_native_plan_advisory_names_all_native_actions_and_possible_picker_expiry():
+    from sonari.daemon.features.decisions import _plan_text
+    assert _plan_text({'native_codex': True, 'text': 'Build it.'}) == (
+        'Plan ready. Build it. Native options: implement; clear context and implement; '
+        'stay in Plan mode. The native picker may have closed since this advisory.')
+
+
+def test_rejected_permission_registration_returns_native_fallback_and_clears_prompt():
+    from sonari.daemon.features.decisions import on_permission_request
+    daemon, *_ = make_daemon()
+    message = {'type': MsgType.PERMISSION_REQUEST, 'session': 'S1', 'tool': 'Bash', 'summary': 'Read file'}
+    with daemon._state.transaction():
+        daemon._ctx.bind(message)
+        assert on_permission_request(daemon._ctx, message, register=lambda pending: False) == {'decision': None}
+    assert 'S1' not in daemon._pending_decisions
+    assert not any(i.is_decision for i in daemon._stream('S1').queue._items)

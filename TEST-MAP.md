@@ -599,3 +599,25 @@ reader/coordinator/persistence green: 185 passed / 3.38s (`test-l46bvs2t`), fres
 HOME/CODEX_HOME empty. Evidence root is the existing mutation-loop directory.
 The removed per-segment continuation mutant is obsolete; independent source-delta
 review/mutation is assigned to the parent, not claimed covered by that old mutant.
+
+### Coordinator mutation closure owners (2026-09-08)
+
+Extend the existing coordinator, reader, history, decisions-answer and persistence
+owners: 68 new test functions (42/18/3/3/2 respectively), no new test owner. These
+exercise exact queue/byte/record/buffer caps, yielding and same-session ordering,
+immutable snapshots, deadline fallback, malformed-record recovery, native model
+provenance, historical/live speech separation and persistence rejection. Existing
+receipt/protocol owners remain in the final green selection. Focused verification:
+292 passed, fresh HOME/CODEX_HOME empty, bytecode disabled and cleared;
+`/private/tmp/sonari-coordinator-mutation-loop/test-gep1b8_f`.
+
+Tamper audit: zero deleted functions or assertions. Two existing coordinator tests
+are strengthened with one additional assertion each: exact published session key,
+and no orphan decision speech after registration times out. All previous asserts
+and setups remain unchanged. The earlier receipt import/protocol inventory and
+RecordingRaiseService injection audits remain recorded above.
+
+Red-probe: characterization. Several boundary pins intentionally describe behavior
+already correct at the initial coordinator checkpoint; their depth comes from
+exact original-house mutant replay, not a fabricated base failure. Original and
+later source cohorts retain separate per-ID matrices in the mutation evidence.
