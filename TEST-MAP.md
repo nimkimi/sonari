@@ -542,3 +542,13 @@ characterization passed. After the fix, 103 paths/hooks/bin/isolation cases
 passed. Fresh HOME/CODEX_HOME and bytecode inspections were empty. Logs:
 `/private/tmp/sonari-packaging-fixes-20260908/centralized-codex-home-{red,green}.log`.
 The controller owns the small source delta mutation pass and integrated suite.
+
+House source-only red exposed that the first production-default path test could
+inherit a fixture-invented attribute: importlib.reload retains names absent from
+the base source. The new test now pins DEFAULT_CODEX_HOME through a fresh child
+import, with its own empty HOME/CODEX_HOME and residue checks before cleanup.
+The earlier pre-fixture TDD red did not establish source-only base authenticity.
+Corrected source-only `e390378` plus all head fixtures: three failures and one
+explicit-override characterization pass; current six-owner cluster: 103 passed.
+Logs are `centralized-codex-home-child-{red,green}.log` in the same evidence root.
+All assertions predating this paths correction remain unchanged.
