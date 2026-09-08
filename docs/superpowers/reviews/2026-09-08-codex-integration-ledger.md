@@ -7,9 +7,13 @@ checkpoints do not reduce that scope. Installed runtime remains 0.12.1.
 ## Integrated candidate
 
 Production source is independently reviewed and merged into `build/codex-cli`.
-At `bff7627`, the full integrated suite passed: **2497 passed, 1 skipped,
-5 existing xfails, 71.82 seconds**. Socket cases ran outside the restrictive
+After merging all reviewed production and closure tests (`d1e3605`), the full
+integrated suite passed: **2596 passed, 1 skipped, 5 existing xfails,
+75.38 seconds**. The following `fa8b746` merge adds only the reviewed mutation
+report/matrix. Socket cases ran outside the restrictive
 sandbox, with disposable HOME/CODEX_HOME and bytecode disabled. Evidence:
+`/private/tmp/sonari-integrated-closure-full-20260908.log`. The preceding
+`bff7627` full pass (2497 passed) remains in
 `/private/tmp/sonari-integrated-full-unsandboxed-20260908.log`.
 
 The earlier sandbox run at `17705e4` honestly retained 13 failures: ten socket
@@ -23,7 +27,8 @@ Integration now includes:
 - Source identity and routing through `914c611`; mapper through `23c771d`.
 - Narrator source and independently reviewed mutation follow-ups through `c669666`.
 - Coordinator source through `65f354a`, including model provenance and LF-only
-  JSONL record boundaries. Its final additive mutation tests are still separate.
+  JSONL record boundaries. Final additive tests through `6288b5e` and the
+  independently reviewed complete matrix/report `0abc130` are now merged.
 - Packaging and independently reviewed mutation/path follow-ups through `a461f47`.
 - Native hook timeout correction `866c62d`: Interrupt and SessionEnd use the
   actual Codex three-second cap; other hook registrations/timeouts are unchanged.
@@ -56,7 +61,8 @@ are confined to disposable HOME/CODEX_HOME and are not product features.
 - Combined packaged flows: four cases passed in `run-pxbxc5hm` against the
   earlier combined candidate: both permissions, native-format questions/plans,
   and Codex catch-up while Claude owns speech. The latter pins model/auth-root
-  to the Codex target. Repeat these four against final integration before release.
+  to the Codex target. Final integrated repeat: **4 passed, 3.03 seconds**,
+  `run-ik_w3fkr`, with empty disposable homes.
 - Native resumed-session verification is in progress. Earlier launch/keypress
   probe failures are retained and do not count as product regression failures.
 
@@ -81,14 +87,16 @@ House scripts are under `~/.claude/scripts`.
 | Mapper `23c771d` | Final house 537: 521 killed, 16 explicitly justified equivalents, no timeouts. All 101 original survivors replayed. |
 | Routing | Original64: 52 killed/12 survived. Additive exact replay produces 63 killed/one equivalent (ID60). Independently reviewed. |
 | Narrator `c669666` | Original478: 336 killed/136 survived/two timeouts/four suspicious. All142 nonkills replayed:92 newly killed,48 justified,two independently bounded hard timeouts. Effective428 killed/48 justified/two confirmed hard timeouts. The last four cases include real lingering-pipe interpreter-exit proofs; independent review clean. |
-| Coordinator original `4467991` | Original973:652 killed/288 survived/two timeouts/31 suspicious. Final321 nonkill audit/replay remains in progress against corrected source65f354a plus immutable additive test checkpoint3df6e50. Reviewer found idle hot-poll IDs171/172 meaningful; permanent test kills both. SessionEnd ID201 needs a further deadline/ACK pin. Do not claim closure yet. |
-| Coordinator delta2/delta3 | House110:83 killed/27 survived and house57:49 killed/eight survived. All35 exact survivors independently replayed on3df6e50:25 killed,nine justified,one qualified benign alternative (delta3-ID12 accepts additional validated current-turn mode metadata; explicitly not equivalent state). Negative controls exclude stale-turn questions and overriding known mode. Per-ID consolidation pending writer. |
+| Coordinator original `4467991` | Original973:652 killed/288 survived/two timeouts/31 suspicious. All321 nonkills independently audited:235 additional behavioral kills (218 assertions/17 behavioral exceptions),77 justified survivors,9 obsolete sites with replacement references. Final tests6288b5e and complete matrix0abc130 reviewed and merged. Seven critical permanent kill replays independently reproduced. No source change in closure. |
+| Coordinator delta2/delta3 | House110:83 killed/27 survived and house57:49 killed/eight survived. All35 exact survivors independently replayed on3df6e50:25 killed,nine justified,one qualified benign alternative (delta3-ID12 accepts additional validated current-turn mode metadata; explicitly not equivalent state). Negative controls exclude stale-turn questions and overriding known mode. Complete per-ID consolidation is committed in0abc130 and independently reviewed. |
 | Coordinator reader65f354a | House delta four killed/no survivors/timeouts; behavioral base red. Independent LF/CRLF/window/partial-tail boundary review clean. |
 | Packaging `6645def` plus test closure | Finalhouse314:229 killed/73 survived/two timeouts/ten suspicious. All85 nonkills replayed:55 behavioral kills/30 independently justified. Effective284 killed/30 justified; no unresolved timeout/suspicious result. |
 | Packaging paths `a461f47` | Corrected house delta e390378→a461f47:four killed/no survivors/timeouts; both changed test files fail base. Default-home test uses a fresh interpreter to avoid module-reload retaining a fixture-invented attribute. Initial invalid owner-name gate is retained, not counted. |
 
 Per-lane committed reports and TEST-MAP contain detailed ownership/dispositions.
-Coordinator original final matrix is the only unfinished mutation closure.
+All source cohorts and final mutation dispositions are closed and independently
+reviewed. Coordinator matrix/report are
+`docs/superpowers/plans/2026-09-08-codex-coordinator-mutation-{matrix.json,closure.md}`.
 Supplemental35 evidence is in
 `/private/tmp/sonari-coordinator-delta-survivor-independent/final-dispositions.json`.
 
@@ -114,10 +122,10 @@ All production corrections below are independently reviewed and integrated:
   turn's arrived speech. Both policies have tested paths behind an explicit seam;
   no shipped default or installation before the answer. Recommendation: stop
   same-turn speech, preserve history and other sessions.
-- Finish and independently review coordinator original per-ID dispositions,
-  merge final additive tests, and run their affected integrated owners.
-- Finish native resume verification and rerun the four combined packaged flows
-  on final integration. Broaden tests only for new changes or unresolved concerns.
+- Finish native resume verification. Combined packaged flows and the final full
+  suite already pass. Runtime imports also pass under macOS system Python3.9
+  and the installed neural voice Python3.12, using fresh empty homes; evidence
+  `/private/tmp/sonari-runtime-imports-fsrmg9l8/`.
 - After those gates and the behavior answer, back up and update local runtime
   and plugin caches; verify health and source identity. Preserve history, neural
   voice environment, notify, global hooks and native trust settings.
