@@ -29,6 +29,7 @@ class HistoryEntry:
 
 class SessionHistory:
     def __init__(self, cap: int = 200, clock=time.monotonic) -> None:
+        self._message_serial = {}
         self._cap = cap
         self._clock = clock       # injectable for tests; monotonic by ratification
         self._entries: "dict[str, deque]" = {}
@@ -48,9 +49,24 @@ class SessionHistory:
         d.append(entry)
         return entry
 
+    def insert_complete(self, session: str, turn_id: int, kind: str, chunks: list) -> list:
+        """Append an already-split historical message without touching the live group."""
+        if type(turn_id) is not int or not 0 <= turn_id <= self.current_turn(session):
+            raise ValueError("unassigned history turn")
+        if not chunks or any(not isinstance(text, str) for text in chunks):
+            raise ValueError("invalid complete message")
+        msg_id = max(self._message_serial.get(session, 0), self._msg_id.get(session, 0)) + 1
+        stamp = self._clock()
+        entries = [HistoryEntry(text, kind, msg_id, seq, turn_id, stamp)
+                   for seq, text in enumerate(chunks)]
+        self._entries.setdefault(session, deque(maxlen=self._cap)).extend(entries)
+        self._message_serial[session] = msg_id
+        return entries
+
     def end_message(self, session: str) -> None:
         """Close the current message group (the assembler's final boundary)."""
-        self._msg_id[session] = self._msg_id.get(session, 0) + 1
+        self._msg_id[session] = max(self._msg_id.get(session, 0),
+                                    self._message_serial.get(session, 0)) + 1
         self._group_seq[session] = 0          # the next group starts at the head
 
     def start_turn(self, session: str) -> None:
@@ -60,7 +76,8 @@ class SessionHistory:
         turn's entries are KEPT — the transcript persists across turns (Stage 4);
         only SESSION_END drops it."""
         self._turn_id[session] = self._turn_id.get(session, 0) + 1
-        self._msg_id[session] = self._msg_id.get(session, 0) + 1
+        self._msg_id[session] = max(self._msg_id.get(session, 0),
+                                    self._message_serial.get(session, 0)) + 1
         self._group_seq[session] = 0
 
     def last_message(self, session: str) -> list:
@@ -120,7 +137,7 @@ class SessionHistory:
             if e.turn_id not in seen:
                 seen.add(e.turn_id)
                 ordered.append(e.turn_id)
-        return [t for t in ordered if self.message_ids_in_turn(session, t)]
+        return [t for t in sorted(ordered) if self.message_ids_in_turn(session, t)]
 
     def entries_for_message(self, session: str, msg_id: int) -> list:
         """All entries of a given message id, oldest first."""
@@ -212,6 +229,7 @@ class SessionHistory:
         self._msg_id.pop(session, None)
         self._group_seq.pop(session, None)
         self._turn_id.pop(session, None)
+        self._message_serial.pop(session, None)
 
     def to_state(self, *, clock=None, now=None) -> dict:
         """Serialize the durable pile per session: every entry (incl. heard) with
@@ -227,6 +245,7 @@ class SessionHistory:
         for session, d in self._entries.items():
             out[session] = {
                 "msg_id": self._msg_id.get(session, 0),
+                "message_serial": self._message_serial.get(session, 0),
                 "group_seq": self._group_seq.get(session, 0),
                 "turn_id": self._turn_id.get(session, 0),
                 "entries": [
@@ -262,6 +281,7 @@ class SessionHistory:
                 entries.append(entry)
             self._entries[session] = entries
             self._msg_id[session] = sd.get("msg_id", 0)
+            self._message_serial[session] = sd.get("message_serial", 0)
             self._group_seq[session] = sd.get("group_seq", 0)
             self._turn_id[session] = sd.get("turn_id", 0)
         self._clock = clk

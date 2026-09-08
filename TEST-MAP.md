@@ -446,3 +446,10 @@ Unicode fallback. Question descriptions and restored retained strings are
 validated too, while valid accented, CJK and emoji text remains unchanged.
 TDD reproduced 23 failing malformed-input cases before the correction; focused
 mapper plus Claude hooks verification now passes 120 cases with empty child HOME.
+
+### Codex coordinator — historical insertion
+
+Existing `test_history.py` owns explicit complete-message insertion into an assigned
+older turn, preserving the open live message and unheard flags, chronological turn
+navigation, distinct IDs after restore, and rejection of unassigned turns. Existing
+history and persistence cluster: 86 passed under disposable HOME (empty residue).
