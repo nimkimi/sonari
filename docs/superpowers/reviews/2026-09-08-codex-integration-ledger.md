@@ -1,6 +1,6 @@
 # Codex CLI integration ledger
 
-This is an in-progress record, not a release approval. The accepted deliverable
+This records verified source and the authorized local installation in progress. The accepted deliverable
 is complete native terminal CLI support with shared Sonari controls. Internal
 checkpoints do not reduce that scope. Installed runtime remains 0.12.1.
 
@@ -125,18 +125,18 @@ All production corrections below are independently reviewed and integrated:
 
 ## Remaining release conditions
 
-- One owner behavior choice remains pending: whether Escape also stops the
-  interrupted Codex session's current and queued Sonari speech. The policy seam
-  operates on that session's speech queue; it does not delete history or affect
-  other sessions. Both policies have tested paths. No shipped default or
-  installation before the answer; recommend stopping that session's speech.
+- Nima approved Escape stopping the interrupted Codex session's current and
+  queued speech, preserving history and other sessions. Source/test `c15df75`
+  sets that default and keeps the explicit alternate policy test. Two new native-
+  hook owner cases failed base before the change; writer302 and independent301
+  owner cases passed. All old assertions remain unchanged. House delta: one
+  killed mutant, no survivors/timeouts, and one genuine changed-file base failure;
+  `/private/tmp/sonari-interrupt-default-gates-20260908/`.
 - Native functional verification, combined packaged flows, independent reviews
   and final full suite are complete. Runtime imports also pass under system Python3.9
   and the installed neural voice Python3.12, using fresh empty homes; evidence
   `/private/tmp/sonari-runtime-imports-fsrmg9l8/`.
-- After the behavior answer, set and verify the chosen default, then back up
-  and update local runtime
-  and plugin caches; verify health and source identity. Preserve history, neural
+- Local installation is authorized. Back up and update runtime and plugin caches; verify health and source identity. Preserve history, neural
   voice environment, notify, global hooks and native trust settings.
 - Installed runtime is empirically unchanged: all71 tracked package files match
   installed source `c568f43`, and the install record still declares0.12.1. Main

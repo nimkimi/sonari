@@ -33,7 +33,7 @@ remove everything. See [PRIVACY.md](PRIVACY.md).
 - Xcode Command Line Tools for global hotkeys — `xcode-select --install`. (Speech
   works without them; only the hotkeys need `swiftc`.)
 - Claude Code 2.1.162 or newer, or Codex CLI with native hooks and plugins.
-  The candidate Codex narrator is verified against Codex 0.153.4;
+  The Codex narrator is verified against Codex 0.153.4;
   unsupported builds use the local digest.
 
 ## Install
@@ -67,7 +67,7 @@ daemon, writes both LaunchAgents, and places the `~/.local/bin/sonari` launcher.
 After a plugin update, Sonari says once — *"Sonari was updated. Run /sonari:install
 to apply."* — so you can refresh the copy.
 
-### Codex CLI candidate integration
+### Codex CLI integration
 
 Version 0.13.0 adds Codex CLI native hooks alongside Claude Code. Enable Sonari in
 Codex's plugin manager, then use its migrated Sonari install/doctor/status/uninstall
@@ -96,9 +96,10 @@ Its isolated narrator uses a verified CLI build, bundled model validation, subsc
 credentials, and a profile with tools, hooks and plugins disabled. Missing attachment,
 model or safe narrator support falls back to a local last-line digest. Setting
 `summarizer` to `off` preserves that digest-only behavior; `summary_model` continues
-to configure Claude summaries only. This candidate does not cover Codex desktop or
-generic headless stream capture. The owner's Escape interruption-audio choice remains
-pending; this candidate does not settle it.
+to configure Claude summaries only. Codex desktop and generic headless stream capture are not covered.
+
+Interrupting Codex with Escape also stops that session's current and queued
+Sonari speech. History remains available to reread, and other sessions continue.
 
 ### Development
 

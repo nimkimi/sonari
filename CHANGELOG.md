@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.13.0 — candidate
+## 0.13.0 — 2026-09-08
 
 - Add Codex CLI native plugin hooks for transcript-backed commentary and finals,
   questions, plans, tools, permissions and session lifecycle.
@@ -16,6 +16,7 @@
   then waits for bounded daemon readiness before its health verdict. Doctor reports
   old-runtime incompatibility and capture degradation separately from reachability.
 - Restart the coding-agent CLI after plugin/runtime upgrades and rerun Sonari setup.
-  Escape interruption audio remains an owner decision pending candidate review.
+  Escape also stops the interrupted Codex session's current and queued speech,
+  preserving history and other sessions.
 
-No live installation, remote publication or desktop-app support is part of this candidate.
+Codex desktop and generic headless stream capture are not covered.
