@@ -129,3 +129,8 @@ def test_claude_settings_path_is_claude_code_settings_under_home(monkeypatch, tm
     ~/.claude/settings.json."""
     paths = _fresh_paths(monkeypatch, tmp_path)
     assert paths.CLAUDE_SETTINGS_PATH == tmp_path / ".claude" / "settings.json"
+
+
+def test_default_codex_home_is_under_home(monkeypatch, tmp_path):
+    paths = _fresh_paths(monkeypatch, tmp_path)
+    assert paths.DEFAULT_CODEX_HOME == tmp_path / ".codex"

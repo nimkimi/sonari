@@ -530,3 +530,15 @@ unused-default survivors are qualified individually in
 `docs/superpowers/reviews/2026-09-08-packaging-mutation-followup.md`. Every run had
 fresh HOME/CODEX_HOME, inert Codex discovery and empty residue/bytecode inspections.
 The controller retains final house/full/integration and independent-review ownership.
+
+Packaging full-suite hermeticity correction extends the existing paths/hooks
+owners with four cases: the canonical default Codex home, shared-path fallback
+for absent/empty CODEX_HOME, and an explicit relative override captured as an
+absolute immutable attachment value. `paths.DEFAULT_CODEX_HOME` is repointed by
+`tests/_isolation.py`; hooks read it live from the shared module. No hermeticity
+guard is allowlisted or weakened. TDD against `e390378` source: three new cases
+and the existing independent-home guard failed, while the explicit override
+characterization passed. After the fix, 103 paths/hooks/bin/isolation cases
+passed. Fresh HOME/CODEX_HOME and bytecode inspections were empty. Logs:
+`/private/tmp/sonari-packaging-fixes-20260908/centralized-codex-home-{red,green}.log`.
+The controller owns the small source delta mutation pass and integrated suite.

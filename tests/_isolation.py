@@ -277,3 +277,5 @@ def isolate_paths(root, monkeypatch=None) -> None:
     _setattr(
         paths, "CLAUDE_SETTINGS_PATH",
         sibling_root / ".claude" / "settings.json")
+    # Native hook fallback auth root is external to Sonari, like Claude settings.
+    _setattr(paths, "DEFAULT_CODEX_HOME", sibling_root / ".codex")

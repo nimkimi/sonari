@@ -435,3 +435,26 @@ def test_native_attachment_preserves_terminal_context_and_default_auth_home(tmp_
 def test_missing_claude_native_identity_stays_empty():
     from sonari.hooks_entry import typed_claude_event
     assert typed_claude_event('Stop',{})[0]['native_session_id'] == ''
+
+
+@__import__('pytest').mark.parametrize('configured', [None, ''])
+def test_native_default_auth_home_uses_shared_isolated_path(tmp_path, monkeypatch, configured):
+    from sonari import paths
+    from sonari.hooks_entry import codex_envelope
+    isolated = tmp_path / 'isolated-codex'
+    monkeypatch.setattr(paths, 'DEFAULT_CODEX_HOME', isolated, raising=False)
+    if configured is None:
+        monkeypatch.delenv('CODEX_HOME', raising=False)
+    else:
+        monkeypatch.setenv('CODEX_HOME', configured)
+    attachment = codex_envelope('Stop', {})['attachment']
+    assert attachment['codex_home'] == str(isolated)
+
+
+def test_native_explicit_auth_home_is_absolute_and_frozen(tmp_path, monkeypatch):
+    from sonari.hooks_entry import codex_envelope
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv('CODEX_HOME', 'relative-codex')
+    attachment = codex_envelope('Stop', {})['attachment']
+    monkeypatch.setenv('CODEX_HOME', 'later-codex')
+    assert attachment['codex_home'] == str(tmp_path / 'relative-codex')

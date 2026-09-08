@@ -52,6 +52,9 @@ HOTKEYD_LAUNCH_AGENT_PATH = Path.home() / "Library" / "LaunchAgents" / "com.sona
 # test_no_independent_home_derivation.py's guard holds and conftest's
 # isolation fixture repoints it automatically.
 CLAUDE_SETTINGS_PATH = Path.home() / ".claude" / "settings.json"
+# Native hooks capture this default unless CODEX_HOME is explicitly supplied.
+# Keep it centralized so the shared test isolation list can repoint it.
+DEFAULT_CODEX_HOME = Path.home() / ".codex"
 
 
 def kokoro_venv_python() -> str:
