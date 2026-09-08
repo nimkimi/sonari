@@ -102,3 +102,4 @@ def test_restore_health_rejects_noninteger_current_version(tmp_path):
     assert persistence.StateStore(tmp_path / "state.json").load() is None
     assert ok is False
     assert "dropped" in detail
+    assert detail.startswith("unsupported state version 2.0; ")

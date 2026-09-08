@@ -907,3 +907,11 @@ homes/bytecode before cleanup. Evidence:
 `/private/tmp/sonari-packaging-fixes-20260908/restore-health-{red,green}.log` and
 `restore-health-source-base-red.{log,json}`. Controller owns the two-file mutation
 gate, independent review, and any live refresh.
+
+Restore-health follow-up: the house pass killed9 of10 mutations, leaving one
+cosmetic diagnostic-prefix mutation. An additive assertion now protects the
+reported unsupported value and prefix. `test_manifests.py` updates only its
+version constant to0.13.1; all pre-existing assertions remain unchanged. The
+seven affected release owners pass223 cases in0.95s, with empty disposable homes
+and no bytecode (`sonari-patch-release-check-k6q1bxmd`). Exact mutation replay
+and release-diff independent review remain pending.
