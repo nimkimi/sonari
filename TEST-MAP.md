@@ -341,6 +341,18 @@ Verified final suite: **2002 passed, 1 skipped, 5 xfailed**. Existing clusters e
 net three collected cases added. Test-change rationale, base probes, mutation evidence and
 runtime verification: [runtime reassessment](docs/superpowers/reviews/2026-09-07-runtime-reassessment.md).
 
+### 2026-09-08 permission request identity follow-up
+
+Existing decision/expiry clusters are extended. Four deterministic guarded-dispatch
+cases in `test_decisions_answer.py` reproduce replacement before waiter capture,
+including already-answered old requests. All four fail the base with an incorrect
+old socket reply. `test_permission_expiry.py` additionally protects the existing
+stale-timeout cleanup guard against removing the replacement prompt/history.
+Existing exact sentinel assertions gain a pending-object identity assertion; private
+waiter calls pass the captured object. No prior behavioral assertion is removed.
+Independent review, full suite, red probe and mutation evidence are recorded in the
+permission identity review artifact when available.
+
 *This map reflects the audit's projected merge state, not a committed tree, at the time it was
 written. Regenerate the file-count/test-count header and the mutation table whenever the
 underlying branches change materially.*

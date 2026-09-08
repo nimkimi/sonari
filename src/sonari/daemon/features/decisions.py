@@ -193,9 +193,10 @@ def on_permission_request(ctx, msg):
     prev = host._pending_decisions.get(session)
     if prev is not None:
         prev["event"].set()                  # release any stale waiter for this session
-    host._pending_decisions[session] = {"event": threading.Event(), "behavior": None,
-                                        "text": text, "item_id": item_id}
-    return {"__await_decision__": True, "session": session}
+    pending = {"event": threading.Event(), "behavior": None,
+               "text": text, "item_id": item_id}
+    host._pending_decisions[session] = pending
+    return {"__await_decision__": True, "session": session, "pending": pending}
 
 
 @handler(MsgType.ANSWER_PERMISSION)

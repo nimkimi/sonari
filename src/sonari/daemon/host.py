@@ -883,14 +883,13 @@ class SpeechDaemon:
             return e is not None and (e.msg_id, e.seq) <= slice_end
         self._drop_pending(st.queue.remove_where(below))
 
-    def _await_permission_decision(self, session: str, timeout: float) -> dict:
-        """Block (OUTSIDE the daemon lock) until the focused-session answer arrives
+    def _await_permission_decision(self, session: str, timeout: float, *, pending: dict) -> dict:
+        """Block (OUTSIDE the daemon lock) until this request's answer arrives
         or the wait expires. Returns {"decision": "allow"|"deny"|None}; None means the
         hook falls through to Claude Code's normal terminal prompt (fail-closed)."""
-        with self._lock:
-            pd = self._pending_decisions.get(session)
-        if pd is None:
-            return {"decision": None}
+        # Captured by dispatch before unlocking: another request can replace the
+        # session's slot before this socket reaches its wait.
+        pd = pending
         got = pd["event"].wait(timeout)
         with self._lock:
             behavior = pd["behavior"] if got else None
@@ -1811,7 +1810,7 @@ class SpeechDaemon:
         if isinstance(result, dict) and result.get("__await_decision__"):
             try:
                 return self._await_permission_decision(
-                    result["session"], PERMISSION_WAIT_TIMEOUT)
+                    result["session"], PERMISSION_WAIT_TIMEOUT, pending=result["pending"])
             except Exception:  # noqa: BLE001 - the wait must never auto-allow on error
                 import sys
                 import traceback

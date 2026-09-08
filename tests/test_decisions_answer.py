@@ -3,6 +3,8 @@ from __future__ import annotations
 import threading
 import unittest.mock as mock
 
+import pytest
+
 from sonari.protocol import MsgType
 from tests.daemon_helpers import make_daemon
 
@@ -19,7 +21,9 @@ def test_permission_request_enqueues_prompt_and_registers_pending():
         ret = daemon.handle_message(
             {"type": MsgType.PERMISSION_REQUEST, "session": "S1",
              "tool": "Bash", "summary": "rm -rf build"})
-    assert ret == {"__await_decision__": True, "session": "S1"}
+    assert ret == {"__await_decision__": True, "session": "S1",
+                   "pending": daemon._pending_decisions["S1"]}
+    assert ret["pending"] is daemon._pending_decisions["S1"]
     assert "S1" in daemon._pending_decisions
     # the prompt was enqueued as a decision item on S1
     st = daemon._stream("S1")
@@ -31,14 +35,16 @@ def test_await_returns_behavior_when_signalled():
     daemon._pending_decisions["S1"] = {"event": threading.Event(), "behavior": None}
     daemon._pending_decisions["S1"]["behavior"] = "allow"
     daemon._pending_decisions["S1"]["event"].set()
-    assert daemon._await_permission_decision("S1", 1.0) == {"decision": "allow"}
+    pending = daemon._pending_decisions["S1"]
+    assert daemon._await_permission_decision("S1", 1.0, pending=pending) == {"decision": "allow"}
     assert "S1" not in daemon._pending_decisions   # popped after resolution
 
 
 def test_await_times_out_to_none():
     daemon, *_ = make_daemon()
     daemon._pending_decisions["S1"] = {"event": threading.Event(), "behavior": None}
-    assert daemon._await_permission_decision("S1", 0.05) == {"decision": None}
+    pending = daemon._pending_decisions["S1"]
+    assert daemon._await_permission_decision("S1", 0.05, pending=pending) == {"decision": None}
     assert "S1" not in daemon._pending_decisions
 
 
@@ -153,3 +159,65 @@ def test_blocking_round_trip_request_then_answer():
     daemon._handle_message_guarded({"type": MsgType.ANSWER_PERMISSION, "behavior": "deny"})
     t.join(timeout=5.0)
     assert out["reply"] == {"decision": "deny"}
+
+
+@pytest.mark.parametrize("previous_answer, behavior", [
+    (None, "allow"), (None, "deny"), ("allow", "deny"), ("deny", "allow"),
+])
+def test_replacement_before_waiter_capture_never_shares_the_new_answer(
+        monkeypatch, previous_answer, behavior):
+    """A socket paused after dispatch must retain ITS request, even on replacement."""
+    daemon, _, _, sessions, _ = make_daemon()
+    sessions.set_foreground("S1", cwd="/x/alpha")
+    entered = {name: threading.Event() for name in ("old", "new")}
+    release = {name: threading.Event() for name in ("old", "new")}
+    replies = {}
+    real_wait = daemon._await_permission_decision
+
+    def scheduled_wait(session, timeout, *args, **kwargs):
+        name = threading.current_thread().name
+        entered[name].set()
+        assert release[name].wait(5.0), "test did not release the socket waiter"
+        return real_wait(session, 1.0, *args, **kwargs)
+
+    monkeypatch.setattr(daemon, "_await_permission_decision", scheduled_wait)
+
+    def request(name):
+        replies[name] = _dispatch(daemon, {
+            "type": MsgType.PERMISSION_REQUEST, "session": "S1",
+            "tool": "Bash", "summary": name + " command"})
+
+    old = threading.Thread(target=request, args=("old",), name="old")
+    new = threading.Thread(target=request, args=("new",), name="new")
+    try:
+        old.start()
+        assert entered["old"].wait(5.0)
+        if previous_answer is not None:
+            _dispatch(daemon, {"type": MsgType.ANSWER_PERMISSION,
+                               "behavior": previous_answer})
+        new.start()
+        assert entered["new"].wait(5.0)
+        current = daemon._pending_decisions["S1"]
+        _dispatch(daemon, {"type": MsgType.ANSWER_PERMISSION, "behavior": behavior})
+        # Let the old socket finish first: a session-only lookup steals the new
+        # answer and removes its slot before the new socket can read it.
+        release["old"].set()
+        old.join(5.0)
+        assert not old.is_alive()
+        assert replies["old"] == {"decision": previous_answer}
+        assert daemon._pending_decisions.get("S1") is current
+        release["new"].set()
+        new.join(5.0)
+        assert not old.is_alive()
+        assert not new.is_alive()
+        assert replies["new"] == {"decision": behavior}
+        assert "S1" not in daemon._pending_decisions
+    finally:
+        for gate in release.values():
+            gate.set()
+        with daemon._state.transaction():
+            for pending in daemon._pending_decisions.values():
+                pending["event"].set()
+        for thread in (old, new):
+            if thread.ident is not None:
+                thread.join(5.0)
