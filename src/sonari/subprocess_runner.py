@@ -90,11 +90,12 @@ def run_process(argv, *, input_bytes, cwd, env, deadline, cancel=None,
             while view:
                 written = proc.stdin.write(view[:8192])
                 if not written:
+                    io_error.set()
                     break
                 view = view[written:]
         except (BrokenPipeError, OSError, ValueError):
-            # A CLI can intentionally exit before consuming all input.
-            pass
+            # A partial stdin delivery cannot claim coverage of the pinned slice.
+            io_error.set()
         finally:
             proc.stdin.close()
 

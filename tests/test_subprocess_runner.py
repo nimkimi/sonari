@@ -109,3 +109,8 @@ def test_cancellation_during_reap_cannot_publish_success(tmp_path):
     result=run_process(["fake"],input_bytes=b"slice",cwd=str(tmp_path),env={},
         deadline=time.monotonic()+1,cancel=cancel,popen=lambda *a,**k:Proc())
     assert not result.completed and result.reason=="cancel"
+
+
+def test_child_that_closes_stdin_before_full_slice_cannot_claim_success(tmp_path):
+    result=run_child(tmp_path,"import os; os.close(0); print('partial answer')",text=b'x'*120000)
+    assert not result.completed and result.reason=="error"
