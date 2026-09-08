@@ -57,7 +57,7 @@ Output is an internal domain-event list, not the public socket protocol. Each se
 ### State, failure and bounds
 
 - Serialize enough current/recent turn state to preserve deduplication and cancellation across a daemon snapshot. from_state validates types, schema and native UUID before returning a usable mapper. No partially-applied restore.
-- Use bounded recent-turn/item tracking; choose explicit constants with comments and tests. Cursor monotonicity in the later coordinator prevents replay of ancient records. Eviction must never turn an identified stale turn into the current live turn.
+- Use exact bounded recent-turn/item tracking; choose explicit constants with comments and tests. Do not use probabilistic filters: a false positive must not suppress a genuinely new turn. Only an explicit fresh start boundary can open a turn; unmatched content, Stop or Interrupt cannot do so. The later coordinator owns ancient-start replay prevention through its monotonic committed file cursor, attachment epoch and expiration of queued hook work. Retained recent starts are deduplicated exactly. Document this ownership precondition rather than retaining unbounded tombstones or guessing order from UUID syntax.
 - Pure mapper calls have no imports that touch HOME, filesystem, subprocesses, speech or sockets. No broad exception that hides programming errors; malformed external records return no events or a structured diagnostic consistently.
 
 ### Execution and verification
