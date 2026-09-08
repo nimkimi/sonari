@@ -258,3 +258,12 @@ def test_source_session_end_removes_only_its_harness():
     assert [e.text for e in daemon.history.unheard(NATIVE_ID)] == ["claude history."]
     assert daemon.history.unheard("codex:" + NATIVE_ID) == []
     assert "codex:" + NATIVE_ID not in daemon._streams
+
+
+@pytest.mark.parametrize("agent,key", [("claude", NATIVE_ID), ("codex", "codex:" + NATIVE_ID)])
+def test_source_content_before_start_keeps_its_workspace_name(agent, key):
+    daemon, *_ = make_daemon(foreground=None)
+    daemon._handle_message_guarded({"type": "prose", "agent": agent, "session": NATIVE_ID,
+                                   "cwd": "/work/repo", "delta": "Recovered output.", "final": True})
+    assert daemon.sessions.folder(key) == "repo"
+    assert [entry.text for entry in daemon.history.unheard(key)] == ["Recovered output."]

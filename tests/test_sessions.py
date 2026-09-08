@@ -532,3 +532,14 @@ def test_source_preserves_the_native_uuid_string():
     key = sm.bind_source("codex", native)
     assert key == "codex:" + native
     assert sm.source(key).native_session_id == native
+
+
+@pytest.mark.parametrize("key,row", [(17, {"folder": "bad"}), ("bad", []), ("bad", None)])
+def test_source_invalid_roster_rows_reject_without_partial_adoption(key, row):
+    sm = SessionManager()
+    sm.register("existing", cwd="/work/keep")
+    before = sm.to_state()
+    with pytest.raises(ValueError):
+        sm.load_state({"otherwise-valid": {"folder": "new", "number": 2}, key: row})
+    assert sm.to_state() == before
+    assert not sm.is_provisional("otherwise-valid")
