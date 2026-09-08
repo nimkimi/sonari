@@ -92,9 +92,9 @@ session must never leak audio outside its own confirmations.
 | `test_catchup_burn.py`, `test_catchup_counts.py`, `test_catchup_press.py`, `test_catchup_render.py`, `test_catchup_sanitizer.py`, `test_catchup_slice.py` | 56 | D | `daemon/features/catchup.py`, `catchup.py` |
 | `test_assembler.py` | 14 | U | `assembler.py` |
 | `test_cleaner.py` | 10 | U | `cleaner.py` |
-| `test_summarizer.py` | 17 | U/B | `summarizer.py` (existing Claude owner extended for bounded runner adoption) |
-| `test_subprocess_runner.py` | 13 cases | U/B | `subprocess_runner.py` (real harmless children: pipe backpressure, lifecycle, cancellation, byte/deadline limits) |
-| `test_codex_summarizer.py` | 23 cases | U | `codex_summarizer.py` (fake-credential isolation, verified build/model preflight, exact target model, whole-slice failure) |
+| `test_summarizer.py` | 21 | U/B | `summarizer.py` (existing Claude owner extended for bounded runner adoption) |
+| `test_subprocess_runner.py` | 23 cases | U/B | `subprocess_runner.py` (real harmless children: pipe backpressure, lifecycle, cancellation, byte/deadline limits) |
+| `test_codex_summarizer.py` | 49 cases | U | `codex_summarizer.py` (fake-credential isolation, verified build/model preflight, exact target model, whole-slice failure) |
 
 ## 5. Keepalive (Bluetooth)
 
@@ -621,3 +621,20 @@ Local socket tests passed after the sandbox's bind restriction was lifted. Every
 used fresh disposable HOME/CODEX_HOME with empty residue and no bytecode. Retained
 logs and runner: `/private/tmp/sonari-packaging-fixes-20260908/`. The controller still
 owns final independent delta review, house red/mutation/full gates and native integration.
+
+
+### 2026-09-08 narrator independent-review closeout
+
+Existing Codex summarizer and process-runner owners gain four cases; all old test
+files remain exact prefixes and production source is unchanged. Malformed `XXZXX`
+refresh timestamps fail before preflight. Three outer-interpreter drives keep a
+real OS-pipe syscall blocked through a duplicated helper descriptor after runner
+cleanup/reap, proving that each lingering stdin/stdout/stderr helper cannot hold
+interpreter shutdown. Parent-held peer release and bounded outer reaping own cleanup.
+
+Exact IDs 93/417/419/420 are assertion-killed, replacing the prior four unresolved
+dispositions. Final narrator owners: 97 passed. Combined original 478-mutant scope:
+428 assertion kills, 48 individually disposed survivors, 2 confirmed hard timeouts.
+No prior assertion changed; every child HOME/CODEX_HOME was disposable and inspected
+empty, with bytecode disabled. The narrator mutation report records exact evidence
+and helper rationale; independent delta review and final house gates remain root-owned.

@@ -193,3 +193,186 @@ def test_preflight_time_cannot_consume_access_expiry_margin(tmp_path, monkeypatc
     adapter, records, _, _=setup_adapter(tmp_path,monkeypatch,auth=auth,runner_hook=preflight)
     assert not adapter.summarize("slice").is_ok
     assert len(records)==1
+
+
+@pytest.mark.parametrize("length,ok", [(65536, True), (65537, False), (65600, False)])
+def test_auth_file_byte_budget_includes_trailing_whitespace(tmp_path, monkeypatch, length, ok):
+    """Oversized valid JSON must not sneak through a truncated prefix read."""
+    adapter, records, source, before = setup_adapter(tmp_path, monkeypatch)
+    (source/"auth.json").write_bytes(before + b" "*(length-len(before)))
+    result = adapter.summarize("slice")
+    assert result.is_ok is ok
+    if not ok:
+        assert records == []
+    assert (source/"auth.json").stat().st_size == length
+
+
+@pytest.mark.parametrize("age,ok", [(-60, True), (-60.5, False), (604800, True), (604801, False)])
+def test_refresh_age_boundaries_use_fixed_utc_clock(tmp_path, monkeypatch, age, ok):
+    import sonari.codex_summarizer as module
+    now = datetime(2026, 9, 8, 12, tzinfo=timezone.utc)
+    class Clock(datetime):
+        @classmethod
+        def now(cls, tz=None): return now
+    monkeypatch.setattr(module, "datetime", Clock)
+    auth = auth_document(last_refresh=(now-timedelta(seconds=age)).isoformat())
+    claims = base64.urlsafe_b64encode(b'{"exp":1788883200}').decode().rstrip("=")
+    auth["tokens"]["access_token"] = "fake."+claims+".sig"
+    adapter, _, _, _ = setup_adapter(tmp_path, monkeypatch, auth=auth)
+    assert adapter.summarize("slice").is_ok is ok
+
+
+@pytest.mark.parametrize("claim,ok", [('{"exp":1788869160}', False),
+    ('{"exp":1788869161} ', True), ('{"exp":NaN}', False), ('{"exp":Infinity}', False)])
+def test_access_expiry_margin_and_nonfinite_claims(tmp_path, monkeypatch, claim, ok):
+    import sonari.codex_summarizer as module
+    now = datetime.fromtimestamp(1788868800, timezone.utc)
+    class Clock(datetime):
+        @classmethod
+        def now(cls, tz=None): return now
+    monkeypatch.setattr(module, "datetime", Clock)
+    auth = auth_document(last_refresh=now.isoformat().replace("+00:00", "Z"))
+    auth["tokens"]["access_token"] = "fake."+base64.urlsafe_b64encode(claim.encode()).decode().rstrip("=")+".sig"
+    adapter, _, _, _ = setup_adapter(tmp_path, monkeypatch, auth=auth)
+    assert adapter.summarize("slice").is_ok is ok
+
+
+def test_verified_binary_cache_avoids_rehash_until_file_changes(tmp_path, monkeypatch):
+    import sonari.codex_summarizer as module
+    adapter, _, _, _ = setup_adapter(tmp_path, monkeypatch)
+    binary = Path(adapter._executable)
+    opened = []
+    real_open = Path.open
+    def observe(path, *args, **kwargs):
+        if path == binary:
+            opened.append(path)
+        return real_open(path, *args, **kwargs)
+    monkeypatch.setattr(Path, "open", observe)
+    assert adapter.summarize("one").is_ok
+    assert adapter.summarize("two").is_ok
+    assert len(opened) == 1
+    binary.write_bytes(b"unverified replacement")
+    assert not adapter.summarize("three").is_ok
+    assert len(opened) == 3  # initial hash, replacement write, replacement hash
+
+
+def test_argv_values_form_usable_toml_and_point_to_private_files(tmp_path, monkeypatch):
+    import tomllib
+    def inspect(argv, options, root):
+        if "exec" not in argv:
+            assert options["input_bytes"] == b""
+            return
+        assert argv[argv.index("-s")+1] == "read-only"
+        assert argv[argv.index("-C")+1] == options["cwd"]
+        settings = tomllib.loads("\n".join(argv[i+1] for i, arg in enumerate(argv) if arg == "-c"))
+        assert Path(settings["model_instructions_file"]).read_text().startswith("You narrate")
+        assert json.loads(Path(settings["model_catalog_json"]).read_text())["models"][0]["slug"] == "observed-model"
+        assert all(set(item) == {"path", "enabled"} for item in settings["skills"]["config"])
+        assert all(item["enabled"] is False for item in settings["skills"]["config"])
+        final = Path(argv[argv.index("--output-last-message")+1])
+        assert final.read_bytes() == b""
+        assert final.stat().st_mode & 0o777 == 0o600
+    adapter, _, _, _ = setup_adapter(tmp_path, monkeypatch, runner_hook=inspect)
+    assert adapter.summarize("slice").is_ok
+
+
+@pytest.mark.parametrize("platform,inherit,want", [("nt", False, True), ("nt", True, True), ("posix", False, False)])
+def test_environment_forwards_systemroot_only_on_windows(tmp_path, monkeypatch, platform, inherit, want):
+    from types import SimpleNamespace
+    import sonari.codex_summarizer as module
+    values = {"SYSTEMROOT": "C:\\Windows", "SECRET": "do-not-forward"}
+    adapter = module.CodexCliSummarizer(model="x", codex_home="x", env=None if inherit else values)
+    monkeypatch.setattr(module, "os", SimpleNamespace(name=platform, defpath=os.defpath, environ=values))
+    if inherit:
+        # Construct after replacing only this module's os seam (never global os.name).
+        adapter = module.CodexCliSummarizer(model="x", codex_home="x")
+    env = adapter._child_env(tmp_path)
+    assert env.get("SYSTEMROOT") == ("C:\\Windows" if want else None)
+    assert set(env) == {"HOME", "CODEX_HOME", "PATH", "TERM"} | ({"SYSTEMROOT"} if want else set())
+
+
+def test_injected_limits_and_cancellation_reach_both_processes(tmp_path, monkeypatch):
+    cancel = threading.Event()
+    def inspect(argv, options, root):
+        assert options["cancel"] is cancel
+        if "exec" in argv:
+            assert options["max_input_bytes"] == 6
+            assert options["max_output_bytes"] == 25
+    adapter, _, _, _ = setup_adapter(tmp_path, monkeypatch, runner_hook=inspect,
+        max_input_bytes=6, max_output_bytes=25, max_final_bytes=4, output=b"done")
+    result = adapter.summarize("ééé", cancel=cancel)
+    assert result.is_ok and result.text == "done"
+
+
+def test_missing_explicit_executable_uses_codex_resolver(tmp_path, monkeypatch):
+    import sonari.codex_summarizer as module
+    adapter, _, _, _ = setup_adapter(tmp_path, monkeypatch)
+    binary = adapter._executable
+    adapter._executable = None
+    monkeypatch.setattr(module, "_default_which", lambda name: binary if name == "codex" else None)
+    assert adapter.summarize("slice").is_ok
+
+
+@pytest.mark.parametrize("stage,completed,returncode", [("debug", False, 0), ("debug", True, 1), ("exec", False, 0), ("exec", True, 1)])
+def test_process_failure_never_uses_plausible_partial_answer(tmp_path, monkeypatch, stage, completed, returncode):
+    from sonari.subprocess_runner import ProcessResult
+    def fail(argv, options, root):
+        if stage in argv:
+            if stage == "exec":
+                (root/"final.txt").write_text("Plausible but incomplete")
+            return ProcessResult(completed, b'{"models":[{"slug":"observed-model"}]}', returncode=returncode)
+    adapter, records, _, _ = setup_adapter(tmp_path, monkeypatch, runner_hook=fail)
+    result = adapter.summarize("whole slice")
+    assert not result.is_ok and result.text == ""
+    assert all(not root.exists() for _, _, root in records)
+    if stage == "debug":
+        assert len(records) == 1
+
+
+def test_successful_process_without_final_write_cannot_speak(tmp_path, monkeypatch):
+    from sonari.subprocess_runner import ProcessResult
+    def no_write(argv, options, root):
+        if "exec" in argv:
+            return ProcessResult(True, returncode=0)
+    adapter, _, _, _ = setup_adapter(tmp_path, monkeypatch, runner_hook=no_write)
+    assert not adapter.summarize("slice").is_ok
+
+
+def test_deadline_equality_prevents_any_preflight_io(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    import sonari.codex_summarizer as module
+    adapter, records, _, _ = setup_adapter(tmp_path, monkeypatch)
+    monkeypatch.setattr(module, "time", SimpleNamespace(monotonic=lambda: 10.0))
+    def forbidden(source): raise AssertionError("auth read after deadline")
+    monkeypatch.setattr(module, "_auth_snapshot", forbidden)
+    assert not adapter.summarize("slice", timeout_s=0).is_ok
+    assert records == []
+
+
+def test_preflight_consumes_the_default_overall_deadline(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    import sonari.codex_summarizer as module
+    now = [0.0]
+    monkeypatch.setattr(module, "time", SimpleNamespace(monotonic=lambda: now[0]))
+    def consume(argv, options, root):
+        if "debug" in argv:
+            now[0] = 30.5
+    adapter, records, _, _ = setup_adapter(tmp_path, monkeypatch, runner_hook=consume)
+    assert not adapter.summarize("slice").is_ok
+    assert len(records) == 1
+
+
+def test_nonstring_model_is_rejected_before_any_process(tmp_path, monkeypatch):
+    adapter, records, _, _ = setup_adapter(tmp_path, monkeypatch, model=123)
+    assert not adapter.summarize("slice").is_ok
+    assert records == []
+
+
+def test_malformed_refresh_timezone_is_rejected_before_preflight(tmp_path, monkeypatch):
+    stamp = datetime.now(timezone.utc).isoformat().replace("+00:00", "XXZXX")
+    adapter, records, source, before = setup_adapter(
+        tmp_path, monkeypatch, auth=auth_document(last_refresh=stamp))
+    result = adapter.summarize("Whole pinned slice.")
+    assert not result.is_ok and result.text == ""
+    assert records == []
+    assert (source/"auth.json").read_bytes() == before
