@@ -378,3 +378,11 @@ def test_oversized_partial_releases_all_record_buffer_bytes(tmp_path):
     assert len(first.reader.partial) <= 1
     assert second.reader.oversized
     assert second.reader.partial == b''
+
+
+def test_old_partial_record_longer_than_metadata_window_is_skipped(tmp_path):
+    path = rollout(tmp_path)
+    append(path, b'x' * (262144 + 100))
+    r = reader(path)
+    assert r.metadata == () and r.skipping
+    assert r.floor == path.stat().st_size

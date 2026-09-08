@@ -621,3 +621,17 @@ Red-probe: characterization. Several boundary pins intentionally describe behavi
 already correct at the initial coordinator checkpoint; their depth comes from
 exact original-house mutant replay, not a fabricated base failure. Original and
 later source cohorts retain separate per-ID matrices in the mutation evidence.
+
+Closure review followup: extend the same owners with three cases for End ACK
+publication before a later poll, restored completion silence, and metadata windows
+containing only an unfinished record. Exact originals 201/480/753 fail these pins.
+Strengthen the existing external-End cancellation test by waiting for the in-flight
+worker step before stopping; originals603/604 now fail instead of being hidden by
+cleanup. Three tests park idle polling before their initial hook, eliminating
+confirmed setup races without changing any assertion. This includes the existing
+model/history staging test and two new mutation cases. Original30/563/694 cosmetic
+mutants had noncausal timing failures; retained clean reruns correct them to
+survivors, not kills. Final focused owners:295 passed in3.92s, empty homes,
+`/private/tmp/sonari-coordinator-mutation-loop/test-to5x6p5h`.
+Tamper audit: three new functions, zero deleted assertions/functions; one added
+completion wait and three moved dependency-injection lines only.

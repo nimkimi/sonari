@@ -609,11 +609,11 @@ def test_session_start_model_survives_older_bootstrap_metadata(daemon, tmp_path)
 
 def test_model_and_capture_publish_together_after_history_staging(daemon, tmp_path, monkeypatch):
     from sonari.history import SessionHistory
+    monkeypatch.setattr(daemon.codex, '_poll_one', lambda: None)
     p = rollout(tmp_path)
     daemon._handle_message_guarded(hook(p, model='accepted-model'))
     captured_source = daemon.sessions.source(KEY)
     captured_context = daemon.codex.source_context(KEY)
-    monkeypatch.setattr(daemon.codex, '_poll_one', lambda: None)
     cursor = daemon.codex.snapshot()[KEY]['reader']['cursor']
     append(p, line({'type': 'turn_context', 'payload': {
         'turn_id': TURN, 'model': 'file-model'}}) + line(text_record('Commit with the model.')))
@@ -951,6 +951,7 @@ def test_external_end_cancels_current_hook_before_file_barrier_returns(daemon, t
         timely = not request.is_alive()
     finally:
         release.set(); request.join(2)
+    wait_for(lambda: daemon.codex._current_job is None)
     daemon.codex.stop(); daemon.codex.join()
     assert timely and replies == [{'ok': False}]
     assert KEY not in daemon.sessions.session_ids()
@@ -1099,9 +1100,9 @@ def test_unknown_session_end_finishes_without_capture_degradation(daemon, tmp_pa
 
 
 def test_capture_time_stop_excludes_later_bytes_and_poll_recovers_them_silently(daemon, tmp_path, monkeypatch):
-    p = rollout(tmp_path); daemon.codex.submit_hook(hook(p))
     poll = daemon.codex._poll_one
     monkeypatch.setattr(daemon.codex, '_poll_one', lambda: None)
+    p = rollout(tmp_path); daemon.codex.submit_hook(hook(p))
     envelope = hook(p, 'Stop')
     append(p, line(text_record('After captured stop.')))
     assert daemon.codex.submit_hook(envelope) == {'ok': True}
@@ -1148,8 +1149,8 @@ def test_old_turn_permission_never_registers_or_degrades_current_turn(daemon, tm
 def test_unbound_output_does_not_hide_following_bound_output_or_diagnostic(daemon, tmp_path, monkeypatch, bootstrap):
     p = rollout(tmp_path)
     if bootstrap: append(p, line(started(TURN2)))
-    daemon.codex.submit_hook(hook(p, 'SessionStart'))
     monkeypatch.setattr(daemon.codex, '_poll_one', lambda: None)
+    daemon.codex.submit_hook(hook(p, 'SessionStart'))
     content = line(text_record('Unbound.'))
     if not bootstrap: content += line(started(TURN2))
     append(p, content + line(text_record('Bound.', turn=TURN2, item='bound')))
@@ -1294,3 +1295,29 @@ def test_active_replacement_stop_does_not_retake_idle_foreground(daemon,tmp_path
     replacement=rollout(directory);replacement.replace(path)
     assert daemon._handle_message_guarded(hook(path,'Stop')) == {'ok':True}
     assert daemon.sessions.foreground() == daemon.sessions.speaker() == 'other'
+
+
+def test_sessionend_ack_is_published_before_following_idle_poll(daemon, tmp_path, monkeypatch):
+    p = rollout(tmp_path)
+    assert daemon.codex.submit_hook(hook(p)) == {'ok': True}
+    release = threading.Event()
+    def delayed_poll():
+        if KEY not in daemon.sessions.session_ids():
+            release.wait(.3)
+    monkeypatch.setattr(daemon.codex, '_poll_one', delayed_poll)
+    try:
+        assert daemon.codex.submit_hook(hook(p, 'SessionEnd'), timeout_s=.1) == {'ok': True}
+    finally:
+        release.set()
+
+
+def test_restored_backlog_completion_does_not_emit_live_turn_cue(daemon, tmp_path, monkeypatch):
+    monkeypatch.setattr(daemon.codex, '_poll_one', lambda: None)
+    p = rollout(tmp_path)
+    assert daemon.codex.submit_hook(hook(p)) == {'ok': True}
+    saved = daemon.codex.snapshot()
+    daemon.codex._attachments = daemon.codex.restore_candidates(saved, daemon.sessions, daemon.history)
+    append(p, line({'type': 'event_msg', 'payload': {'type': 'task_complete', 'turn_id': TURN}}))
+    daemon.speaker.earcons.clear()
+    assert daemon.codex.submit_hook(hook(p, 'SessionStart')) == {'ok': True}
+    assert 'turn_done' not in daemon.speaker.earcons
