@@ -67,7 +67,7 @@ Each mutant runs its relevant original owner(s), recorded exactly in `results.js
 | 107 | survived | justified survivor | Changes the failed startup row label from daemon startup to XXdaemon startupXX. The false verdict, timeout detail, failed check classification and failure result remain; this is diagnostic-label variance, not string equivalence. |
 | 108 | survived | killed | Behavioral test assertion failed: tests/test_install_summary.py::test_startup_timeout_is_spoken_as_unhealthy |
 | 109 | survived | justified survivor | Adds XX markers to the startup timeout diagnostic detail; failed startup status and final unhealthy spoken verdict remain unchanged. |
-| 115 | survived | justified survivor | Changes supports_hooks default agent from claude to XXclaudeXX. Only the codex branch adds native_codex_hooks_v1; both defaults follow the same session_source_v1 requirements. Shipped explicit known-agent callers remain unchanged. |
+| 115 | survived | justified survivor | Changes supports_hooks default agent from claude to XXclaudeXX. Only the codex branch adds codex_transcript; both defaults follow the same session_source requirements. Shipped explicit known-agent callers remain unchanged. |
 | 142 | survived | killed | Behavioral test assertion failed: tests/test_codex_setup.py::test_features_output_requires_effective_plugins_and_ignores_unrelated_lines[\nignored\nhooks stable true\nplugins stable true\n-enabled] |
 | 145 | survived | justified survivor | Changes only a private ValueError message. The same exception class is caught and converted to the same unknown configuration outcome. |
 | 146 | survived | killed | Behavioral test assertion failed: tests/test_codex_setup.py::test_default_discovery_resolves_codex_for_inspection_and_enablement |
