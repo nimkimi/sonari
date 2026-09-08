@@ -20,7 +20,7 @@ MISDIRECT_EMPTY_WORD = "Nothing to answer."
 ADVISORY_SUFFIX = " — at the terminal."
 
 
-def _announce_decision(ctx, session, kind, text, *, answerable):
+def _announce_decision(ctx, session, kind, text, *, answerable, entry=None):
     """The ONE announce chokepoint for every decision producer (D7b/T7c).
     answerable=True is RESERVED for the blocking permission request — the only
     ask serviceable from the keyboard (⌃⌘Return / ⌃⌘Escape); CHOICE/PLAN/legacy
@@ -30,10 +30,11 @@ def _announce_decision(ctx, session, kind, text, *, answerable):
     terminal frame. Returns (item_id, text-as-announced); the drift guards in
     tests/test_answerability.py pin that no decision enqueue lives anywhere
     else and no other producer passes True."""
-    if not answerable:
-        text = text + ADVISORY_SUFFIX
-    entry = ctx.host.history.record(session, kind, text)
-    ctx.host.history.end_message(session)
+    if entry is None:
+        if not answerable:
+            text = text + ADVISORY_SUFFIX
+        entry = ctx.host.history.record(session, kind, text)
+        ctx.host.history.end_message(session)
     ctx.host._flush_prose_buffer(session)   # prose before the ask (unchanged order)
     item_id = ctx.host._enqueue(session, kind, text, True, entry=entry, forward=True)
     return item_id, text
@@ -59,6 +60,8 @@ def _choice_text(msg) -> str:
                 seg += " {0}{1}".format(
                     desc, "" if desc.endswith((".", "!", "?")) else ".")
             segs.append(seg)
+        if msg.get("native_codex"):
+            segs.append("Option {0}: None of the above; add notes.".format(len(opts) + 1))
         head = qtext
         if multi:
             head = "{0}{1}".format(
@@ -70,11 +73,18 @@ def _choice_text(msg) -> str:
             parts.append(" ".join(segs))
         elif head:
             parts.append(head)
+    if msg.get("native_codex"):
+        parts.append("Digit selection is immediate. Escape interrupts the turn.")
+        if len(msg.get("questions", [])) > 1:
+            parts.append("Use arrow keys to move between questions.")
     return " ".join(parts) if parts else "A question needs your answer."
 
 
 def _plan_text(msg) -> str:
     text = (msg.get("text") or "").strip()
+    if msg.get("native_codex"):
+        return ("Plan ready. {0} Native options: implement; clear context and implement; "
+                "stay in Plan mode. The native picker may have closed since this advisory.").format(text)
     if text:
         return "Plan ready. {0}".format(text)
     return "A plan is ready for your review."
@@ -176,7 +186,7 @@ def _permission_request_text(msg) -> str:
 
 
 @handler(MsgType.PERMISSION_REQUEST)
-def on_permission_request(ctx, msg):
+def on_permission_request(ctx, msg, *, register=None):
     # BLOCKING permission ask from the PermissionRequest hook. Speak the prompt on the
     # ASKING session as a decision item (so ⌃⌘D lands on it), register a pending decision,
     # and return the AWAIT sentinel — _handle_message_guarded then blocks OUTSIDE the lock.
@@ -190,12 +200,17 @@ def on_permission_request(ctx, msg):
                                        _permission_request_text(msg), answerable=True)
     teaching.maybe_hint(host, "decision", session)
     # We are under the daemon lock here, so mutate the store directly.
-    prev = host._pending_decisions.get(session)
-    if prev is not None:
-        prev["event"].set()                  # release any stale waiter for this session
     pending = {"event": threading.Event(), "behavior": None,
                "text": text, "item_id": item_id}
-    host._pending_decisions[session] = pending
+    if register is not None:
+        if not register(pending):
+            host._expire_permission(session, pending)
+            return {"decision": None}
+    else:
+        prev = host._pending_decisions.get(session)
+        if prev is not None:
+            prev["event"].set()
+        host._pending_decisions[session] = pending
     return {"__await_decision__": True, "session": session, "pending": pending}
 
 

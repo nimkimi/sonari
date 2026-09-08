@@ -221,6 +221,7 @@ def test_jump_decision_crossed_with_folder_enqueues_folder_cue(monkeypatch):
     from sonari.sessions import Identity
     from tests.daemon_helpers import stream_queue
     daemon, queue, speaker, sessions, _ = make_daemon(foreground="A")
+    daemon.raise_service = RecordingRaiseService(will=True)
     sessions.register("B", cwd="/x/bravo")
     sessions.set_identity("B", Identity(term_program="Apple_Terminal", tty="/dev/ttys10"))
     sessions.set_os_focus(term_program="Apple_Terminal", tty="/dev/ttys10")
@@ -273,3 +274,25 @@ def test_jump_decision_raises_target_window(monkeypatch):
     assert len(rs.attempts) == 1                           # jump_decision attempted a raise
     ident, gen = rs.attempts[0]
     assert ident.tty == "/dev/ttysB" and gen >= 1
+
+
+def test_native_codex_choice_renders_terminal_none_and_navigation_semantics():
+    from sonari.daemon.features.decisions import _choice_text
+    question = {'question': 'Which target?', 'options': [
+        {'label': 'Mobile', 'description': 'Touch screens.'},
+        {'label': 'Desktop', 'description': 'Wide screens.'}]}
+    text = _choice_text({'native_codex': True, 'questions': [question, question]})
+    assert text.count('Option 3: None of the above') == 2
+    assert 'notes' in text
+    assert 'immediate' in text
+    assert 'arrow' in text.lower()
+    assert 'Escape interrupts the turn' in text
+
+
+def test_native_codex_plan_options_are_contextual_on_advisory_reread():
+    from sonari.daemon.features.decisions import _plan_text
+    text = _plan_text({'native_codex': True, 'text': 'Build the feature.'})
+    assert 'Build the feature.' in text
+    assert 'clear context and implement' in text
+    assert 'stay in Plan mode' in text
+    assert 'may have closed' in text

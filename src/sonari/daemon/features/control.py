@@ -340,6 +340,7 @@ def on_status(ctx, msg):
     # stream's `stopped` but names no speaker. See "speaker_held".
     speaker_stream = host._streams.get(host.sessions.speaker())
     return {
+        "codex": host.codex.status_snapshot(),
         # Original 6 keys — kept verbatim for backward-compat.
         "verbosity": host.config.get("verbosity"),
         "rate": host.config.get("rate"),
@@ -544,7 +545,7 @@ def on_where_am_i(ctx, msg):
 @handler(MsgType.PING)
 def on_ping(ctx, msg):
     if msg.get("capabilities") is True:
-        return {"ok": True, "capabilities": {"session_source": 1}}
+        return {"ok": True, "capabilities": {"session_source": 1, "codex_transcript": 1}}
     return {"ok": True}
 
 

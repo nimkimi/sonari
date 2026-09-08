@@ -638,3 +638,136 @@ dispositions. Final narrator owners: 97 passed. Combined original 478-mutant sco
 No prior assertion changed; every child HOME/CODEX_HOME was disposable and inspected
 empty, with bytecode disabled. The narrator mutation report records exact evidence
 and helper rationale; independent delta review and final house gates remain root-owned.
+
+
+### Codex coordinator — historical insertion
+
+Existing `test_history.py` owns explicit complete-message insertion into an assigned
+older turn, preserving the open live message and unheard flags, chronological turn
+navigation, distinct IDs after restore, and rejection of unassigned turns. Existing
+history and persistence cluster: 86 passed under disposable HOME (empty residue).
+
+### Codex coordinator — initial integration
+
+New `test_codex_reader.py` owns real-file capture boundaries, capped metadata-only
+bootstrap, split UTF-8/JSONL, identity/truncation rejection, bounded malformed and
+oversized record recovery. New `test_codex_coordinator.py` drives the actual lazy
+worker through guarded hooks: append capture, Stop deduplication, duplicate Submit,
+SessionStart metadata adoption, cancelled permission barriers, assigned old turns,
+and both explicit interrupt-audio policies. Existing decision owner extends native
+terminal semantics; the source-capability owner's exact expected dictionary gains
+`codex_transcript: 1`, preserving its prior source and opt-in assertions.
+Focused integrated checkpoint: 173 passed, disposable HOME residue empty. Parent
+owns independent review and final red/mutation/full-suite gates.
+
+### Codex coordinator — scheduling, restoration and failure follow-up
+
+The new coordinator owner now has 30 cases; the reader owner has 7. Existing
+history/persistence/decision owners retain ownership of their APIs. Added drives
+cover fair fixed barriers with queued same-session successors, exact permission
+registration publication, cancellation during a stalled announcement, question
+call ownership, native Plan/null Stop chimes, external SessionEnd invalidation,
+observed truncation/verified rotation, inactive restart/backlog capture, parse and
+speech failures, retained bindings past the mapper window, total partial-buffer
+pressure, idle persistence, and shutdown release. Reader bootstrap metadata is
+sanitized, durable, and measured in UTF-8 bytes on restore.
+
+New historical message serials preserve an already-open live group and ensure the
+next complete live message sorts after late insertion for frontier semantics.
+No existing test was weakened. The capability test's exact dictionary gains the
+new supported capability; all prior keys and opt-in/ordinary-PING assertions stay.
+
+Final focused command covers reader, coordinator, mapper, unchanged Claude hooks,
+history, persistence, dispatch, decisions, permission expiry, answerability and
+session announce: **342 passed in 1.57 seconds**. Disposable HOME residue was empty;
+checkout bytecode caches were cleared before/after. `git diff --check` passed.
+Full suite, house base-red probe, diff-scoped mutation, independent review and real
+native integration remain assigned to the parent integration controller.
+
+### Codex coordinator — independent review delta
+
+The reviewer’s four deterministic failures were reproduced against `4467991`.
+Existing coordinator/reader owners gain guarded-entry deadline tests for valid and
+invalid capture stat, SessionEnd completion-publication ordering, future watermark
+shrink before/after a bounded read, and preservation of older-watermark behavior.
+Existing `test_voice_state_submit.py` and `test_persistence.py` own native deferred
+resume/restore announcements after reset; neither path allocates a second history
+turn or repeats a duplicate Submit announcement. All prior assertions remain.
+
+Corrections: `57cd213`, `6f2f5b4`, `ea7bd58`, `cf3b886`. Final focused verification
+with the four unchanged reviewer probes: **197 passed in 6.96 seconds**, empty
+disposable HOME residue, bytecode disabled/cleared, clean `git diff --check`.
+The exact external probe contents were temporarily copied beneath `tests/` so the
+owning conftest’s isolation applied, then removed. An earlier external-path run
+also passed 197 but created `.sonari/keepalive.wav` only in its disposable HOME;
+that residue was inspected before cleanup and is not claimed as an empty run.
+Parent owns independent delta review and integration full/red/mutation gates.
+
+
+### Codex coordinator — native model propagation
+
+Extend the existing coordinator and persistence owners: seven new test functions,
+eight cases; zero pre-existing tests or assertions modified/deleted. Guarded hooks
+and real worker file reads now pin shared immutable source/context models, current
+turn precedence, unknown/invalid model handling, SessionStart without a turn,
+bootstrap/duplicate Submit ordering, capture publication failure, and inactive
+restore with quarantine retained. Unknown-model behavior is explicitly marked
+`red-probe: characterization`.
+
+Against `139c98f`, the eight cases produced **7 failed, 1 characterization passed**
+(`/private/tmp/sonari-model-red-bl62axda/base-red.log`). Focused reader, mapper,
+coordinator, persistence, sessions, summarizer and catch-up press verification:
+**291 passed in 1.91 seconds**. Fresh HOME residue was empty in both runs; bytecode
+was disabled and checkout caches cleared. Parent owns independent delta review,
+mutation gates and the real packaged-hook narrator-selection replay.
+
+### Codex coordinator — replacement-file model precedence review
+
+Independent review adds one case to the existing coordinator owner: same-path,
+new-inode capture opens a newer turn with a model in bootstrap metadata while the
+Submit hook omits model. The prior turn's hook observation must not win. The new
+case failed on `b2980d8`; after matching preserved hook models to their turn, the
+focused cluster (including pending additive mutation pins) passes 337 cases in
+1.97 seconds, fresh HOME/CODEX_HOME empty. Exact red/green evidence lives in
+`/private/tmp/sonari-coordinator-mutation-loop/test-9bw0vjnh` and `test-dkj88fpo`.
+Additional mutation coverage and independent delta review remain pending.
+
+### Existing decision-owner isolation correction
+
+`test_jump_decision_crossed_with_folder_enqueues_folder_cue` now injects the existing
+RecordingRaiseService, matching the neighboring raise-target test. Root reproduced
+an asynchronous real RaiseService failure that inserted a fallback cue ahead of the
+folder cue. Tamper audit: exactly one dependency-injection line added to one existing
+test; every pre-existing assertion remains byte-for-byte unchanged. Both owning
+folder-cue and raise-target cases pass, fresh HOME/CODEX_HOME empty. Evidence:
+`/private/tmp/sonari-coordinator-mutation-loop/test-b75eeh6f` (see run result for the
+actual focused invocation; the parent retains the failed baseline log separately).
+
+### Codex coordinator — pending hook model provenance
+
+The independent follow-up found that a turnless SessionStart model still carried
+across file replacement. The coordinator owner adds a same/replaced attachment ×
+prior open/turnless × omitted/explicit new hook model matrix, a supplied-turn
+mismatch case, and a timed-out SessionStart case. The persistence owner tests
+same-attachment pending carry after inactive restore, conservative old-snapshot
+handling when provenance fields are absent, clearing on turn start, and malformed
+provenance rejection before whole-state adoption. No old assertions changed.
+
+Attachment snapshots add `session_model_pending` (boolean, defaults false on old
+snapshots) and `session_model_turn_id` (optional valid UUID). Neither duplicates
+the canonical model: it remains in immutable SessionSource. These fields survive
+same-attachment restore, clear once a turn opens, and reset on file replacement.
+A supplied usable turn ID must match; missing/unusable SessionStart IDs retain the
+existing turnless lifecycle behavior. Failed/timed-out capture cannot publish them.
+
+Focused pre-fix provenance probe: 7 failed / 8 passed (`test-sxfhf6gr`). Post-fix
+owner cluster, including pending mutation pins: 356 passed / 4.08s (`test-ceghnj3l`).
+Both fresh HOME/CODEX_HOME residues empty under bytecode-disabled execution;
+evidence root `/private/tmp/sonari-coordinator-mutation-loop`. Parent owns renewed
+independent review and the added source-field/lifecycle delta mutation coverage.
+
+Same-turn replacement follow-up: a matching `turn_context` in the validated new
+attachment now seeds a cloned mapper before the capture commit even when duplicate
+Submit emits no turn start. Two coordinator cases preserve queued speech/history
+and prove replacement metadata wins without a new hook model, while an explicit
+new hook model still wins. Pre-fix: 1 failed / 1 passed (`test-fhfe95xe`).

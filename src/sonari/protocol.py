@@ -7,6 +7,7 @@ PROTOCOL_VERSION = 1
 
 
 class MsgType:
+    CODEX_HOOK = "codex_hook"
     PROSE = "prose"
     CHOICE = "choice"
     PLAN = "plan"

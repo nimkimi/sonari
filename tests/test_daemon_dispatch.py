@@ -180,7 +180,7 @@ def test_source_internal_controls_and_untyped_events_keep_raw_routing():
 def test_ping_source_capability_requires_explicit_request():
     daemon, *_ = make_daemon()
     assert daemon.handle_message({"type": "ping", "capabilities": True}) == {
-        "ok": True, "capabilities": {"session_source": 1}}
+        "ok": True, "capabilities": {"session_source": 1, "codex_transcript": 1}}
     assert daemon.handle_message({"type": "ping", "capabilities": False}) == {"ok": True}
 
 

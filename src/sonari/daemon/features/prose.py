@@ -132,6 +132,13 @@ def on_flush(ctx, msg):
     # already cleared live playback (queue, assembler, nav_cursor -> snap to
     # live edge); history is no longer wiped here. SESSION_END still clears it.
     ctx.host.history.start_turn(session)
+    finish_prompt_reset(ctx.host, session)
+    return None
+
+
+def finish_prompt_reset(host, session):
+    """Deliver deferred submit cues after playback reset; allocate no history turn."""
+    st = host._stream(session)
     if st.announce_resume:
         # D2 §6.3: the Policy-A submit lift (lifecycle) deferred its audible
         # mark past this clear — deliver it now, mirroring ⌃⌘S resume's cue.
@@ -145,19 +152,19 @@ def on_flush(ctx, msg):
         # right direction for a control cue anyway: it exists because he
         # pressed a key, so it is delivered regardless of hold state.
         st.announce_resume = False
-        ctx.host._enqueue(session, "prose", "Resumed.", False,
+        host._enqueue(session, "prose", "Resumed.", False,
                           control_cue=True, at_front=True)
-    if ctx.host._restore_pending:
+    if host._restore_pending:
         # D2 §6.4/§6.5: the all-muted restart line deferred past boot — the
         # first submit is the first moment a reachable queue exists (a muted
         # speaker's control cue is voiced by the held branch). F2:
         # RECOMPOSE now rather than replay the boot-time string — a restored
         # session may have been ⌃⌘S-resumed (or a pile consumed) since boot,
         # and the line must report what is still true, not what was.
-        line = ctx.host._compose_restore_line()
+        line = host._compose_restore_line()
         if line is not None:
-            ctx.host._enqueue(session, "prose", line, False,
+            host._enqueue(session, "prose", line, False,
                               control_cue=True)
-        ctx.host._restore_pending = False
-    ctx.host._wake.set()
+        host._restore_pending = False
+    host._wake.set()
     return None

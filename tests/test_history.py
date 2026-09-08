@@ -322,3 +322,40 @@ def test_unheard_stays_turn_scoped_for_shipped_consumers():
     h.record("s", "prose", "old"); h.start_turn("s")
     h.record("s", "prose", "new")
     assert [e.text for e in h.unheard("s")] == ["new"]     # unchanged: current-turn floor
+
+
+def test_insert_complete_old_message_preserves_live_group_and_orders_turns():
+    h = SessionHistory()
+    h.start_turn('s')
+    h.start_turn('s')
+    live = h.record('s', 'prose', 'Live start.')
+    old = h.insert_complete('s', 1, 'prose', ['Old one.', 'Old two.'])
+    tail = h.record('s', 'prose', 'Live tail.')
+    assert h.current_turn('s') == 2
+    assert (tail.msg_id, tail.seq) == (live.msg_id, 1)
+    assert old[0].msg_id != live.msg_id
+    assert [(e.turn_id, e.seq, e.heard) for e in old] == [(1, 0, False), (1, 1, False)]
+    assert h.turn_ids('s') == [1, 2]
+    restored = SessionHistory()
+    restored.load_state(h.to_state())
+    restored.end_message('s')
+    fresh = restored.record('s', 'prose', 'Next.')
+    assert fresh.msg_id > old[0].msg_id
+
+
+def test_insert_rejects_unassigned_turn_without_mutating_history():
+    import pytest
+    h = SessionHistory()
+    before = h.to_state()
+    with pytest.raises(ValueError):
+        h.insert_complete('s', 3, 'prose', ['Unknown.'])
+    assert h.to_state() == before
+
+
+def test_complete_history_insertion_cannot_make_next_live_message_precede_frontier():
+    h = SessionHistory()
+    h.start_turn('s')
+    h.record('s', 'prose', 'First.'); h.end_message('s')
+    old = h.insert_complete('s', 1, 'prose', ['Late.'])[0]
+    fresh = h.record('s', 'prose', 'Fresh.')
+    assert fresh.msg_id > old.msg_id
