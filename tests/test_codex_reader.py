@@ -125,3 +125,35 @@ def test_unicode_bootstrap_metadata_snapshot_uses_utf8_byte_budget(tmp_path, mon
     r = reader(path)
     restored = codex_reader.RolloutReader.from_state(r.to_state())
     assert restored.metadata == r.metadata
+
+
+@pytest.mark.parametrize('during_read', [False, True])
+def test_future_capture_watermark_rejects_observed_shrink_above_cursor(tmp_path, monkeypatch, during_read):
+    from sonari.daemon import codex_reader
+    p = rollout(tmp_path)
+    r = reader(p, byte_budget=len(line({'one': 1})))
+    append(p, line({'one': 1}) + line({'two': 2}))
+    watermark = capture(p)['size']
+    shortened = p.read_bytes()[:-len(line({'two': 2}))]
+    if during_read:
+        original_stat = codex_reader.os.stat
+        def shrink_then_stat(path, *args, **kwargs):
+            p.write_bytes(shortened)
+            return original_stat(path, *args, **kwargs)
+        monkeypatch.setattr(codex_reader.os, 'stat', shrink_then_stat)
+    else:
+        p.write_bytes(shortened)
+    with pytest.raises(codex_reader.CaptureError):
+        r.read(limit=watermark)
+    assert r.cursor < len(shortened) < watermark
+
+
+def test_older_hook_watermark_does_not_rewind_committed_reader(tmp_path):
+    p = rollout(tmp_path)
+    r = reader(p)
+    old = r.cursor
+    append(p, line({'fresh': 1}))
+    r = r.read().reader
+    batch = r.read(limit=old)
+    assert batch.records == [] and batch.reached
+    assert batch.reader.cursor == r.cursor > old

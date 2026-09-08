@@ -126,13 +126,14 @@ class RolloutReader:
     def read(self, limit=None):
         f, st = _open(self.path, self.native, self.device, self.inode)
         with f:
-            if st.st_size < self.scan:
+            required_size = max(self.scan, limit) if limit is not None else self.scan
+            if st.st_size < required_size:
                 raise CaptureError('file_truncated')
             end = st.st_size if limit is None else min(st.st_size, limit)
             f.seek(self.scan)
             data = f.read(max(0, min(self.byte_budget, end - self.scan)))
             after = os.stat(self.path)
-            if (after.st_dev, after.st_ino) != (self.device, self.inode) or after.st_size < self.scan + len(data):
+            if (after.st_dev, after.st_ino) != (self.device, self.inode) or after.st_size < max(required_size, self.scan + len(data)):
                 raise CaptureError('file_identity')
         cursor, scan, partial = self.cursor, self.scan, self.partial
         skipping, oversized = self.skipping, self.oversized
