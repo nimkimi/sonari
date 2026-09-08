@@ -522,7 +522,7 @@ pre-existing assertions retained. Cases deepen setup CLI boundaries, optional
 harness health, exact native envelope/capture identity, bounded readiness,
 configuration-failure reporting and authenticated capability framing. No source
 changes or new owners. Final focused verification: 239 passed plus 3 separately
-isolated socket passes. All 85 original nonkills were replayed: 55 assertion kills,
+isolated socket passes. All 85 original nonkills were replayed: 55 behavioral test kills,
 30 per-ID justified survivors; original 314-mutant accounting becomes 284 killed
 and 30 survivors. Both prior timeout IDs are deterministic deadline/polling
 assertion kills, not claimed real-clock hard hangs. Cadence, diagnostic prose and
