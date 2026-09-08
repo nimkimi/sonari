@@ -692,3 +692,22 @@ def test_timed_out_sessionstart_cannot_publish_pending_model_provenance(daemon, 
     assert replies == [{'ok': False}]
     assert daemon.codex.snapshot() == {}
     assert daemon.sessions.source(KEY).model is None
+
+
+@pytest.mark.parametrize('hook_model', [None, 'hook-model'])
+def test_same_turn_replacement_refreshes_model_without_repeating_submit(daemon, tmp_path, hook_model):
+    p = rollout(tmp_path)
+    assert daemon.codex.submit_hook(hook(p, model='previous-model')) == {'ok': True}
+    append(p, line(text_record('Already arrived.')))
+    assert daemon.codex.submit_hook(hook(p, 'SessionStart')) == {'ok': True}
+    queued = list(daemon._stream(KEY).queue._items)
+    folder = tmp_path / 'replacement'; folder.mkdir()
+    fresh = rollout(folder)
+    append(fresh, line(started()) + line({'type': 'turn_context', 'payload': {
+        'turn_id': TURN, 'model': 'replacement-model'}}))
+    fresh.replace(p)
+    assert daemon.codex.submit_hook(hook(p, model=hook_model)) == {'ok': True}
+    assert daemon.sessions.source(KEY).model == daemon.codex.source_context(KEY).model == (hook_model or 'replacement-model')
+    assert texts(daemon) == ['Already arrived.']
+    assert daemon.history.current_turn(KEY) == 1
+    assert list(daemon._stream(KEY).queue._items) == queued

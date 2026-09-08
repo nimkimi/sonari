@@ -572,3 +572,9 @@ owner cluster, including pending mutation pins: 356 passed / 4.08s (`test-ceghnj
 Both fresh HOME/CODEX_HOME residues empty under bytecode-disabled execution;
 evidence root `/private/tmp/sonari-coordinator-mutation-loop`. Parent owns renewed
 independent review and the added source-field/lifecycle delta mutation coverage.
+
+Same-turn replacement follow-up: a matching `turn_context` in the validated new
+attachment now seeds a cloned mapper before the capture commit even when duplicate
+Submit emits no turn start. Two coordinator cases preserve queued speech/history
+and prove replacement metadata wins without a new hook model, while an explicit
+new hook model still wins. Pre-fix: 1 failed / 1 passed (`test-fhfe95xe`).

@@ -212,8 +212,13 @@ class CodexCoordinator:
                 job.historical = not previous.active
             else:
                 reader = RolloutReader.attach(native, capture)
-                attachment = Attachment('codex:' + native, reader,
-                    previous.mapper if previous else CodexMapper(native),
+                mapper = CodexMapper.from_state(previous.mapper.to_state()) if previous else CodexMapper(native)
+                # A replacement's validated current-turn context is newer than
+                # the old attachment, even when Submit does not open a new turn.
+                for record in reader.metadata:
+                    if record['type'] == 'turn_context' and record['payload']['turn_id'] == mapper.current_turn_id:
+                        mapper.record(record)
+                attachment = Attachment('codex:' + native, reader, mapper,
                     dict(previous.bindings) if previous else {}, capture['codex_home'],
                     generation=previous.generation + 1 if previous else 0)
             job.attachment = attachment
