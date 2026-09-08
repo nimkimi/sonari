@@ -106,13 +106,11 @@ class RolloutReader:
             f.seek(start)
             suffix = f.read(size - start)
             # Only complete metadata records; no historical assistant replay.
-            lines = suffix.splitlines(keepends=True)
+            lines = suffix.split(b'\n')[:-1]
             if start and lines:
                 lines.pop(0)
             metadata = []
             for raw in lines:
-                if not raw.endswith(b'\n'):
-                    continue
                 obj = _metadata(_decode(raw))
                 if obj:
                     metadata.append(obj)

@@ -157,3 +157,11 @@ def test_older_hook_watermark_does_not_rewind_committed_reader(tmp_path):
     batch = r.read(limit=old)
     assert batch.records == [] and batch.reached
     assert batch.reader.cursor == r.cursor > old
+
+
+def test_bootstrap_does_not_adopt_json_fragment_after_carriage_return(tmp_path):
+    p = rollout(tmp_path)
+    bad = {'type': 'turn_context', 'payload': {'turn_id': TURN, 'model': 'fragment-model'}}
+    good = {'type': 'turn_context', 'payload': {'turn_id': TURN, 'model': 'complete-model'}}
+    append(p, b'not-json\r' + line(bad) + line(good))
+    assert reader(p).metadata == (good,)
