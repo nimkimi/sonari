@@ -1015,6 +1015,8 @@ class SpeechDaemon:
         return dispatch(self._ctx, msg)
 
     def handle_message(self, msg):
+        if msg.get("type") == MsgType.CODEX_HOOK:
+            return dispatch(self._ctx, msg)
         try:
             msg = self._normalize_source(msg)
         except ValueError:
@@ -1107,6 +1109,7 @@ class SpeechDaemon:
 
     def stop(self) -> None:
         self._running.clear()
+        self.codex.stop()
         self._state._wake.set()
         self._stop_hotkeys()
         self._server.stop()
@@ -2085,7 +2088,6 @@ class SpeechDaemon:
             # SP6 shutdown contract (§7): join the writer, then quiesce the speak
             # thread (so a final note_spoken can't land after the snapshot), THEN
             # the final synchronous flush.
-            self.codex.stop()
             self.codex.join()
             self._persistence.stop()
             speak_thread.join(timeout=5.0)

@@ -340,6 +340,7 @@ def on_status(ctx, msg):
     # stream's `stopped` but names no speaker. See "speaker_held".
     speaker_stream = host._streams.get(host.sessions.speaker())
     return {
+        "codex": host.codex.status_snapshot(),
         # Original 6 keys — kept verbatim for backward-compat.
         "verbosity": host.config.get("verbosity"),
         "rate": host.config.get("rate"),

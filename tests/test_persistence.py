@@ -688,3 +688,58 @@ def test_source_v2_bad_roster_field_does_not_partially_restore(field, value):
     assert daemon.sessions.session_ids() == []
     assert dict(daemon._streams) == {}
     assert daemon._state._next_id == 0
+
+
+def test_codex_restore_inactive_atomic_cursor_history_and_backlog_activation(tmp_path):
+    from daemon_helpers import make_daemon
+    from test_codex_coordinator import KEY, TURN2, hook, text_record, texts
+    from test_codex_reader import rollout, append, line
+    src, *_ = make_daemon(foreground=None)
+    dst, *_ = make_daemon(foreground=None)
+    try:
+        p = rollout(tmp_path)
+        src._handle_message_guarded(hook(p))
+        append(p, line(text_record('Captured.')))
+        src._handle_message_guarded(hook(p, 'Stop'))
+        src.codex.stop(); src.codex.join()
+        src._store.save(src._snapshot_state())
+        append(p, line(text_record('Downtime.', item='downtime')))
+        manager = dst.sessions
+        dst._restore_state()
+        assert dst.sessions is manager
+        assert dst.codex._thread is None
+        assert not dst.codex._attachments[KEY].active
+        assert dst.sessions.is_provisional(KEY)
+        assert texts(dst) == ['Captured.']
+        assert dst.codex.source_context(KEY).transcript_path == str(p)
+        dst.codex._poll_one()
+        assert texts(dst) == ['Captured.']
+        dst._handle_message_guarded(hook(p, turn=TURN2))
+        assert texts(dst) == ['Captured.', 'Downtime.']
+        assert not dst.sessions.is_provisional(KEY)
+        assert 'Downtime.' not in [i.text for i in dst._stream(KEY).queue._items]
+        assert dst.history.current_turn(KEY) == 2
+    finally:
+        src.codex.stop(); src.codex.join()
+        dst.codex.stop(); dst.codex.join()
+
+
+def test_codex_invalid_attachment_rejects_entire_restore_before_adoption(tmp_path):
+    from daemon_helpers import make_daemon
+    from test_codex_coordinator import KEY, hook
+    from test_codex_reader import rollout
+    src, *_ = make_daemon(foreground=None)
+    dst, *_ = make_daemon(foreground=None)
+    try:
+        p = rollout(tmp_path)
+        src._handle_message_guarded(hook(p))
+        data = src._snapshot_state()
+        data['codex_attachments'][KEY]['bindings'] = {'not-a-uuid': 1}
+        src._store.save(data)
+        dst._restore_state()
+        assert dst.sessions.session_ids() == []
+        assert dst.history.session_ids() == []
+        assert dst.codex.snapshot() == {}
+    finally:
+        src.codex.stop(); src.codex.join()
+        dst.codex.stop(); dst.codex.join()

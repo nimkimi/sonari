@@ -104,3 +104,24 @@ def test_capture_inside_old_line_never_backfills_its_tail(tmp_path):
     b = r.read()
     assert b.records == [{'new': True}]
     assert b.reader.cursor == path.stat().st_size
+
+
+def test_bootstrap_metadata_survives_restore_without_file_io(tmp_path):
+    from sonari.daemon.codex_reader import RolloutReader
+    path = rollout(tmp_path)
+    append(path, line({'type': 'turn_context', 'payload': {'turn_id': TURN, 'model': 'gpt-6'}}))
+    r = reader(path)
+    state = r.to_state()
+    path.unlink()
+    restored = RolloutReader.from_state(state)
+    assert restored.metadata == r.metadata
+
+
+def test_unicode_bootstrap_metadata_snapshot_uses_utf8_byte_budget(tmp_path, monkeypatch):
+    from sonari.daemon import codex_reader
+    monkeypatch.setattr(codex_reader, 'METADATA_CAP', 256)
+    path = rollout(tmp_path)
+    append(path, line({'type': 'turn_context', 'payload': {'turn_id': TURN, 'model': '界' * 30}}))
+    r = reader(path)
+    restored = codex_reader.RolloutReader.from_state(r.to_state())
+    assert restored.metadata == r.metadata

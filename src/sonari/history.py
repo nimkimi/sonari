@@ -43,6 +43,8 @@ class SessionHistory:
             d = deque(maxlen=self._cap)
             self._entries[session] = d
         seq = self._group_seq.get(session, 0)
+        if seq == 0 and self._message_serial.get(session, -1) >= self._msg_id.get(session, 0):
+            self._msg_id[session] = self._message_serial[session] + 1
         entry = HistoryEntry(text, kind, self._msg_id.get(session, 0), seq,
                              self._turn_id.get(session, 0), stamp=self._clock())
         self._group_seq[session] = seq + 1

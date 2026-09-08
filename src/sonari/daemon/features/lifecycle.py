@@ -201,6 +201,7 @@ def on_set_foreground(ctx, msg):
 @handler(MsgType.SESSION_END)
 def on_session_end(ctx, msg):
     session = ctx.session
+    ctx.host.codex.remove_session(session)
     was_speaker = (session == ctx.host.sessions.speaker())
     ctx.host.sessions.unregister(session)
     # Departure re-evaluates the roster: the last live session leaving arms the

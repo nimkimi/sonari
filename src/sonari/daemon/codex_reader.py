@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, replace
+from copy import deepcopy
+from sonari.adapters.codex import _uuid, _string
 import json
 import os
 import stat
@@ -24,6 +26,28 @@ def _decode(raw):
     except (ValueError, UnicodeError, RecursionError):
         return None
 
+
+
+def _metadata(obj):
+    if not isinstance(obj, dict) or not isinstance(obj.get('payload'), dict):
+        return None
+    p = obj['payload']
+    if not _uuid(p.get('turn_id')):
+        return None
+    clean = {'turn_id': p['turn_id']}
+    if obj.get('type') == 'turn_context':
+        if _string(p.get('model')):
+            clean['model'] = p['model']
+        collaboration = p.get('collaboration_mode')
+        if isinstance(collaboration, dict) and collaboration.get('mode') in ('plan', 'default'):
+            clean['collaboration_mode'] = {'mode': collaboration['mode']}
+    elif obj.get('type') == 'event_msg' and p.get('type') == 'task_started':
+        clean['type'] = 'task_started'
+        if p.get('collaboration_mode_kind') in ('plan', 'default'):
+            clean['collaboration_mode_kind'] = p['collaboration_mode_kind']
+    else:
+        return None
+    return {'type': obj['type'], 'payload': clean}
 
 def _open(path, native, device, inode):
     fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK)
@@ -89,10 +113,8 @@ class RolloutReader:
             for raw in lines:
                 if not raw.endswith(b'\n'):
                     continue
-                obj = _decode(raw)
-                if obj and (obj.get('type') == 'turn_context' or
-                            (obj.get('type') == 'event_msg' and isinstance(obj.get('payload'), dict)
-                             and obj['payload'].get('type') == 'task_started')):
+                obj = _metadata(_decode(raw))
+                if obj:
                     metadata.append(obj)
             last = suffix.rfind(b'\n')
             cursor = start + last + 1 if last >= 0 else 0
@@ -143,15 +165,22 @@ class RolloutReader:
         return ReadBatch(updated, records, diagnostics, scan >= end)
 
     def to_state(self):
-        return {k: getattr(self, k) for k in ('native', 'path', 'device', 'inode', 'cursor', 'floor')}
+        return dict({k: getattr(self, k) for k in ('native', 'path', 'device', 'inode', 'cursor', 'floor')},
+                    metadata=deepcopy(list(self.metadata)))
 
     @classmethod
     def from_state(cls, data):
-        if not isinstance(data, dict) or set(data) != {'native', 'path', 'device', 'inode', 'cursor', 'floor'}:
+        if not isinstance(data, dict) or set(data) != {'native', 'path', 'device', 'inode', 'cursor', 'floor', 'metadata'}:
             raise ValueError('invalid reader state')
         if not isinstance(data['path'], str) or not os.path.isabs(data['path']):
             raise ValueError('invalid reader path')
         if any(type(data[k]) is not int or data[k] < 0 for k in ('device', 'inode', 'cursor', 'floor')):
             raise ValueError('invalid reader offset')
+        metadata = data['metadata']
+        if (not isinstance(metadata, list) or sum(len(json.dumps(m, ensure_ascii=False, separators=(',', ':')).encode('utf-8')) + 1
+                    for m in metadata) > METADATA_CAP
+                or any(_metadata(m) != m for m in metadata) or not _uuid(data['native'])):
+            raise ValueError('invalid reader metadata')
         scan = max(data['cursor'], data['floor'])
-        return cls(**data, scan=scan, skipping=data['cursor'] < data['floor'])
+        return cls(**dict(data, metadata=tuple(deepcopy(metadata))), scan=scan,
+                   skipping=data['cursor'] < data['floor'])

@@ -466,3 +466,27 @@ terminal semantics; the source-capability owner's exact expected dictionary gain
 `codex_transcript: 1`, preserving its prior source and opt-in assertions.
 Focused integrated checkpoint: 173 passed, disposable HOME residue empty. Parent
 owns independent review and final red/mutation/full-suite gates.
+
+### Codex coordinator — scheduling, restoration and failure follow-up
+
+The new coordinator owner now has 30 cases; the reader owner has 7. Existing
+history/persistence/decision owners retain ownership of their APIs. Added drives
+cover fair fixed barriers with queued same-session successors, exact permission
+registration publication, cancellation during a stalled announcement, question
+call ownership, native Plan/null Stop chimes, external SessionEnd invalidation,
+observed truncation/verified rotation, inactive restart/backlog capture, parse and
+speech failures, retained bindings past the mapper window, total partial-buffer
+pressure, idle persistence, and shutdown release. Reader bootstrap metadata is
+sanitized, durable, and measured in UTF-8 bytes on restore.
+
+New historical message serials preserve an already-open live group and ensure the
+next complete live message sorts after late insertion for frontier semantics.
+No existing test was weakened. The capability test's exact dictionary gains the
+new supported capability; all prior keys and opt-in/ordinary-PING assertions stay.
+
+Final focused command covers reader, coordinator, mapper, unchanged Claude hooks,
+history, persistence, dispatch, decisions, permission expiry, answerability and
+session announce: **342 passed in 1.57 seconds**. Disposable HOME residue was empty;
+checkout bytecode caches were cleared before/after. `git diff --check` passed.
+Full suite, house base-red probe, diff-scoped mutation, independent review and real
+native integration remain assigned to the parent integration controller.

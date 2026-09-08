@@ -21,6 +21,7 @@ from sonari.protocol import MsgType
 QUEUE_CAP = 64
 HOOK_TIMEOUT = 2.0
 POLL_INTERVAL = .025
+PENDING_BUFFER_CAP = 4 * 1024 * 1024
 EVENTS = {'SessionStart', 'UserPromptSubmit', 'Stop', 'Interrupt', 'PermissionRequest',
           'PreToolUse', 'PostToolUse', 'SessionEnd'}
 
@@ -82,12 +83,16 @@ class CodexCoordinator:
         # Owner policy seam; packaging must supply the separately approved choice.
         self.interrupt_audio = interrupt_audio
         self.queue_cap = queue_cap
+        self.pending_buffer_cap = PENDING_BUFFER_CAP
+        self._capture_errors = {}
         self._attachments = {}
         self._condition = threading.Condition()
         self._jobs = deque()
         self._thread = None
         self._stopping = False
         self._poll_index = 0
+        self._last_native = None
+        self._current_job = None
 
     def submit_hook(self, envelope, timeout_s=HOOK_TIMEOUT):
         payload = envelope.get('payload')
@@ -99,6 +104,10 @@ class CodexCoordinator:
                 or any(k in envelope for k in ('session', 'agent'))):
             return fallback
         if envelope['event'] not in ('SessionStart', 'SessionEnd') and not _uuid(payload.get('turn_id')):
+            return fallback
+        if envelope['event'] != 'SessionEnd' and any(
+                type(capture.get(k)) is not int or capture[k] < 0 for k in ('size', 'device', 'inode')):
+            self._degrade(payload['session_id'], 'capture_stat')
             return fallback
         home = capture.get('codex_home')
         if not isinstance(home, str) or not os.path.isabs(home):
@@ -130,7 +139,14 @@ class CodexCoordinator:
             with self._condition:
                 if self._stopping:
                     return
-                job = self._jobs.popleft() if self._jobs else None
+                job = None
+                if self._jobs:
+                    index = next((i for i, candidate in enumerate(self._jobs)
+                                  if candidate.envelope['payload']['session_id'] != self._last_native), 0)
+                    job = self._jobs[index]
+                    del self._jobs[index]
+                    self._last_native = job.envelope['payload']['session_id']
+                self._current_job = job
             if job is not None:
                 finished = True
                 try:
@@ -149,6 +165,8 @@ class CodexCoordinator:
                         self._jobs.insert(index, job)
                     else:
                         job.done.set()
+            with self._condition:
+                self._current_job = None
             self._poll_one()
             with self._condition:
                 if not self._jobs and not self._stopping:
@@ -156,14 +174,29 @@ class CodexCoordinator:
 
     def _degrade(self, native, status):
         with self.host._lock:
+            self._capture_errors[native] = status
+            while len(self._capture_errors) > QUEUE_CAP:
+                self._capture_errors.pop(next(iter(self._capture_errors)))
             old = self._find(native)
             if old:
-                self._attachments[old.key] = replace(old, status=status, active=False)
+                reader = RolloutReader.from_state(old.reader.to_state())
+                self._attachments[old.key] = replace(old, reader=reader, status=status, active=False)
 
     def _step(self, job):
         envelope, host = job.envelope, self.host
         payload, capture, event = envelope['payload'], envelope['attachment'], envelope['event']
         native = payload['session_id']
+        if event == 'SessionEnd':
+            # A validated, already attached native session can depart after its file
+            # disappears. SessionEnd follows the existing retention policy, not IO.
+            with host._state.transaction():
+                known = self._find(native)
+                if known is None or not self._valid(job):
+                    return True
+                self._release_permission(known.key)
+                host.handle_message({'type': MsgType.SESSION_END, 'agent': 'codex', 'session': native})
+                job.reply = {'ok': True}
+            return True
         if not job.activated:
             with host._lock:
                 previous = self._find(native)
@@ -182,32 +215,24 @@ class CodexCoordinator:
             job.attachment = attachment
             job.activated = True
         attachment = job.attachment
-        if event == 'SessionEnd':
-            with host._state.transaction():
-                with self._condition:
-                    if not self._valid(job):
-                        return True
-                    self._release_permission(attachment.key)
-                    host.handle_message({'type': MsgType.SESSION_END, 'agent': 'codex', 'session': native})
-                    self._attachments.pop(attachment.key, None)
-            return True
         # Every ordering-sensitive hook has the capture-time fixed watermark.
         batch = attachment.reader.read(limit=capture.get('size'))
         mapper, events = self._map_records(attachment, batch.records)
-        staged = replace(attachment, reader=batch.reader, mapper=mapper)
+        staged = replace(attachment, reader=batch.reader, mapper=mapper,
+                         status=batch.diagnostics[-1] if batch.diagnostics else attachment.status)
+        prepared = _prepared(events)
         with host._state.transaction():
-            with self._condition:
-                if not self._valid(job):
-                    return True
-                # Register only after the exact opened header validated. File ingestion
-                # below bypasses this live-activity chokepoint altogether.
-                if attachment.key not in self._attachments or not self._attachments[attachment.key].active:
-                    msg = self._live_message(envelope, MsgType.SESSION_START)
-                    normalized = host._normalize_source(msg)
-                    staged = replace(staged, key=normalized['session'])
-                    self._safe(host.handle_message, msg)
-                staged = self._commit(staged, _prepared(events), historical=job.historical)
-                job.attachment = staged
+            if not self._valid(job):
+                return True
+            # Register only after the exact opened header validated. File ingestion
+            # below bypasses this live-activity chokepoint altogether.
+            if attachment.key not in self._attachments or not self._attachments[attachment.key].active:
+                msg = self._live_message(envelope, MsgType.SESSION_START)
+                normalized = host._normalize_source(msg)
+                staged = replace(staged, key=normalized['session'])
+                self._safe(host.handle_message, msg)
+            staged = self._commit(staged, prepared, historical=job.historical)
+            job.attachment = staged
         if not batch.reached:
             return False
         mapper = CodexMapper.from_state(staged.mapper.to_state())
@@ -220,25 +245,41 @@ class CodexCoordinator:
         staged = replace(staged, mapper=mapper)
         events = _prepared(events)
         with host._state.transaction():
-            with self._condition:
-                if not self._valid(job):
-                    return True
-                # The worker does not await a decision; this exact sentinel belongs
-                # to the socket waiter. Cancellation and registration serialize here.
-                if event in ('UserPromptSubmit', 'SessionStart'):
-                    self._safe(host.handle_message, self._live_message(envelope,
-                        MsgType.SET_FOREGROUND if event == 'UserPromptSubmit' else MsgType.SESSION_START))
-                else:
-                    host.sessions.clear_quarantine(staged.key)
-                staged = self._commit(staged, events)
-                if event == 'PermissionRequest' and any(e['kind'] == 'permission' for e in events):
-                    permission = next(e for e in events if e['kind'] == 'permission')
-                    msg = dict(type=MsgType.PERMISSION_REQUEST, session=staged.key,
-                               tool=permission['tool'], summary=permission['summary'])
-                    job.reply = host._apply_codex_message(msg)
+            if not self._valid(job):
+                return True
+            # The worker does not await a decision; this exact sentinel belongs
+            # to the socket waiter. Cancellation and registration serialize here.
+            if event in ('UserPromptSubmit', 'SessionStart'):
+                self._safe(host.handle_message, self._live_message(envelope,
+                    MsgType.SET_FOREGROUND if event == 'UserPromptSubmit' else MsgType.SESSION_START))
+            else:
+                host.sessions.clear_quarantine(staged.key)
+            staged = self._commit(staged, events)
+            if event == 'PermissionRequest' and any(e['kind'] == 'permission' for e in events):
+                permission = next(e for e in events if e['kind'] == 'permission')
+                msg = dict(type=MsgType.PERMISSION_REQUEST, session=staged.key,
+                           tool=permission['tool'], summary=permission['summary'])
+                from sonari.daemon.features.decisions import on_permission_request
+                host._ctx.bind(msg)
+                job.reply = on_permission_request(host._ctx, msg,
+                    register=lambda pending: self._register_permission(job, staged.key, pending))
         if event != 'PermissionRequest':
             job.reply = {'ok': True}
         return True
+
+    def _register_permission(self, job, key, pending):
+        # Only bounded assignment under the cancellation lock; all rendering is
+        # outside it, so a stalled effect cannot extend the socket deadline.
+        with self._condition:
+            if not self._valid(job):
+                return False
+            previous = self.host._pending_decisions.get(key)
+            if previous is not None:
+                previous['event'].set()
+            self.host._pending_decisions[key] = pending
+            job.reply = {'__await_decision__': True, 'session': key, 'pending': pending}
+            job.done.set()
+            return True
 
     @staticmethod
     def _live_message(envelope, kind):
@@ -251,15 +292,23 @@ class CodexCoordinator:
         mapper = CodexMapper.from_state(attachment.mapper.to_state())
         events = []
         for record in records:
-            payload = record.get('payload', {})
-            turn = payload.get('turn_id') if isinstance(payload, dict) else None
-            if mapper.current_turn_id is None and turn and any(
-                    meta['payload'].get('turn_id') == turn for meta in attachment.reader.metadata):
-                # SessionStart does not invent a prompt. Only fresh verified output
-                # adopts a pre-boundary turn; this path never flushes another voice.
-                bootstrap = mapper.hook('UserPromptSubmit', {'session_id': mapper.native_session_id, 'turn_id': turn})
-                for e in bootstrap:
-                    e['bootstrap'] = True
+            if mapper.current_turn_id is None:
+                probe = CodexMapper.from_state(mapper.to_state())
+                proposed = probe.record(record)
+                turn = next((event['turn_id'] for event in proposed
+                             if event['kind'] in ('assistant_text', 'plan') and any(
+                                 meta['payload'].get('turn_id') == event['turn_id']
+                                 for meta in attachment.reader.metadata)), None)
+                if turn is None:
+                    mapper = probe
+                    events += proposed
+                    continue
+                # Only mapper-validated fresh native output can adopt a pre-boundary
+                # turn. A foreign/malformed record cannot invent a prompt.
+                bootstrap = mapper.hook('UserPromptSubmit', {
+                    'session_id': mapper.native_session_id, 'turn_id': turn})
+                for event in bootstrap:
+                    event['bootstrap'] = True
                 events += bootstrap
                 for meta in attachment.reader.metadata:
                     if meta['payload'].get('turn_id') == turn:
@@ -281,12 +330,15 @@ class CodexCoordinator:
             self._poll_index += 1
         try:
             batch = attachment.reader.read()
+            if batch.reader.scan == attachment.reader.scan:
+                return
             mapper, events = self._map_records(attachment, batch.records)
             prepared = _prepared(events)
             with self.host._state.transaction():
                 if self._stopping or self._attachments.get(attachment.key) is not attachment:
                     return
-                self._commit(replace(attachment, reader=batch.reader, mapper=mapper), prepared)
+                self._commit(replace(attachment, reader=batch.reader, mapper=mapper,
+                    status=batch.diagnostics[-1] if batch.diagnostics else attachment.status), prepared)
         except Exception:
             self._degrade(attachment.reader.native, 'capture_error')
 
@@ -311,6 +363,10 @@ class CodexCoordinator:
         Existing heard entries retain their identity; the live assembler is untouched.
         """
         host, key = self.host, attachment.key
+        pending_bytes = len(attachment.reader.partial) + sum(
+            len(a.reader.partial) for k, a in self._attachments.items() if k != key)
+        if pending_bytes > self.pending_buffer_cap:
+            raise CaptureError('pending_buffer_capacity')
         history = SessionHistory(cap=host.history._cap, clock=host.history._clock)
         for name in ('_entries', '_msg_id', '_message_serial', '_group_seq', '_turn_id'):
             source = getattr(host.history, name)
@@ -361,7 +417,11 @@ class CodexCoordinator:
                     text_kind = 'plan'
                 else:
                     text, text_kind = event['summary'], 'tool'
-                entries = history.insert_complete(key, ordinal, text_kind, [text])
+                if live and ordinal == history.current_turn(key):
+                    entries = [history.record(key, text_kind, text)]
+                    history.end_message(key)
+                else:
+                    entries = history.insert_complete(key, ordinal, text_kind, [text])
                 if live:
                     effects.append((text_kind, entries[0]))
             elif kind == 'question_complete' and question == event['call_id']:
@@ -379,6 +439,8 @@ class CodexCoordinator:
             if key in getattr(history, name):
                 target[key] = getattr(history, name)[key]
         self._attachments[key] = accepted
+        if accepted.status is None:
+            self._capture_errors.pop(accepted.reader.native, None)
         host._persistence.mark_dirty()
         for kind, value in effects:
             self._safe(self._effect, key, kind, value)
@@ -400,6 +462,7 @@ class CodexCoordinator:
             if host.config.get('verbosity') != 'quiet':
                 host._buffer_prose(key, value.text, value)
         elif kind in ('choice', 'plan'):
+            self._safe(host.cue, kind)
             from sonari.daemon.features.decisions import _announce_decision
             host._ctx.bind({'session': key})
             _announce_decision(host._ctx, key, kind, value.text, answerable=False, entry=value)
@@ -433,6 +496,11 @@ class CodexCoordinator:
         return SourceContext(attachment.reader.native, turn.get('model'),
                              attachment.codex_home, attachment.reader.path)
 
+    def status_snapshot(self):
+        return {'degraded': bool(self._capture_errors) or any(a.status is not None for a in self._attachments.values()),
+                'attached': len(self._attachments),
+                'active': sum(a.active for a in self._attachments.values())}
+
     def snapshot(self):
         return {key: dict(reader=a.reader.to_state(), mapper=a.mapper.to_state(),
                           bindings=dict(a.bindings), codex_home=a.codex_home)
@@ -458,10 +526,29 @@ class CodexCoordinator:
             result[key] = Attachment(key, reader, mapper, dict(bindings), home, active=False)
         return result
 
+    def remove_session(self, key):
+        """Existing lifecycle owner calls under host lock; invalidate all source work."""
+        attachment = self._attachments.pop(key, None)
+        if attachment is None:
+            return
+        self._capture_errors.pop(attachment.reader.native, None)
+        self._release_permission(key)
+        with self._condition:
+            jobs = list(self._jobs)
+            if self._current_job is not None:
+                jobs.append(self._current_job)
+            for job in jobs:
+                if job.envelope['payload']['session_id'] == attachment.reader.native:
+                    job.cancelled = True
+                    job.done.set()
+
     def stop(self):
         with self._condition:
             self._stopping = True
-            for job in self._jobs:
+            jobs = list(self._jobs)
+            if self._current_job is not None:
+                jobs.append(self._current_job)
+            for job in jobs:
                 job.cancelled = True
                 job.done.set()
             self._jobs.clear()

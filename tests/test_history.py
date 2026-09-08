@@ -350,3 +350,12 @@ def test_insert_rejects_unassigned_turn_without_mutating_history():
     with pytest.raises(ValueError):
         h.insert_complete('s', 3, 'prose', ['Unknown.'])
     assert h.to_state() == before
+
+
+def test_complete_history_insertion_cannot_make_next_live_message_precede_frontier():
+    h = SessionHistory()
+    h.start_turn('s')
+    h.record('s', 'prose', 'First.'); h.end_message('s')
+    old = h.insert_complete('s', 1, 'prose', ['Late.'])[0]
+    fresh = h.record('s', 'prose', 'Fresh.')
+    assert fresh.msg_id > old.msg_id

@@ -186,7 +186,7 @@ def _permission_request_text(msg) -> str:
 
 
 @handler(MsgType.PERMISSION_REQUEST)
-def on_permission_request(ctx, msg):
+def on_permission_request(ctx, msg, *, register=None):
     # BLOCKING permission ask from the PermissionRequest hook. Speak the prompt on the
     # ASKING session as a decision item (so ⌃⌘D lands on it), register a pending decision,
     # and return the AWAIT sentinel — _handle_message_guarded then blocks OUTSIDE the lock.
@@ -200,12 +200,17 @@ def on_permission_request(ctx, msg):
                                        _permission_request_text(msg), answerable=True)
     teaching.maybe_hint(host, "decision", session)
     # We are under the daemon lock here, so mutate the store directly.
-    prev = host._pending_decisions.get(session)
-    if prev is not None:
-        prev["event"].set()                  # release any stale waiter for this session
     pending = {"event": threading.Event(), "behavior": None,
                "text": text, "item_id": item_id}
-    host._pending_decisions[session] = pending
+    if register is not None:
+        if not register(pending):
+            host._expire_permission(session, pending)
+            return {"decision": None}
+    else:
+        prev = host._pending_decisions.get(session)
+        if prev is not None:
+            prev["event"].set()
+        host._pending_decisions[session] = pending
     return {"__await_decision__": True, "session": session, "pending": pending}
 
 
