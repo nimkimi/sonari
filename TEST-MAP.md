@@ -453,3 +453,16 @@ Existing `test_history.py` owns explicit complete-message insertion into an assi
 older turn, preserving the open live message and unheard flags, chronological turn
 navigation, distinct IDs after restore, and rejection of unassigned turns. Existing
 history and persistence cluster: 86 passed under disposable HOME (empty residue).
+
+### Codex coordinator — initial integration
+
+New `test_codex_reader.py` owns real-file capture boundaries, capped metadata-only
+bootstrap, split UTF-8/JSONL, identity/truncation rejection, bounded malformed and
+oversized record recovery. New `test_codex_coordinator.py` drives the actual lazy
+worker through guarded hooks: append capture, Stop deduplication, duplicate Submit,
+SessionStart metadata adoption, cancelled permission barriers, assigned old turns,
+and both explicit interrupt-audio policies. Existing decision owner extends native
+terminal semantics; the source-capability owner's exact expected dictionary gains
+`codex_transcript: 1`, preserving its prior source and opt-in assertions.
+Focused integrated checkpoint: 173 passed, disposable HOME residue empty. Parent
+owns independent review and final red/mutation/full-suite gates.

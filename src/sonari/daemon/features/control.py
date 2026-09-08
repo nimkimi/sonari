@@ -544,7 +544,7 @@ def on_where_am_i(ctx, msg):
 @handler(MsgType.PING)
 def on_ping(ctx, msg):
     if msg.get("capabilities") is True:
-        return {"ok": True, "capabilities": {"session_source": 1}}
+        return {"ok": True, "capabilities": {"session_source": 1, "codex_transcript": 1}}
     return {"ok": True}
 
 

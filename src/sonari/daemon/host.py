@@ -307,6 +307,8 @@ class SpeechDaemon:
         self._lock = threading.Lock()
         self._state = SessionState(self._lock)
         self._ctx = Ctx(self)
+        from sonari.daemon.codex import CodexCoordinator
+        self.codex = CodexCoordinator(self)
         self._token = None
         self._server = Server(
             dispatch=self._handle_message_guarded,
@@ -1006,6 +1008,11 @@ class SpeechDaemon:
             msg["agent"], native, cwd=msg.get("cwd"), model=msg.get("model"),
             legacy_exists=(native in self.history._entries or native in self._streams))
         return dict(msg, session=key)
+
+    def _apply_codex_message(self, msg):
+        """Private validated file/domain dispatch: no source rebinding or liveness."""
+        self._ctx.bind(msg)
+        return dispatch(self._ctx, msg)
 
     def handle_message(self, msg):
         try:
@@ -1849,6 +1856,8 @@ class SpeechDaemon:
             if isinstance(msg, dict) and msg.get("type") == MsgType.PERMISSION_REQUEST:
                 return {"decision": None}   # fail-closed: don't strand the blocking hook for 130s
             return None
+        if isinstance(result, dict) and "__codex_work__" in result:
+            result = self.codex.submit_hook(result["__codex_work__"])
         if isinstance(result, dict) and result.get("__await_decision__"):
             try:
                 return self._await_permission_decision(
@@ -1877,6 +1886,7 @@ class SpeechDaemon:
             "sessions": self.sessions.to_state(),
             "streams": streams,
             "history": self.history.to_state(),
+            "codex_attachments": self.codex.snapshot(),
         }
 
     def _restore_state(self) -> None:
@@ -1905,6 +1915,7 @@ class SpeechDaemon:
             hist = dict(data.get("history", {}))
             streams = dict(data.get("streams", {}))
             roster = dict(data.get("sessions", {}))
+            codex_data = dict(data.get("codex_attachments", {}))
             # Bounded-staleness drop-on-load (§4.4): a pile whose newest entry was
             # older than restore_max_age_hours AT THE LAST SAVE (saved_wall
             # advances every save, so a pile untouched across restarts eventually
@@ -1923,6 +1934,7 @@ class SpeechDaemon:
                     hist.pop(sid, None)
                     streams.pop(sid, None)
                     roster.pop(sid, None)
+                    codex_data.pop(sid, None)
 
             # ---- PHASE 1: build + validate into LOCAL objects. Anything below
             # may raise; nothing below may mutate self.* (a raise here must leave
@@ -1940,6 +1952,8 @@ class SpeechDaemon:
             new_sessions = SessionManager(background_policy=self.sessions.background_policy)
             new_sessions.load_state(roster)            # all roster/source validation is Phase 1
 
+            new_codex = self.codex.restore_candidates(codex_data, new_sessions, new_history)
+
             next_id = data.get("next_id", 0)
             if not isinstance(next_id, int):
                 raise ValueError("restore: next_id is not an int")
@@ -1948,6 +1962,7 @@ class SpeechDaemon:
             # below this line may raise (Phase 1 already validated everything). ----
             self.sessions.adopt_restored(new_sessions)
             self.history = new_history
+            self.codex._attachments = new_codex
             self._state._streams.update(new_streams)
             self._state._next_id = next_id
         except Exception:  # noqa: BLE001 - fail-open to EMPTY (§8), never partial
@@ -2070,6 +2085,8 @@ class SpeechDaemon:
             # SP6 shutdown contract (§7): join the writer, then quiesce the speak
             # thread (so a final note_spoken can't land after the snapshot), THEN
             # the final synchronous flush.
+            self.codex.stop()
+            self.codex.join()
             self._persistence.stop()
             speak_thread.join(timeout=5.0)
             # Task-4 amendment hardening: flush() and the lockfile unlink can
