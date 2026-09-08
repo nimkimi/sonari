@@ -163,10 +163,9 @@ def on_set_foreground(ctx, msg):
         if ctx.host._spearcons is not None:
             # Pre-render spearcons for the known roster in the background (Popen,
             # non-blocking); skips already-cached labels. Never on the hot path.
-            for sid in ctx.host.sessions.session_ids():
-                ctx.host._spearcons.pregenerate(
-                    [ctx.host.sessions.folder(sid)],
-                    source_name=ctx.host.sessions.source_name(sid))
+            ctx.host._spearcons.pregenerate_sources(
+                [(ctx.host.sessions.folder(sid), ctx.host.sessions.source_name(sid))
+                 for sid in ctx.host.sessions.session_ids()])
         st = ctx.host._streams.get(session)
         if st is not None and st.announce_resume:
             # SessionStart sends SET_FOREGROUND then SESSION_START (no FLUSH):

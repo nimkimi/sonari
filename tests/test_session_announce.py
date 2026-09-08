@@ -5,6 +5,10 @@ first one registers the session — so any test that sends only the bare
 SESSION_START proves nothing about production. These drive
 hooks_entry.handle_event's actual output.
 """
+import shlex
+
+import pytest
+
 from sonari import hooks_entry
 from tests.daemon_helpers import make_daemon
 
@@ -95,3 +99,42 @@ def test_mixed_source_muted_birth_waits_for_resume_and_keeps_source_label(monkey
         daemon._speak_loop_once()
     assert "2, Codex repo." in speaker.spoken
     assert not daemon._stream(codex).stopped
+
+
+@pytest.mark.parametrize("mixed", [False, True])
+def test_registration_pregenerates_one_roster_snapshot_across_voice_repoint(tmp_path, monkeypatch, mixed):
+    from sonari.daemon.features import lifecycle
+    from sonari.spearcon import SpearconCache
+    monkeypatch.setattr(lifecycle, "_setup_health", lambda v: ("ok", None))
+    daemon, _, _, sessions, _ = make_daemon(foreground=None)
+    sid = "11111111-1111-4111-8111-111111111111"
+    sessions.bind_source("claude", sid, cwd="/x/backend")
+    if mixed:
+        sessions.bind_source("codex", sid, cwd="/x/frontend")
+    else:
+        sessions.register("other", cwd="/x/frontend")
+    calls = []
+    cache = SpearconCache(tmp_path, voice="Samantha", popen=calls.append,
+                          voice_lister=lambda: "Samantha en_US # x\nAlex en_US # y\n")
+    # Frontend is warm only for the new voice. It must still be included in the
+    # batch chosen from Samantha's snapshot, even if Alex lands during backend.
+    prefix = "Codex" if mixed else None
+    cache.path_for("frontend", "Alex", source_name=prefix).write_bytes(b"warm")
+
+    class RepointingDirectory:
+        fired = False
+        def __truediv__(self, name):
+            if not self.fired:
+                self.fired = True
+                cache.set_voice("Alex")
+            return tmp_path / name
+        def mkdir(self, **kwargs):
+            tmp_path.mkdir(**kwargs)
+
+    cache._dir = RepointingDirectory()
+    daemon._spearcons = cache
+    daemon.handle_message({"type": "session_start", "agent": "claude",
+                           "session": sid, "cwd": "/x/backend"})
+    warmed = {shlex.split(call[2].split(" && ")[0])[-1] for call in calls}
+    assert warmed == ({"Claude backend", "Codex frontend"} if mixed
+                      else {"backend", "frontend"})

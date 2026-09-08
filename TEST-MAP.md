@@ -400,6 +400,14 @@ plain-folder requests retain their prior behavior. All other tests are additive.
 Initial behavioral red evidence: Codex output was passed to Claude under global
 `claude`; the selector received no captured source; all mixed speech cues lacked
 harness names; same-folder decision audio reused the ambiguous cache entry.
+Independent-review follow-up: lifecycle now sends one explicit (folder, source)
+roster batch to the cache. `test_session_announce` drives the real cache while a
+voice change lands during the first path lookup, for Claude-only and mixed fleets.
+Both variants failed the initial Task 2 checkpoint by omitting frontend from the
+warm set; the fixed batch keeps one published snapshot for the complete roster.
+The old plain-label pregenerate API still delegates to that same batch behavior.
+Tests are additive; the fake cache only gains the explicit batch API.
+
 Focused cluster verification is recorded with the Task 2 checkpoint. Root owns
 independent review, final full suite, base red probe and diff-scoped mutation gates.
 

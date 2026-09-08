@@ -34,6 +34,10 @@ class FakeSpearconCache:
             "{0} {1}".format(source_name, label) if source_name else label
             for label in labels)
 
+    def pregenerate_sources(self, labels):
+        for label, source_name in labels:
+            self.pregenerate([label], source_name=source_name)
+
     def cleanup(self, max_files=256):
         self.cleaned = max_files
 

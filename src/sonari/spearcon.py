@@ -198,11 +198,19 @@ class SpearconCache:
             return None
 
     def pregenerate(self, labels, *, source_name=None) -> None:
-        """Background pre-gen (SessionStart) for known labels; skips cached ones."""
+        """Background pre-gen for plain labels, with an optional shared source."""
+        self.pregenerate_sources((label, source_name) for label in labels)
+
+    def pregenerate_sources(self, labels) -> None:
+        """Warm a (folder, source_name) roster against ONE published snapshot.
+
+        Individual renders retain their own internally consistent voice snapshot;
+        a mid-batch voice change must not alter which roster labels need warming.
+        """
         voice, _available, renderable = self._published    # ONE read (N-1)
         if not renderable:
             return
-        for label in labels:
+        for label, source_name in labels:
             if (spearcon_label(label, source_name=source_name)
                     and not self.path_for(label, voice, source_name=source_name).exists()):
                 self.generate(label, source_name=source_name)
