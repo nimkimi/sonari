@@ -44,7 +44,9 @@ The SessionStart hook arrived about 1.77 seconds after session_meta became visib
 
 Use exact hook transcript_path, session identity, turn identity and message IDs. Do not select the newest file, assume filesystem append ordering from documentation, or attach at daemon-time EOF and silently miss messages generated before registration. Stop.last_assistant_message is a fallback that must share deduplication/turn-close ownership with the reader. Missing/unreadable transcript is source degradation, not evidence that its terminal died.
 
-Remaining empirical gates: native manifest override replacing default hooks, narrator auth/context/tool isolation, and integrated fresh/resumed reader boundary tests. Scratch evidence is /private/tmp/sonari-codex-hook-probe-20260907/. No live personal transcript bodies belong in fixtures or this record.
+The first project's local hooks were ignored because that disposable project was not trusted; this does not prove exec lacks project hooks. Bypassing hook-command review does not confer directory trust. Product packaging uses plugin hooks, without a second project/global hook registration.
+
+Remaining empirical gates: safe narrator auth ownership and integrated fresh/resumed reader boundary tests. Scratch evidence is /private/tmp/sonari-codex-hook-probe-20260907/. No live personal transcript bodies belong in fixtures or this record.
 
 ## Session identity and migration decision
 
@@ -71,11 +73,13 @@ Use the actual model observed in native hook payloads, with low effort and the e
 
 The process must be ephemeral in a neutral temporary directory, without resume/fork, tools, hooks, applications, web, agent recursion, injected project/global instructions or API keys. Exact CLI flags require empirical isolation proof, not inference from read-only sandboxing. Cancel/timeout must terminate and reap the process group. Drain stdout/stderr continuously and bound input/output bytes; the existing Claude runner can block on pipes because it waits for exit before reading. Retain shared digest, speech rendering, cancellation and frontier behavior.
 
+On September 8, a credential-free request capture proved that feature flags alone leave apply_patch/clock/collaboration tools and bundled instructions available on 0.153.4. A sanitized model_catalog_json override, disabling all nonremoved features plus bundled SKILL.md paths and replacing instructions, produced exactly zero tools and only the narrator instruction plus synthetic stdin. Separate ChatGPT-authenticated canary returned Three tests passed in 4.751 seconds (47 input/8 output tokens), with no tool events or saved session. Exact argv, catalog and negative/positive request fixtures: /private/tmp/sonari-narrator-isolation-20260907/. This recipe is version-specific; an unsupported binary/model must degrade to digest. The canary used copied temporary auth, which does not yet establish safe production token-refresh ownership. That final auth lifecycle question is being checked before implementation.
+
 ## Packaging and upgrade boundary
 
 There must be ONE Codex hook registration path. This plugin is already enabled through Codex's local marketplace. Do not also write global hooks.json or replace the existing notify setting (used by CUA).
 
-Current official Codex hooks documentation supports a native .codex-plugin/plugin.json hooks override which REPLACES default hooks/hooks.json. The installed plugin-creator skill/validator contradicts this newer contract; runtime proof takes precedence over stale scaffolder assumptions. No native production manifest has been written yet.
+Current official Codex hooks documentation supports a native .codex-plugin/plugin.json hooks override which REPLACES default hooks/hooks.json. The installed plugin-creator skill/validator contradicts this newer contract; runtime proof takes precedence over stale scaffolder assumptions. A disposable plugin containing both a default marker hook and a native manifest override fired exactly the override marker, zero default markers. A second fresh plugin version proved that commands/status.md still migrates into .codex-plugin/migrated-command-skills/source-command-status/SKILL.md with the native manifest present. Existing install/doctor/status/uninstall command migration can therefore continue. No native production manifest has been written yet. Plugin hook environment provides PLUGIN_ROOT/PLUGIN_DATA and Claude-compatible root/data variables; adapter selection remains explicit.
 
 Old Sonari daemons ignore protocol v and extra agent fields; client.ensure_daemon verifies connectivity only. Add an explicit capability check using the existing PING round-trip before emitting typed adapter messages. An old {ok:true} reply lacks the capability and must not receive typed raw UUIDs. A new event envelope alone is not sufficient for prompt fallback latency: old server leaves unhandled messages unanswered until its connection timeout. Installation and doctor must check compatible running source, not just socket existence.
 
