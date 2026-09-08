@@ -454,3 +454,76 @@ Unicode fallback. Question descriptions and restored retained strings are
 validated too, while valid accented, CJK and emoji text remains unchanged.
 TDD reproduced 23 failing malformed-input cases before the correction; focused
 mapper plus Claude hooks verification now passes 120 cases with empty child HOME.
+
+### Codex mapper mutation follow-up — 2026-09-08
+
+Extend existing owner `tests/test_codex_adapter.py`; no new suite owner. Added
+17 test functions / 60 collected cases and one literal schema-1 snapshot helper;
+modified/deleted **zero** pre-existing tests. No production changes. Current
+focused run: **146 mapper + 34 unchanged Claude hook = 180 passed**, disposable
+HOME empty, bytecode disabled and checkout caches cleared before/after.
+
+The original base `4eae2f9` → mapper `1fcb0db` house gate reported 436 killed,
+101 survived, zero timeouts (537 total). Base red-probe fails because this new
+adapter API/module does not exist there; it does not independently prove the
+new behavior. Every original survivor patch was then replayed against a disposable
+checkout carrying these tests: **85 killed, 16 equivalent/incidental survivors**.
+Production source in the implementation checkout was never mutated. Individual
+assertion failures supply behavioral red evidence; final focused tests supply
+green. The integration controller owns the final full house mutation rerun.
+
+The added coverage tests independent sources because aggregating both sides of a
+hook/record pair can conceal a missing fallback. It also covers actual 32-turn /
+512-key eviction behavior, native mode retention, complete text/plan content,
+question completion reasons, summary privacy, and prior schema-1 snapshot replay.
+Persisted-key tests use a literal saved-state fixture, preventing a writer and
+reader changing format together from hiding incompatible restore behavior.
+
+Evidence: `/private/tmp/sonari-mapper-survivor-followup/results.json`,
+`baseline.log`, and `mutant-<id>.log`; original full population is retained at
+`/private/tmp/sonari-mapper-gates-20260908/orchestrator.log`. All per-mutant runs
+used fresh disposable HOME with empty residue checked before removing that HOME.
+
+Every original survivor ID is accounted for below. Test names refer to the
+existing `test_codex_adapter.py` owner.
+
+| Mutant IDs | Killed by behavior / test |
+|---|---|
+| 1 | 33rd turn eviction while preserving live turn: `test_33rd_turn_evicts_oldest_but_preserves_current_live_turn` |
+| 3, 133, 140, 144 | Exact oldest-unprotected item eviction: `test_item_retention_keeps_512_keys_and_evicts_oldest_unprotected_identity` |
+| 5, 200, 210, 211, 338 | Restore prior schema and suppress retained item/tool/final/plan replay: `test_schema_one_retained_identity_fixture_suppresses_replay` |
+| 20 | Reject empty/non-list questions without consuming call: `test_nonlist_or_empty_question_set_does_not_consume_call` |
+| 58, 423, 424, 425, 427, 428, 430, 431, 432 | Each assistant source independently emits complete multi-block content: `test_each_message_source_emits_multiblock_content_without_its_pair` |
+| 64, 69, 192 | Preserve partial/nested/commentary markup: `test_partial_nested_or_commentary_plan_markup_remains_ordinary_prose` |
+| 65, 409, 411, 412, 413 | Each native/wrapped plan independently emits full plan: `test_each_plan_source_preserves_complete_plan_without_its_pair` |
+| 71, 72 | Reject malformed Unicode paths before consuming identity: `test_malformed_unicode_path_is_rejected_even_with_valid_description` |
+| 78, 79, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94, 96, 97 | Command/path privacy and speakable summaries: `test_tool_summary_is_speakable_and_does_not_expose_full_command_or_path` |
+| 151, 152, 153, 155, 156, 157, 158, 535 | Hook-first mode resolution, duplicate stability, restore and live correlation: `test_task_started_supplies_missing_hook_mode_and_retains_it_on_duplicates` |
+| 167, 257, 284, 303, 318, 319, 320, 322, 399, 446 | Each completion source independently closes with semantic reason: `test_each_question_completion_source_independently_closes_matching_question` |
+| 178 | Native Default cannot become Plan via duplicate start: `test_native_default_start_cannot_be_reclassified_by_duplicate_plan_start` |
+| 243, 274, 311 | Unknown-turn control/question inputs are safe noops: `test_unknown_turn_control_and_questions_are_noops` |
+| 383, 386, 387, 389 | Context model retained and Default mode suppresses picker: `test_turn_context_default_mode_and_model_survive_snapshot_restore` |
+| 408, 439, 445 | Lookalike unrelated records cannot emit or consume identity: `test_unrelated_record_with_valid_lookalike_payload_does_not_emit_or_consume_identity` |
+| 468, 473, 478, 513, 517, 532 | Restore rejects malformed bounds/identity/pending lifecycle: `test_restore_rejects_invalid_bounds_identity_and_pending_lifecycle` |
+| 470 | Empty snapshot can restore and start: `test_empty_schema_one_snapshot_can_restore_and_accept_first_native_start` |
+
+Equivalent / incidental survivors (no error-prose assertions added):
+
+| Mutant IDs | Justification |
+|---|---|
+| 95 | `rsplit('/', 1)[-1]` versus maxsplit 2 returns the same final component for every string, including paths without separators. |
+| 165 | Replacing `events += finish(...)` with assignment is equivalent here: `events` is freshly empty and has not received any prior event. |
+| 206 | `content_key` initially `None` versus empty string: both are falsy, both skip membership/remember branches, and finals overwrite either sentinel before use. |
+| 352 | Removing the `session_meta` early return still reaches the record-type dispatch's unconditional unknown-type return, before any turn allocation or emission. |
+| 99 | Only constructor ValueError wording changes; exception type and validation behavior remain identical. |
+| 460 | Only schema-validation ValueError wording changes. |
+| 469 | Only turns-validation ValueError wording changes. |
+| 475 | Only current-turn-validation ValueError wording changes. |
+| 479 | Only individual-turn-validation ValueError wording changes. |
+| 486 | Only turn-field-validation ValueError wording changes. |
+| 494 | Only turn-status-validation ValueError wording changes. |
+| 499 | Only turn-mode-validation ValueError wording changes. |
+| 505 | Only model-validation ValueError wording changes. |
+| 514 | Only deduplication-state-validation ValueError wording changes. |
+| 520 | Only multiple-live-turn-validation ValueError wording changes. |
+| 534 | Only pending-question-validation ValueError wording changes. |
