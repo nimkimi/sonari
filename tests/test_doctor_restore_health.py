@@ -79,3 +79,26 @@ def test_restore_health_names_plural_sessions(tmp_path):
     ok, detail = _rows(tmp_path, good)["restore health"]
     assert ok is True
     assert detail.startswith("2 sessions,")
+
+
+def test_restore_health_accepts_readable_legacy_state_without_rewriting(tmp_path):
+    payload = {"version": 1, "sessions": {"legacy": {}}}
+    state = tmp_path / "state.json"
+    state.write_text(json.dumps(payload), encoding="utf-8")
+    before = state.read_bytes()
+    assert persistence.StateStore(state).load() == payload
+
+    ok, detail = _rows(tmp_path, write=False)["restore health"]
+
+    assert ok is True
+    assert detail.startswith("1 session,")
+    assert "dropped" not in detail
+    assert state.read_bytes() == before
+
+
+def test_restore_health_rejects_noninteger_current_version(tmp_path):
+    payload = {"version": float(persistence.STATE_VERSION), "sessions": {}}
+    ok, detail = _rows(tmp_path, payload)["restore health"]
+    assert persistence.StateStore(tmp_path / "state.json").load() is None
+    assert ok is False
+    assert "dropped" in detail

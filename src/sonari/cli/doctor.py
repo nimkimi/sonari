@@ -415,9 +415,9 @@ def doctor() -> list:
             ver = blob.get("version")
             n = len(blob.get("sessions") or {})
             age_h = (time.time() - os.path.getmtime(str(state_path))) / 3600.0
-            if ver != persistence.STATE_VERSION:
+            if not persistence.is_supported_state_version(ver):
                 results.append(("restore health", False,
-                                f"state version {ver} != {persistence.STATE_VERSION}; "
+                                f"unsupported state version {ver!r}; "
                                 f"the restored pile will be dropped at next boot"))
             else:
                 results.append(("restore health", True,

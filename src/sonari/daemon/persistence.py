@@ -19,6 +19,11 @@ import time
 STATE_VERSION = 2
 
 
+def is_supported_state_version(version) -> bool:
+    """The loader and restore diagnostic share the readable schema contract."""
+    return type(version) is int and version in (1, STATE_VERSION)
+
+
 class StateStore:
     """The durable-state file. load() is fail-open; save() is concurrent-safe.
 
@@ -43,8 +48,7 @@ class StateStore:
                 data = json.load(fh)
         except (FileNotFoundError, ValueError, OSError):
             return None
-        if (not isinstance(data, dict) or type(data.get("version")) is not int
-                or data["version"] not in (1, STATE_VERSION)):
+        if not isinstance(data, dict) or not is_supported_state_version(data.get("version")):
             return None
         return data
 

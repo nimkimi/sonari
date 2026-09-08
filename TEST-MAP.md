@@ -884,3 +884,26 @@ pending-choice comment. Focused coordinator/mapper/history/submit owners:
 disabled/cleared. Tamper audit: one added function/two cases; zero modified/deleted
 pre-existing tests or assertions. Integration controller owns the small diff-scoped
 mutation gate and final installation; this change writes no live configuration.
+
+### Restore-health schema compatibility — 2026-09-08
+
+Extend the existing `test_doctor_restore_health.py` diagnostic owner with two
+regressions: readable version 1 is healthy without rewriting state, and floating
+version 2.0 is rejected just as the loader rejects it. Extend the existing
+`test_persistence.py` owner with 13 characterization cases for the unchanged
+loader contract: only exact integers 1 and 2 are accepted; loading preserves file
+bytes. No prior test or assertion changed. Doctor and StateStore now share
+`persistence.is_supported_state_version`; persistence, retention, and version
+metadata behavior remain unchanged.
+
+TDD against `8a092ff`: 2 diagnostic assertion failures, 88 passes. A second fresh
+source-only base archive with all current tests/fixtures reproduces the same
+2 failures and 88 passes. The 13 loader cases intentionally pass base; they pin
+the behavior being shared, not a new loader feature. Fixed focused owners
+(`test_doctor_restore_health.py`, `test_persistence.py`, `test_cli_doctor.py`,
+`test_doctor_no_side_effects.py`, `test_install_summary.py`): 165 passed in 0.80s.
+Every run used disposable HOME/CODEX_HOME, disabled bytecode, and inspected empty
+homes/bytecode before cleanup. Evidence:
+`/private/tmp/sonari-packaging-fixes-20260908/restore-health-{red,green}.log` and
+`restore-health-source-base-red.{log,json}`. Controller owns the two-file mutation
+gate, independent review, and any live refresh.

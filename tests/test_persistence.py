@@ -912,3 +912,18 @@ def test_restore_rejects_pending_model_without_a_pending_observation(tmp_path, o
         assert dst.codex.snapshot() == {}
     finally:
         src.codex.stop(); src.codex.join(); dst.codex.stop(); dst.codex.join()
+
+
+@pytest.mark.parametrize('version, accepted', [
+    (1, True), (2, True), (0, False), (3, False),
+    (True, False), (False, False), (1.0, False), (2.0, False),
+    ('1', False), ('2', False), (None, False), ([], False), ({}, False),
+])
+def test_store_supported_versions_require_exact_integers(tmp_path, version, accepted):
+    """Characterize the loader's existing contract while doctor adopts it."""
+    path = tmp_path / 'state.json'
+    payload = {'version': version, 'sessions': {'saved': {}}}
+    path.write_text(json.dumps(payload), encoding='utf-8')
+    before = path.read_bytes()
+    assert StateStore(path).load() == (payload if accepted else None)
+    assert path.read_bytes() == before
