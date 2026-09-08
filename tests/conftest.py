@@ -286,4 +286,12 @@ def mac(monkeypatch):
 def _no_live_codex_config_probe(monkeypatch):
     # Setup boundary tests inject a disposable CLI runner explicitly. Other
     # doctor/install tests must not discover or consult the owner's real CLI.
-    monkeypatch.setattr("sonari.codex_setup._default_which", lambda name: None)
+    try:
+        import sonari.codex_setup as codex_setup
+    except ModuleNotFoundError as exc:
+        # Source-only base probes legitimately predate this module. Leave the
+        # feature tests to fail on their actual missing behavior, not fixture setup.
+        if exc.name != "sonari.codex_setup":
+            raise
+        return
+    monkeypatch.setattr(codex_setup, "_default_which", lambda name: None)
