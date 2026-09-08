@@ -16,6 +16,17 @@ checkpoints do not reduce that scope. Installed runtime remains 0.12.1.
   byte-for-byte with appended cases; no production changes in these follow-ups.
 - Post-merge affected owner run passed with empty HOME. Its output is retained
   in `/private/tmp/sonari-integrated-source-mapper-followup-20260908.log`.
+- Routing follow-ups `04497f0`/`914c611` and packaging through `81278f8` are now
+  reviewed and merged. Integration head is `b0c015a`; coordinator remains
+  separate while its final model correction and mutation work finish.
+- Affected integrated runs: source/mapper 339 passed; routing 307 passed;
+  packaging 170 passed. Each inspected HOME/CODEX_HOME was empty.
+- Real packaged hook subprocesses, authenticated TCP, daemon, speech queue and
+  hotkey dispatch passed both allow/deny flows (2 passed, 1.63 seconds) against
+  coordinator `b2980d8` and packaging `81278f8`. Commentary/final are captured
+  exactly once, model/auth-root reaches source context, and the legacy Claude
+  route stays isolated. This used synthetic native-format records, not a model
+  turn in the native TUI. Evidence: `sonari-candidate-flow-20260908/run-563a1ojw`.
 
 ## Mutation evidence
 
@@ -28,10 +39,10 @@ are never mutation targets. The house scripts are under `~/.claude/scripts`.
 | Permission request identity `610cabc` | Full suite 2007 passed; house mutation 13 killed, zero survivors/timeouts. Four behavioral base failures separately reproduced. |
 | Source identity `b02554b` | Full suite 2071 passed; initial house mutation 158 killed/22 survived. Exact replay killed 2 with new tests; remaining 20 independently reviewed equivalents. Per-ID report is `2026-09-08-source-identity-verification.md`. |
 | Mapper `23c771d` | Final house rerun: **521 killed, 16 explicitly justified equivalents, zero timeouts**, 537 total. House exit 1 accurately retains the equivalents. All 101 original survivors replayed; 85 newly killed. Independent review approved all remaining justifications. |
-| Routing `218c3ac` | Initial house mutation 52 killed/12 survived, zero timeouts. Expanding existing test owners kills another 5 (18, 26, 28, 30, 31). Remaining 12, 14, 27, 29, 44, 46, 60 still need final disposition/pins. |
-| Narrator `33c4be1` | House run 336 killed/136 survived/2 timeouts/4 suspicious. Dedicated bounded kill-loop is in progress; no final pass claim. |
-| Coordinator `4467991` | House baseline run in progress while review corrections are implemented separately. |
-| Packaging `6147052` | House baseline run in progress. Its first base-red attempt is invalid as behavioral evidence because a new autouse fixture imports an API absent on the base; correction and real base probes are required. |
+| Routing `218c3ac` | Original house 52 killed/12 survived. Exact replays with additive existing-owner tests produce 63 killed/1 justified equivalent (ID60), independently reviewed. Report: `2026-09-08-routing-mutation-gap-closeout.md`. |
+| Narrator `33c4be1` | Original house 336 killed/136 survived/2 timeouts/4 suspicious. Test-only follow-ups through `c669666` report 428 assertion kills/48 disposed equivalents/2 independently confirmed hard timeouts. Final four-case closure (malformed auth timestamp and lingering subprocess helper shutdown) is undergoing independent review. |
+| Coordinator `4467991` | Original house 973 total: 652 killed/288 survived/2 timeouts/31 suspicious. All 321 nonkills are being audited/replayed against fixed `b2980d8`; obsolete sites require explicit replacement evidence. Delta house attempt `4467991`→`b2980d8` produced **zero mutants, exit 2**, because its unmutated suite hit a real-OS-focus test race. It is invalid mutation evidence; retain logs and rerun against the corrected test/final model fix. |
+| Packaging `6645def` | Final house 314 total: 229 killed/73 survived/2 timeouts/10 suspicious. Bounded exact replay/test closure in progress. The original fixture import prevented behavioral base-red; `8e2e575` makes the fixture base-safe, and independent probes establish actual failures for deadline/status corrections. |
 
 Per-lane evidence lives under `/private/tmp/sonari-{source,mapper,routing,narrator,
 coordinator,packaging}-gates-20260908/`. Original logs are retained when rerunning.
@@ -51,9 +62,15 @@ by root with real workers/files and inert test seams:
    old cursor was silently accepted as having reached that watermark.
 4. Native Submit omitted shared post-reset resume/deferred-restoration cues.
 
-The coordinator writer has committed corrections through `cf3b886`, with final
-verification and independent delta review outstanding. Root reproduction logs:
-`/private/tmp/sonari-coordinator-root-review-159gsv5m/`.
+All four corrections independently reproduce green. Packaged TCP testing then
+found that observed model metadata never reached session source; `b2980d8`
+corrected publication. Independent review found a further provenance error:
+same-path/new-inode reattachment could overwrite a new turn's model with the
+previous turn's model. Root independently reproduced that assertion failure;
+`3e6f723` is the proposed correction and still needs independent delta review.
+Evidence: `/private/tmp/sonari-coordinator-root-review-159gsv5m/`,
+`sonari-coordinator-root-green-ha9sx4u8`, and
+`sonari-coordinator-independent-review/root-model-precedence.log`.
 
 Packaging `6147052` had three independently confirmed findings:
 
@@ -65,9 +82,11 @@ Packaging `6147052` had three independently confirmed findings:
 3. Missing Codex capture status was reported as healthy idle; a malformed string
    could raise instead of producing a diagnostic row.
 
-The packaging reviewer is implementing these fixes after the original writer
-could not be resumed due to the tool's agent-thread limit. A separate reviewer
-must assess the delta. Root probes: `/private/tmp/sonari-packaging-root-review-20260908/`.
+All packaging corrections through `81278f8` passed a separate review: 175 owner
+regressions, 13 independent probes, and 5 isolated doctor-child tests. Shared
+absolute deadlines now span connect/auth/write/read; unknown or malformed capture
+status is distinct from healthy idle. All previous assertions were preserved.
+Root probes: `/private/tmp/sonari-packaging-root-review-20260908/`.
 
 ## Remaining release conditions
 
@@ -76,7 +95,8 @@ must assess the delta. Root probes: `/private/tmp/sonari-packaging-root-review-2
   explicit seam; no installation/default choice is authorized yet. Recommended
   behavior is stop same-turn speech, retain history and other sessions.
 - Complete mutation dispositions, review corrections and independent delta
-  reviews, then merge coordinator and packaging and run final integrated checks.
+  reviews, then merge coordinator/narrator test follow-ups and run final
+  integrated checks. Packaging is already merged.
 - Run actual native hook/terminal integration with isolated Sonari state and
   harmless synthetic transcripts, including permissions, questions, plans,
   resumed/mixed sessions and catch-up routing.
