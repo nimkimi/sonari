@@ -668,7 +668,7 @@ class SpeechDaemon:
             # producer flows through this one chokepoint. A cache miss degrades to
             # today's folder-prefix splice (names_session stays False); get()
             # kicks background generation, so it self-heals by next time.
-            sp = self._spearcon_path(self.sessions.folder(session))
+            sp = self._spearcon_path(self.sessions.folder(session), session=session)
             if sp is not None:
                 item.prelude = (sp,)
                 item.names_session = True
@@ -723,14 +723,15 @@ class SpeechDaemon:
         holds self._lock (handlers run under the dispatch transaction)."""
         self._drop_pending(st.queue.remove_where(lambda it: it.through_mute))
 
-    def _spearcon_path(self, folder) -> "str | None":
+    def _spearcon_path(self, folder, *, session=None) -> "str | None":
         """The cached spearcon audio file for *folder*'s short label, or None when no
         cache is wired or the file isn't generated yet (the caller then falls back to
         plain speech and the cache kicks off background generation for next time).
         Never blocks; never on the hot path."""
         if not folder or self._spearcons is None:
             return None
-        return self._spearcons.get(folder)
+        source_name = self.sessions.source_name(session)
+        return self._spearcons.get(folder, source_name=source_name)
 
     def _asset_path(self, kind: str) -> "str | None":
         """Config-first asset resolution for post-GA cue kinds that must be
@@ -792,7 +793,7 @@ class SpeechDaemon:
         elif not item.control_cue:
             if (self._state._last_spoken_session is not None
                     and item.session != self._state._last_spoken_session):
-                folder = self.sessions.folder(item.session)
+                folder = self.sessions.label(item.session)
                 if folder:
                     text = "{0}. {1}".format(folder, item.text)
             self._state._last_spoken_session = item.session
@@ -1060,11 +1061,12 @@ class SpeechDaemon:
             if msg.get("type") != MsgType.WITNESS_PING:
                 self._persistence.mark_dirty()
 
-    def _summarizer(self):
+    def _summarizer(self, session, *, source=None):
         if self._summarizer_override is not None:
             return self._summarizer_override
         from sonari.summarizer import select_summarizer
-        return select_summarizer(self.config)
+        return select_summarizer(
+            self.config, source=source if source is not None else self.sessions.source(session))
 
     def _installed_voices(self) -> list:
         """The say voices, best-effort. Overridable via _voices_provider so tests
@@ -1725,7 +1727,7 @@ class SpeechDaemon:
                     # Miss -> today's splice byte-identically; _spearcon_path
                     # never blocks (a cache stat + non-blocking Popen kick).
                     if item is not None:
-                        sp = self._spearcon_path(self.sessions.folder(next_sess))
+                        sp = self._spearcon_path(self.sessions.folder(next_sess), session=next_sess)
                         if sp is not None and not item.prelude:
                             # Mirror the sibling guard at _enqueue (:290): only the
                             # heal-on-pop case (a cache-miss item with an empty
@@ -1989,7 +1991,7 @@ class SpeechDaemon:
                 count, "session has" if piles == 1 else "sessions have"))
         for sid, st in self._state._streams.items():
             if st.stopped:
-                folder = self.sessions.folder(sid) or "Another session"
+                folder = self.sessions.label(sid) or "Another session"
                 parts.append("{0} is muted.".format(folder))
         return " ".join(parts) if parts else None
 

@@ -370,6 +370,39 @@ All previous assertions remain unchanged; tests are additive. The implementation
 uses immutable source values and pure roster adoption after complete v2 validation.
 Full-suite/red/mutation gates are owned by the parent integration checkout.
 
+### 2026-09-08 mixed-source labels and catch-up routing (Task 2)
+
+Existing owning clusters extended: `test_where_roster`, `test_session_announce`,
+`test_chooser`, `test_decisions_answer`, `test_decision_callsign`,
+`test_daemon_focus_nav`, `test_spearcon`, `test_catchup_press`, and `test_summarizer`.
+The drive tests distinguish same-folder Claude/Codex sessions through registration,
+where-am-I, muted chooser preview/commit, permission redirection, crossed navigation,
+jump/skip, deferred muted registration and catch-up cues. Unknown rows and a
+Claude-only fleet retain their wording; folder basenames and numbers stay unchanged.
+
+The catch-up owner drives a Codex target while Claude owns voice and global summary
+configuration: no Claude adapter is invoked. Another drive defers the worker,
+changes model and workspace, and verifies the captured source/model and original
+slice remain pinned. Existing FakeSummarizer overrides and cancellation/burn owners
+remain unchanged. The real spearcon cache owner checks source-aware speech text,
+publish keys, hits and pregeneration without a live speech process.
+
+Test-change/tamper audit: existing behavioral assertions are retained verbatim.
+Three existing Claude selector tests now pass an explicit Claude SessionSource:
+`test_select_summarizer_off_auto_claude` (both auto availability probes),
+`test_select_summarizer_explicit_claude_ignores_path_probe`, and
+`test_select_summarizer_auto_uses_fallback_resolution`. This restores their original
+Claude eligibility precondition under the source-required API; assertions still
+require the same adapter or unavailable result. The shared fake spearcon cache
+accepts optional source_name in get/pregenerate and records the composed label;
+plain-folder requests retain their prior behavior. All other tests are additive.
+
+Initial behavioral red evidence: Codex output was passed to Claude under global
+`claude`; the selector received no captured source; all mixed speech cues lacked
+harness names; same-folder decision audio reused the ambiguous cache entry.
+Focused cluster verification is recorded with the Task 2 checkpoint. Root owns
+independent review, final full suite, base red probe and diff-scoped mutation gates.
+
 *This map reflects the audit's projected merge state, not a committed tree, at the time it was
 written. Regenerate the file-count/test-count header and the mutation table whenever the
 underlying branches change materially.*

@@ -15,6 +15,9 @@ class SessionSource:
     model: str | None = None
 
 
+_SOURCE_NAMES = {"claude": "Claude", "codex": "Codex"}
+
+
 @dataclass
 class SessionRecord:
     folder: str | None = None
@@ -261,6 +264,22 @@ class SessionManager:
     def folder(self, session: str) -> "str | None":
         record = self._sessions.get(session)
         return record.folder if record is not None else None
+
+    def source_name(self, session: str) -> "str | None":
+        """Spoken source prefix, only for known rows in a non-Claude fleet."""
+        name = _SOURCE_NAMES.get(self.source(session).agent)
+        if name and any(r.source.agent not in (None, "claude")
+                        for r in self._sessions.values()):
+            return name
+        return None
+
+    def label(self, session: str) -> "str | None":
+        """Shared speech name; a Claude-only fleet retains its existing wording."""
+        folder = self.folder(session)
+        source_name = self.source_name(session)
+        if source_name:
+            return "{0} {1}".format(source_name, folder or "another session")
+        return folder
 
     def set_identity(self, session: str, identity: "Identity") -> None:
         """Store the terminal identity for *session*.

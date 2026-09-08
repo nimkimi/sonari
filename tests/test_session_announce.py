@@ -58,3 +58,40 @@ def test_claim_announce_is_a_one_shot_reset_by_unregister():
     sm.unregister("s1")
     sm.register("s1", cwd="/x/myproj")
     assert sm.claim_announce("s1") is True
+
+
+def test_typed_hook_order_announces_mixed_source_and_keeps_quiet_silent(monkeypatch):
+    from sonari.daemon.features import lifecycle
+    monkeypatch.setattr(lifecycle, "_setup_health", lambda v: ("ok", None))
+    sid = "11111111-1111-4111-8111-111111111111"
+    for verbosity, expected in (("everything", ["1, repo.", "2, Codex repo."]),
+                                ("quiet", [])):
+        daemon, _, speaker, sessions, _ = make_daemon(verbosity=verbosity, foreground=None)
+        for agent in ("claude", "codex"):
+            for kind in ("set_foreground", "session_start"):
+                daemon.handle_message({"type": kind, "agent": agent,
+                                       "session": sid, "cwd": "/x/repo"})
+            daemon._speak_loop_once()
+        assert speaker.spoken == expected
+        assert sessions.folder("codex:" + sid) == "repo"
+
+
+def test_mixed_source_muted_birth_waits_for_resume_and_keeps_source_label(monkeypatch):
+    from sonari.daemon.features import lifecycle
+    monkeypatch.setattr(lifecycle, "_setup_health", lambda v: ("ok", None))
+    daemon, _, speaker, sessions, _ = make_daemon(foreground=None)
+    sid = "11111111-1111-4111-8111-111111111111"
+    claude = sessions.bind_source("claude", sid, cwd="/x/repo")
+    sessions.focus(claude)
+    daemon.handle_message({"type": "stop_all"})
+    daemon.handle_message({"type": "session_start", "agent": "codex", "session": sid,
+                           "cwd": "/x/repo"})
+    codex = "codex:" + sid
+    assert daemon._stream(codex).announce_deferred
+    assert not any("Codex" in text for text in _spoken(daemon))
+    sessions.focus(codex)
+    daemon.handle_message({"type": "stop_session"})
+    for _ in range(4):
+        daemon._speak_loop_once()
+    assert "2, Codex repo." in speaker.spoken
+    assert not daemon._stream(codex).stopped

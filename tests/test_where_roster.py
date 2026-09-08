@@ -119,3 +119,25 @@ def test_announce_unknown_folder_says_another_session(monkeypatch):
     daemon, queue, speaker, sessions, _ = make_daemon(foreground=None)
     daemon.handle_message(_msg(MsgType.SESSION_START, "s1"))
     assert stream_queue(daemon, "s1").pop_next().text == "1, Another session."
+
+
+def test_mixed_source_where_map_names_known_harnesses_without_renumbering():
+    daemon, _, speaker, sessions, _ = make_daemon(foreground=None)
+    sid = "11111111-1111-4111-8111-111111111111"
+    claude = sessions.bind_source("claude", sid, cwd="/x/repo")
+    sessions.focus(claude)
+    codex = sessions.bind_source("codex", sid, cwd="/x/repo")
+    sessions.register("legacy", cwd="/x/archive")
+    daemon.history.record(codex, "prose", "Done.")
+    daemon.history.record("legacy", "prose", "Old.")
+    daemon.handle_message(_msg(MsgType.WHERE_AM_I, ""))
+    daemon._speak_loop_once()
+    assert speaker.spoken == [
+        "Voice and keyboard: Claude repo 1, playing. Also: 2 Codex repo, 1 unheard. 3 archive, 1 unheard."
+    ]
+    assert [sessions.folder(s) for s in (claude, codex, "legacy")] == ["repo", "repo", "archive"]
+    assert [sessions.number(s) for s in (claude, codex, "legacy")] == [1, 2, 3]
+    sessions.unregister(codex)
+    daemon.handle_message(_msg(MsgType.WHERE_AM_I, ""))
+    daemon._speak_loop_once()
+    assert speaker.spoken[-1] == "Voice and keyboard: repo 1, playing. Also: 3 archive, 1 unheard."

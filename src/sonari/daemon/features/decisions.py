@@ -222,7 +222,8 @@ def on_answer_permission(ctx, msg):
             return None
         other = next(iter(host._pending_decisions), None)
         if other is not None:
-            label = spearcon_label(host.sessions.folder(other) or "") or "another session"
+            label = spearcon_label(host.sessions.folder(other) or "",
+                                   source_name=host.sessions.source_name(other)) or "another session"
             word = MISDIRECT_ROUTE_WORD.format(label)
         else:
             word = MISDIRECT_EMPTY_WORD

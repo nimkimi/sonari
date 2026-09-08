@@ -53,7 +53,8 @@ def on_catch_up(ctx, msg):
         return None
     st = host._stream(target)
     entries, aged_out = host.history.unheard_from_frontier(target, st.frontier)
-    folder = sessions.folder(target)
+    folder = sessions.label(target)
+    source = sessions.source(target)
     dest = _cue_dest(host, target)
     if not entries:
         host._enqueue(dest, "prose", "Nothing to catch up.", False,
@@ -86,11 +87,12 @@ def on_catch_up(ctx, msg):
     # `ack_id` lets on_catchup_result land the render RIGHT AFTER the still-queued
     # ack (never ahead of it), so the ground-truth magnitude always speaks first.
     host._catchup = {"id": request_id, "target": target, "folder": folder,
+                     "source": source,
                      "slice_end": (last.msg_id, last.seq),
                      "digest": build_digest(entries), "cancel": cancel,
                      "phase": "preparing", "render_id": None, "ended": False,
                      "ack_id": ack_id}
-    summarizer = host._summarizer()
+    summarizer = host._summarizer(target, source=source)
     if summarizer is None:                          # no adapter -> straight to the floor
         from sonari.summarizer import SummarizeResult
         host._catchup_inbox.put(_result_msg(request_id, SummarizeResult.failed("unavailable")))

@@ -72,3 +72,18 @@ def test_loop_plays_spearcon_then_sentence_unprefixed():
     daemon._speak_loop_once()
     assert speaker.audio_paths == ["/sp/fg.aiff", None]
     assert speaker.spoken[-1].startswith("Pick one.")  # no spliced folder prefix
+
+
+def test_mixed_source_decision_callsign_does_not_reuse_same_folder_audio():
+    daemon, _, speaker, sessions, _ = make_daemon(foreground=None)
+    sid = "11111111-1111-4111-8111-111111111111"
+    sessions.bind_source("claude", sid, cwd="/x/repo")
+    codex = sessions.bind_source("codex", sid, cwd="/x/repo")
+    sessions.focus(codex)
+    daemon._spearcons.available["repo"] = "/sp/ambiguous.aiff"
+    daemon._spearcons.available["Codex repo"] = "/sp/codex.aiff"
+    daemon.handle_message(_msg("choice", sid, agent="codex", questions=[
+        {"question": "Pick one.", "options": [{"label": "A"}]}]))
+    daemon._speak_loop_once()
+    assert speaker.audio_paths == ["/sp/codex.aiff", None]
+    assert speaker.spoken[-1].startswith("Pick one.")

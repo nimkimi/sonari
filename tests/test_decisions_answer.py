@@ -221,3 +221,20 @@ def test_replacement_before_waiter_capture_never_shares_the_new_answer(
         for thread in (old, new):
             if thread.ident is not None:
                 thread.join(5.0)
+
+
+def test_mixed_source_permission_redirection_names_actual_asker():
+    daemon, _, speaker, sessions, _ = make_daemon(foreground=None)
+    sid = "11111111-1111-4111-8111-111111111111"
+    claude = sessions.bind_source("claude", sid, cwd="/x/repo")
+    codex = sessions.bind_source("codex", sid, cwd="/x/repo")
+    sessions.focus(claude)
+    with daemon._state.transaction():
+        daemon.handle_message({"type": MsgType.PERMISSION_REQUEST, "agent": "codex",
+                               "session": sid, "tool": "Bash", "summary": "Deploy?"})
+    pending = daemon._pending_decisions[codex]
+    _dispatch(daemon, {"type": MsgType.ANSWER_PERMISSION, "behavior": "allow"})
+    daemon._speak_loop_once()
+    assert any("Codex repo" in text for text in speaker.spoken)
+    assert pending["behavior"] is None and not pending["event"].is_set()
+    assert "error_misdirected" in speaker.earcons

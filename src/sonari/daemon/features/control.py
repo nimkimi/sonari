@@ -15,7 +15,7 @@ def _numbered(host, session):
     """'{folder} {n}' — the spoken name+number for a session ('another session'
     fallback, §7; the number is omitted only if the session is somehow
     unregistered)."""
-    folder = host.sessions.folder(session) or "another session"
+    folder = host.sessions.label(session) or "another session"
     n = host.sessions.number(session)
     return "{0} {1}".format(folder, n) if n is not None else folder
 
@@ -144,7 +144,7 @@ def _also_clause(host, exclude=()):
                 quiet += 1
             continue
         entry = "{0} {1}{2}{3}".format(sessions.number(s),
-                                       sessions.folder(s) or "another session",
+                                       sessions.label(s) or "another session",
                                        _LIVENESS_MARKS.get(lv, ""),
                                        clauses)
         if clauses.startswith(", decision"):

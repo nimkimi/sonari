@@ -17,7 +17,9 @@ class FakeSpearconCache:
         self.cleaned = None
         self.voices: list = []            # set_voice() calls, in order (SET_VOICE repoint, Task D)
 
-    def get(self, label):
+    def get(self, label, *, source_name=None):
+        if source_name:
+            label = "{0} {1}".format(source_name, label)
         self.requested.append(label)
         hit = self.available.get(label)
         if hit is None:
@@ -27,8 +29,10 @@ class FakeSpearconCache:
     def generate(self, label):
         self.generated.append(label)
 
-    def pregenerate(self, labels):
-        self.pregenerated.extend(labels)
+    def pregenerate(self, labels, *, source_name=None):
+        self.pregenerated.extend(
+            "{0} {1}".format(source_name, label) if source_name else label
+            for label in labels)
 
     def cleanup(self, max_files=256):
         self.cleaned = max_files
