@@ -538,3 +538,14 @@ focused cluster (including pending additive mutation pins) passes 337 cases in
 1.97 seconds, fresh HOME/CODEX_HOME empty. Exact red/green evidence lives in
 `/private/tmp/sonari-coordinator-mutation-loop/test-9bw0vjnh` and `test-dkj88fpo`.
 Additional mutation coverage and independent delta review remain pending.
+
+### Existing decision-owner isolation correction
+
+`test_jump_decision_crossed_with_folder_enqueues_folder_cue` now injects the existing
+RecordingRaiseService, matching the neighboring raise-target test. Root reproduced
+an asynchronous real RaiseService failure that inserted a fallback cue ahead of the
+folder cue. Tamper audit: exactly one dependency-injection line added to one existing
+test; every pre-existing assertion remains byte-for-byte unchanged. Both owning
+folder-cue and raise-target cases pass, fresh HOME/CODEX_HOME empty. Evidence:
+`/private/tmp/sonari-coordinator-mutation-loop/test-b75eeh6f` (see run result for the
+actual focused invocation; the parent retains the failed baseline log separately).

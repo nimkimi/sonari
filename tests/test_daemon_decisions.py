@@ -221,6 +221,7 @@ def test_jump_decision_crossed_with_folder_enqueues_folder_cue(monkeypatch):
     from sonari.sessions import Identity
     from tests.daemon_helpers import stream_queue
     daemon, queue, speaker, sessions, _ = make_daemon(foreground="A")
+    daemon.raise_service = RecordingRaiseService(will=True)
     sessions.register("B", cwd="/x/bravo")
     sessions.set_identity("B", Identity(term_program="Apple_Terminal", tty="/dev/ttys10"))
     sessions.set_os_focus(term_program="Apple_Terminal", tty="/dev/ttys10")
