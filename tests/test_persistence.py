@@ -691,6 +691,7 @@ def test_source_v2_bad_roster_field_does_not_partially_restore(field, value):
 
 
 @pytest.mark.parametrize('agent, expected', [
+    # red-probe: characterization — legacy fallback predates routing; exact mutant 29 fails it.
     (None, 'One session has unheard output. Another session is muted.'),
     ('codex', 'One session has unheard output. Codex another session is muted.'),
 ])

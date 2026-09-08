@@ -420,3 +420,27 @@ independent review, final full suite, base red probe and diff-scoped mutation ga
 *This map reflects the audit's projected merge state, not a committed tree, at the time it was
 written. Regenerate the file-count/test-count header and the mutation table whenever the
 underlying branches change materially.*
+
+### 2026-09-08 routing mutation gap closeout
+
+Existing owners extended only: `test_decisions_answer.py`, `test_persistence.py`,
+and `test_summarizer.py`. Three added test functions collect five cases; no existing
+functions or assertions changed or were deleted. Production source is unchanged.
+The audible permission/restore cases distinguish missing-folder legacy fallback
+from known Codex source labels; the summarizer case preserves a captured unknown
+provenance snapshot after live Claude identity adoption.
+
+Exact replay closes remaining IDs **12, 14, 27, 29, 44, 46**. ID **60** is equivalent:
+changing the explicit off comparison cannot enter the subsequent claude/auto branch;
+off and the mutant's sentinel both return None without probing or spawning. With
+root's earlier expanded-owner kills, the original 64-mutant scope is **63 killed,
+1 justified equivalent**. No new tests were manufactured to kill the equivalent.
+
+Fresh verification: changed owners 91 passed; measured expanded 20-owner list
+408 passed; source identity owners 161 passed (159 prior + two new persistence
+cases). Original `b02554b` probe: three new-feature cases fail; the two legacy
+fallback cases pass and are explicitly marked `red-probe: characterization`.
+Their exact mutant failures supply the depth proof. Every test run used a fresh
+disposable HOME, empty inspected residue, disabled/cleared bytecode and inert
+backends. Per-ID evidence and limitations are in
+`docs/superpowers/reviews/2026-09-08-routing-mutation-gap-closeout.md`.

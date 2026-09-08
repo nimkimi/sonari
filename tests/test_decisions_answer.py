@@ -241,6 +241,7 @@ def test_mixed_source_permission_redirection_names_actual_asker():
 
 
 @pytest.mark.parametrize('agent, expected', [
+    # red-probe: characterization — legacy fallback predates routing; exact mutants 12/14 fail it.
     (None, 'No ask here — another session is asking.'),
     ('codex', 'No ask here — Codex another session is asking.'),
 ])
