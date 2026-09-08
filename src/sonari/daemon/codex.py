@@ -45,6 +45,8 @@ class Attachment:
     active: bool = True
     question: str | None = None
     status: str | None = None
+    session_model_pending: bool = False
+    session_model_turn_id: str | None = None
 
 
 @dataclass
@@ -254,6 +256,9 @@ class CodexCoordinator:
             # current mapper turn so a later unrelated file read cannot undo it.
             mapper.record({'type': 'turn_context', 'payload': {
                 'turn_id': current, 'model': model}})
+        if model is not None and current is None:
+            staged = replace(staged, session_model_pending=True,
+                             session_model_turn_id=payload.get('turn_id') if _uuid(payload.get('turn_id')) else None)
         staged = replace(staged, mapper=mapper)
         events = _prepared(events)
         with host._state.transaction():
@@ -304,15 +309,17 @@ class CodexCoordinator:
         return msg
 
     def _seed_metadata(self, attachment, mapper, turn):
-        # Preserve a hook observation only for its matching turn (or the first
-        # turn after SessionStart without an ID). A replacement file may contain
-        # a newer turn whose own metadata supersedes the previous turn's model.
+        # Pending hook provenance belongs to this exact attachment. Replacement
+        # files start without it; a supplied native turn ID also has to match.
         with self.host._lock:
             model = self.host.sessions.source(attachment.key).model
         for record in attachment.reader.metadata:
             if record['payload'].get('turn_id') == turn:
                 mapper.record(record)
-        if attachment.mapper.current_turn_id in (None, turn) and _string(model):
+        same_turn = attachment.mapper.current_turn_id == turn
+        pending = (attachment.session_model_pending and
+                   attachment.session_model_turn_id in (None, turn))
+        if (same_turn or pending) and _string(model):
             mapper.record({'type': 'turn_context', 'payload': {
                 'turn_id': turn, 'model': model}})
 
@@ -464,7 +471,9 @@ class CodexCoordinator:
         source = (replace(record.source, model=observed_model)
                   if _string(observed_model) else record.source)
         bindings = {native: ordinal for native, ordinal in bindings.items() if native in recent or ordinal in retained}
-        accepted = replace(attachment, bindings=bindings, question=question)
+        accepted = replace(attachment, bindings=bindings, question=question,
+            session_model_pending=attachment.session_model_pending and state['current_turn_id'] is None,
+            session_model_turn_id=attachment.session_model_turn_id if state['current_turn_id'] is None else None)
         # Publication is assignment-only, under the host transaction.
         for name in ('_entries', '_msg_id', '_message_serial', '_group_seq', '_turn_id'):
             target = getattr(host.history, name)
@@ -534,7 +543,9 @@ class CodexCoordinator:
 
     def snapshot(self):
         return {key: dict(reader=a.reader.to_state(), mapper=a.mapper.to_state(),
-                          bindings=dict(a.bindings), codex_home=a.codex_home)
+                          bindings=dict(a.bindings), codex_home=a.codex_home,
+                          session_model_pending=a.session_model_pending,
+                          session_model_turn_id=a.session_model_turn_id)
                 for key, a in self._attachments.items()}
 
     @staticmethod
@@ -554,7 +565,14 @@ class CodexCoordinator:
             home = value['codex_home']
             if not isinstance(home, str) or not os.path.isabs(home):
                 raise ValueError('invalid Codex home')
-            result[key] = Attachment(key, reader, mapper, dict(bindings), home, active=False)
+            pending = value.get('session_model_pending', False)
+            pending_turn = value.get('session_model_turn_id')
+            if (type(pending) is not bool or
+                    pending and (mapper.current_turn_id is not None or not _string(source.model)) or
+                    pending_turn is not None and (not pending or not _uuid(pending_turn))):
+                raise ValueError('invalid pending model provenance')
+            result[key] = Attachment(key, reader, mapper, dict(bindings), home, active=False,
+                                    session_model_pending=pending, session_model_turn_id=pending_turn)
         return result
 
     def remove_session(self, key):

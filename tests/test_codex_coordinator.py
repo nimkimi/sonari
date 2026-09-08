@@ -640,3 +640,55 @@ def test_new_attachment_bootstrap_model_replaces_previous_turn_model(daemon, tmp
     replacement.replace(p)
     assert daemon.codex.submit_hook(hook(p, turn=TURN2)) == {'ok': True}
     assert daemon.sessions.source(KEY).model == daemon.codex.source_context(KEY).model == 'current-turn-model'
+
+
+@pytest.mark.parametrize('previous_turn', [False, True])
+@pytest.mark.parametrize('replacement', [False, True])
+@pytest.mark.parametrize('hook_model', [None, 'latest-hook-model'])
+def test_model_precedence_tracks_attachment_and_turn_provenance(daemon, tmp_path, previous_turn, replacement, hook_model):
+    p = rollout(tmp_path)
+    message = hook(p, 'UserPromptSubmit' if previous_turn else 'SessionStart', model='previous-model')
+    if not previous_turn:
+        message['payload'].pop('turn_id')
+    assert daemon.codex.submit_hook(message) == {'ok': True}
+    if replacement:
+        folder = tmp_path / 'replacement'; folder.mkdir()
+        fresh = rollout(folder)
+    else:
+        fresh = p
+    append(fresh, line(started(TURN2)) + line({'type': 'turn_context', 'payload': {
+        'turn_id': TURN2, 'model': 'new-turn-model'}}))
+    if replacement:
+        fresh.replace(p)
+    assert daemon.codex.submit_hook(hook(p, turn=TURN2, model=hook_model)) == {'ok': True}
+    assert daemon.sessions.source(KEY).model == daemon.codex.source_context(KEY).model == (hook_model or 'new-turn-model')
+
+
+def test_pending_sessionstart_model_is_bound_to_its_supplied_turn(daemon, tmp_path):
+    p = rollout(tmp_path)
+    append(p, line(started(TURN2)) + line({'type': 'turn_context', 'payload': {
+        'turn_id': TURN2, 'model': 'new-turn-model'}}))
+    assert daemon.codex.submit_hook(hook(p, 'SessionStart', model='other-turn-model')) == {'ok': True}
+    assert daemon.codex.submit_hook(hook(p, turn=TURN2)) == {'ok': True}
+    assert daemon.sessions.source(KEY).model == daemon.codex.source_context(KEY).model == 'new-turn-model'
+
+
+def test_timed_out_sessionstart_cannot_publish_pending_model_provenance(daemon, tmp_path, monkeypatch):
+    from sonari.daemon.codex_reader import RolloutReader
+    p = rollout(tmp_path)
+    entered, release = threading.Event(), threading.Event()
+    original = RolloutReader.read
+    def paused(self, limit=None):
+        entered.set(); release.wait(2)
+        return original(self, limit)
+    monkeypatch.setattr(RolloutReader, 'read', paused)
+    replies = []
+    message = hook(p, 'SessionStart', model='late-model'); message['payload'].pop('turn_id')
+    waiter = threading.Thread(target=lambda: replies.append(daemon.codex.submit_hook(message, timeout_s=.05)))
+    waiter.start(); assert entered.wait(1)
+    waiter.join(.3)
+    release.set(); waiter.join(2)
+    daemon.codex.stop(); daemon.codex.join()
+    assert replies == [{'ok': False}]
+    assert daemon.codex.snapshot() == {}
+    assert daemon.sessions.source(KEY).model is None

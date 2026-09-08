@@ -549,3 +549,26 @@ test; every pre-existing assertion remains byte-for-byte unchanged. Both owning
 folder-cue and raise-target cases pass, fresh HOME/CODEX_HOME empty. Evidence:
 `/private/tmp/sonari-coordinator-mutation-loop/test-b75eeh6f` (see run result for the
 actual focused invocation; the parent retains the failed baseline log separately).
+
+### Codex coordinator — pending hook model provenance
+
+The independent follow-up found that a turnless SessionStart model still carried
+across file replacement. The coordinator owner adds a same/replaced attachment ×
+prior open/turnless × omitted/explicit new hook model matrix, a supplied-turn
+mismatch case, and a timed-out SessionStart case. The persistence owner tests
+same-attachment pending carry after inactive restore, conservative old-snapshot
+handling when provenance fields are absent, clearing on turn start, and malformed
+provenance rejection before whole-state adoption. No old assertions changed.
+
+Attachment snapshots add `session_model_pending` (boolean, defaults false on old
+snapshots) and `session_model_turn_id` (optional valid UUID). Neither duplicates
+the canonical model: it remains in immutable SessionSource. These fields survive
+same-attachment restore, clear once a turn opens, and reset on file replacement.
+A supplied usable turn ID must match; missing/unusable SessionStart IDs retain the
+existing turnless lifecycle behavior. Failed/timed-out capture cannot publish them.
+
+Focused pre-fix provenance probe: 7 failed / 8 passed (`test-sxfhf6gr`). Post-fix
+owner cluster, including pending mutation pins: 356 passed / 4.08s (`test-ceghnj3l`).
+Both fresh HOME/CODEX_HOME residues empty under bytecode-disabled execution;
+evidence root `/private/tmp/sonari-coordinator-mutation-loop`. Parent owns renewed
+independent review and the added source-field/lifecycle delta mutation coverage.

@@ -793,3 +793,55 @@ def test_native_observed_model_restores_inactive_and_coherent(tmp_path, turn_con
     finally:
         src.codex.stop(); src.codex.join()
         dst.codex.stop(); dst.codex.join()
+
+
+@pytest.mark.parametrize('old_snapshot', [False, True])
+def test_pending_session_model_restore_requires_same_attachment_provenance(tmp_path, old_snapshot):
+    from daemon_helpers import make_daemon
+    from test_codex_coordinator import KEY, hook, started
+    from test_codex_reader import TURN, rollout, append, line
+    src, *_ = make_daemon(foreground=None)
+    dst, *_ = make_daemon(foreground=None)
+    try:
+        p = rollout(tmp_path)
+        append(p, line(started()) + line({'type': 'turn_context', 'payload': {
+            'turn_id': TURN, 'model': 'bootstrap-model'}}))
+        message = hook(p, 'SessionStart', model='newer-hook-model'); message['payload'].pop('turn_id')
+        src.codex.submit_hook(message)
+        src.codex.stop(); src.codex.join()
+        state = src._snapshot_state()
+        if old_snapshot:
+            state['codex_attachments'][KEY].pop('session_model_pending', None)
+            state['codex_attachments'][KEY].pop('session_model_turn_id', None)
+        src._store.save(state); dst._restore_state()
+        assert dst.sessions.is_provisional(KEY)
+        assert dst.codex.source_context(KEY).model == 'newer-hook-model'
+        assert dst.codex.submit_hook(hook(p)) == {'ok': True}
+        expected = 'bootstrap-model' if old_snapshot else 'newer-hook-model'
+        assert dst.sessions.source(KEY).model == dst.codex.source_context(KEY).model == expected
+        assert dst.codex.snapshot()[KEY]['session_model_pending'] is False
+        assert dst.codex.snapshot()[KEY]['session_model_turn_id'] is None
+    finally:
+        src.codex.stop(); src.codex.join()
+        dst.codex.stop(); dst.codex.join()
+
+
+@pytest.mark.parametrize('pending,turn', [('true', None), (True, 'invalid'), (False, '22222222-2222-4222-8222-222222222222')])
+def test_invalid_pending_model_provenance_rejects_entire_restore(tmp_path, pending, turn):
+    from daemon_helpers import make_daemon
+    from test_codex_coordinator import KEY, hook
+    from test_codex_reader import rollout
+    src, *_ = make_daemon(foreground=None)
+    dst, *_ = make_daemon(foreground=None)
+    try:
+        p = rollout(tmp_path)
+        src.codex.submit_hook(hook(p, 'SessionStart', model='observed-model'))
+        src.codex.stop(); src.codex.join()
+        state = src._snapshot_state()
+        state['codex_attachments'][KEY].update(session_model_pending=pending, session_model_turn_id=turn)
+        src._store.save(state); dst._restore_state()
+        assert dst.sessions.session_ids() == []
+        assert dst.codex.snapshot() == {}
+    finally:
+        src.codex.stop(); src.codex.join()
+        dst.codex.stop(); dst.codex.join()
