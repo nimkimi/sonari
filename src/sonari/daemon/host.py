@@ -12,6 +12,7 @@ from sonari.protocol import MsgType
 from sonari.queue import SpeechItem
 from sonari.cues import CUES
 from sonari.session_stream import SessionStream
+from sonari.sessions import SessionManager
 from sonari.paths import LOCK_PATH, ensure_sonari_dir, SPEAK_FAIL_MEMO_PATH
 from sonari.platform import transport
 from sonari.daemon.state import SessionState
@@ -21,6 +22,14 @@ from sonari.daemon.server import Server
 from sonari.daemon.limits import RATE_MIN, RATE_MAX, MINQUEUE_MIN, MINQUEUE_MAX
 from sonari.daemon.persistence import StateStore, PersistenceWriter, STATE_VERSION
 from sonari.daemon.keepalive import KeepAliveManager
+
+# Only native session-authored events use explicit harness binding. Internal
+# controls already carry internal targets and must never be reinterpreted.
+_SOURCE_MESSAGES = frozenset((
+    MsgType.PROSE, MsgType.CHOICE, MsgType.PLAN, MsgType.TOOL, MsgType.PERMISSION,
+    MsgType.EARCON, MsgType.FLUSH, MsgType.SESSION_START, MsgType.SESSION_END,
+    MsgType.SET_FOREGROUND, MsgType.PERMISSION_REQUEST,
+))
 
 PERMISSION_WAIT_TIMEOUT = 120.0   # daemon's own wait; MUST be < the hook's client send timeout (130s)
 # D7a (§4) spontaneous-failure words — the tone is the instant part, the word is
@@ -972,7 +981,38 @@ class SpeechDaemon:
                               control_cue=True,
                               at_front=self._sanction_dead_read(ws, whole=False))
 
+    def _normalize_source(self, msg):
+        if msg.get("type") not in _SOURCE_MESSAGES:
+            return msg
+        if "agent" not in msg:
+            key = msg.get("session")
+            if isinstance(key, str):
+                source = self.sessions.source(key)
+                if source.agent is not None and key != source.native_session_id:
+                    raise ValueError("typed namespace requires explicit source metadata")
+            return msg
+        native = msg.get("session")
+        if not isinstance(native, str):
+            raise ValueError("native session id must be a UUID string")
+        namespace = str(msg["agent"]) + ":" + native
+        # O(1) membership in the existing authoritative history/stream maps.
+        # An orphan arbitrary legacy key cannot be silently claimed as a new
+        # typed namespace any more than an unbound roster record can.
+        if (self.sessions.source(namespace).agent is None
+                and (namespace in self.history._entries or namespace in self._streams)):
+            raise ValueError("session namespace contains an unbound legacy pile")
+        key = self.sessions.bind_source(
+            msg["agent"], native, cwd=msg.get("cwd"), model=msg.get("model"),
+            legacy_exists=(native in self.history._entries or native in self._streams))
+        return dict(msg, session=key)
+
     def handle_message(self, msg):
+        try:
+            msg = self._normalize_source(msg)
+        except ValueError:
+            # Reject before binding context, lifting quarantine or marking dirty.
+            # A blocking hook gets an immediate terminal fallback.
+            return {"decision": None} if msg.get("type") == MsgType.PERMISSION_REQUEST else None
         self._ctx.bind(msg)
         # D3 spec §2-R1: any inbound message whose session field names a
         # quarantined session clears it — a session whose hook is talking to
@@ -1895,12 +1935,8 @@ class SpeechDaemon:
                 st.load_state(sd)                      # may raise: sd isn't a dict
                 new_streams[sid] = st
 
-            for sid, sd in roster.items():
-                if not isinstance(sd, dict):
-                    # sessions.load_state() does sd.get(...); pre-validate here so
-                    # Phase 2's call is guaranteed throw-free.
-                    raise ValueError(
-                        "restore: non-dict roster entry for {0!r}".format(sid))
+            new_sessions = SessionManager(background_policy=self.sessions.background_policy)
+            new_sessions.load_state(roster)            # all roster/source validation is Phase 1
 
             next_id = data.get("next_id", 0)
             if not isinstance(next_id, int):
@@ -1908,9 +1944,9 @@ class SpeechDaemon:
 
             # ---- PHASE 2: commit. Pure assignment / dict-update only — nothing
             # below this line may raise (Phase 1 already validated everything). ----
+            self.sessions.adopt_restored(new_sessions)
             self.history = new_history
             self._state._streams.update(new_streams)
-            self.sessions.load_state(roster)           # pre-validated: can't raise
             self._state._next_id = next_id
         except Exception:  # noqa: BLE001 - fail-open to EMPTY (§8), never partial
             # A swallowed restore fault loses the whole pile silently on the exact

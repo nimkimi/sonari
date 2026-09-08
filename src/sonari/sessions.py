@@ -1,8 +1,34 @@
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass, field
+from uuid import UUID
 
 from sonari import ttyutil
+
+
+@dataclass(frozen=True)
+class SessionSource:
+    """Explicit harness binding; legacy_history describes earlier unknown provenance."""
+    agent: str | None = None
+    native_session_id: str | None = None
+    legacy_history: bool = True
+    model: str | None = None
+
+
+@dataclass
+class SessionRecord:
+    folder: str | None = None
+    source: SessionSource = field(default_factory=SessionSource)
+
+
+def _validate_source(agent, native_session_id, model) -> None:
+    if agent not in ("claude", "codex"):
+        raise ValueError("unrecognized session agent")
+    if not isinstance(native_session_id, str):
+        raise ValueError("native session id must be a UUID string")
+    UUID(native_session_id)
+    if model is not None and not isinstance(model, str):
+        raise ValueError("session model must be a string or null")
 
 
 @dataclass
@@ -36,9 +62,9 @@ def _bare_iterm_guid(s: str) -> str:
 class SessionManager:
     def __init__(self, background_policy: str = "earcon_only") -> None:
         self.background_policy = background_policy
-        # session id -> cwd basename (or None). Insertion-ordered (dict) so a future
+        # internal session key -> record. Insertion-ordered (dict) so a future
         # list/cycle is stable; membership/`in`/len behave like the old set.
-        self._sessions: "dict[str, str | None]" = {}
+        self._sessions: dict[str, SessionRecord] = {}
         self._foreground: "str | None" = None
         self._speaker: "str | None" = None    # the VOICE owner (speak loop reads this).
         # SP1: kept == _foreground (deliberate setters move both). SP2's keep-going
@@ -80,10 +106,49 @@ class SessionManager:
     def _record(self, session: str, cwd) -> None:
         folder = _basename(cwd)
         if session not in self._sessions:
-            self._sessions[session] = folder
+            self._sessions[session] = SessionRecord(folder=folder)
         elif folder:                            # update only with a non-empty name
-            self._sessions[session] = folder
+            self._sessions[session].folder = folder
         self._assign_number(session)
+
+    def bind_source(self, agent, native_session_id, *, cwd=None, model=None,
+                    legacy_exists=False) -> str:
+        """Resolve an explicit native UUID without taking voice or terminal focus.
+
+        Candidate lookups are constant-time. Validate everything before _record:
+        a rejected namespace collision must not rename or register a legacy pile.
+        The daemon holds its transaction lock across resolution and dispatch.
+        """
+        _validate_source(agent, native_session_id, model)
+        namespace = agent + ":" + native_session_id
+        named = self._sessions.get(namespace)
+        raw = self._sessions.get(native_session_id)
+        if named is not None:
+            if (named.source.agent, named.source.native_session_id) != (agent, native_session_id):
+                raise ValueError("session namespace is occupied by another binding")
+            key = namespace
+        elif raw is not None and raw.source.agent in (None, agent):
+            if raw.source.agent is not None and raw.source.native_session_id != native_session_id:
+                raise ValueError("native session binding cannot change")
+            key = native_session_id
+        elif raw is not None or (agent == "codex" and not legacy_exists):
+            key = namespace
+        else:
+            key = native_session_id
+        previous = self._sessions.get(key)
+        source = SessionSource(
+            agent=agent, native_session_id=native_session_id,
+            legacy_history=(previous.source.legacy_history if previous is not None
+                            else bool(legacy_exists and key == native_session_id)),
+            model=model or (previous.source.model if previous is not None else None),
+        )
+        self._record(key, cwd)
+        self._sessions[key].source = source
+        return key
+
+    def source(self, session: str) -> SessionSource:
+        record = self._sessions.get(session)
+        return record.source if record is not None else SessionSource()
 
     def _assign_number(self, session: str) -> None:
         """Assign the lowest free number >= 1 once; stable until unregister."""
@@ -194,7 +259,8 @@ class SessionManager:
         return self.is_foreground(session)
 
     def folder(self, session: str) -> "str | None":
-        return self._sessions.get(session)
+        record = self._sessions.get(session)
+        return record.folder if record is not None else None
 
     def set_identity(self, session: str, identity: "Identity") -> None:
         """Store the terminal identity for *session*.
@@ -352,22 +418,62 @@ class SessionManager:
         return s if (s is not None and s in self._sessions) else None
 
     def to_state(self) -> dict:
-        """Serialize the durable roster: folder label + stable number per
-        session. Live pointers, identities, MRU, eviction are all transient
-        (§4.2). PURE."""
-        return {s: {"folder": self._sessions.get(s), "number": self._numbers.get(s)}
-                for s in self._sessions}
+        """Serialize durable records only; terminal identities and focus stay transient."""
+        return {s: {"folder": record.folder, "number": self._numbers.get(s),
+                    "source": asdict(record.source)}
+                for s, record in self._sessions.items()}
 
     def load_state(self, data) -> None:
-        """Rehydrate the roster and seed _provisional with every restored id
-        (§4.4). Numbers are restored so digit teleports stay stable across the
-        restart; a missing number is left unassigned (re-minted on demand). PURE."""
-        for s, sd in data.items():
-            self._sessions[s] = sd.get("folder")
-            num = sd.get("number")
-            if num is not None:
-                self._numbers[s] = num
-            self._provisional.add(s)
+        """Validate a roster before adoption; source-less v1 records stay unknown."""
+        records = {}
+        numbers = {}
+        bindings = set()
+        for key, row in data.items():
+            if not isinstance(key, str) or not isinstance(row, dict):
+                raise ValueError("invalid session roster entry")
+            folder, number = row.get("folder"), row.get("number")
+            if folder is not None and not isinstance(folder, str):
+                raise ValueError("session folder must be a string or null")
+            if number is not None and (type(number) is not int or number < 1):
+                raise ValueError("session number must be a positive integer")
+            value = row.get("source", {})
+            if not isinstance(value, dict):
+                raise ValueError("invalid session source")
+            source = SessionSource(
+                agent=value.get("agent"), native_session_id=value.get("native_session_id"),
+                legacy_history=value.get("legacy_history", True), model=value.get("model"))
+            if type(source.legacy_history) is not bool:
+                raise ValueError("legacy_history must be boolean")
+            if source.model is not None and not isinstance(source.model, str):
+                raise ValueError("session model must be a string or null")
+            if source.agent is None:
+                if source.native_session_id is not None or not source.legacy_history:
+                    raise ValueError("unknown source has contradictory provenance")
+            else:
+                _validate_source(source.agent, source.native_session_id, source.model)
+                if key not in (source.native_session_id,
+                               source.agent + ":" + source.native_session_id):
+                    raise ValueError("source binding does not match session key")
+                binding = (source.agent, source.native_session_id)
+                if binding in bindings:
+                    raise ValueError("duplicate source binding")
+                bindings.add(binding)
+            records[key] = SessionRecord(folder=folder, source=source)
+            if number is not None:
+                numbers[key] = number
+        self._sessions.update(records)
+        self._numbers.update(numbers)
+        self._provisional.update(records)
+
+    def adopt_restored(self, validated_manager) -> None:
+        """Commit an already validated roster, retaining this injected manager's identity.
+
+        No parsing or I/O may happen here: host restoration has passed Phase 1.
+        Configuration, live focus and terminal identity maps remain untouched.
+        """
+        self._sessions.update(validated_manager._sessions)
+        self._numbers.update(validated_manager._numbers)
+        self._provisional.update(validated_manager._provisional)
 
     def is_provisional(self, session: str) -> bool:
         """True for a restored-but-not-yet-reconfirmed session (§4.4). False for

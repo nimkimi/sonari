@@ -113,8 +113,8 @@ Mutation: **PENDING, not started** — scope resolved (30 files), no mutmut run 
 
 | File(s) | Tests | Tier | Src module(s) |
 |---|---|---|---|
-| `test_sessions.py` | 48 | U | `sessions.py` |
-| `test_persistence.py` | 37 | D/U | `daemon/persistence.py` |
+| `test_sessions.py` | 65 | U | `sessions.py` — terminal/focus semantics plus explicit source binding, legacy adoption and namespace isolation |
+| `test_persistence.py` | 53 | D/U | `daemon/persistence.py`, `sessions.py`, `daemon/host.py` — v1 migration, v2 source validation and atomic restore into the injected manager |
 | `test_atomicio.py` | 5 | U | `atomicio.py` |
 | `test_history.py` | 31 | U | `history.py` |
 | `test_paths.py` | 16 | U | `paths.py` |
@@ -352,6 +352,23 @@ Existing exact sentinel assertions gain a pending-object identity assertion; pri
 waiter calls pass the captured object. No prior behavioral assertion is removed.
 Independent review, full suite, red probe and mutation evidence are recorded in the
 permission identity review artifact when available.
+
+
+### 2026-09-08 explicit session source identity (Task 1)
+
+Existing sessions, persistence and dispatch owners extended; no parallel cluster.
+`test_daemon_dispatch.py` now drives typed Claude/Codex events through the existing
+chokepoint: same-native-ID history/stream/permission isolation, exact orphan adoption,
+all eleven native event types, invalid metadata before context/quarantine mutation,
+untyped legacy compatibility, typed namespace protection, lifecycle removal and the
+optional PING capability. Ordinary PING remains exactly `{"ok": true}`.
+
+TDD base evidence: first Codex foreground incorrectly used the raw UUID; Claude and
+Codex prose mixed in the same history; invalid metadata renamed a restored folder;
+v1 migration emitted version 1; capability-request PING omitted source support.
+All previous assertions remain unchanged; tests are additive. The implementation
+uses immutable source values and pure roster adoption after complete v2 validation.
+Full-suite/red/mutation gates are owned by the parent integration checkout.
 
 *This map reflects the audit's projected merge state, not a committed tree, at the time it was
 written. Regenerate the file-count/test-count header and the mutation table whenever the

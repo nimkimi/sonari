@@ -1,3 +1,5 @@
+import pytest
+
 from sonari.sessions import SessionManager, Identity
 
 
@@ -424,3 +426,109 @@ def test_set_speaker_moves_voice_only():
     assert sm.speaker() == "b"
     assert sm.foreground() == "a"      # set_speaker did NOT move the workspace
     assert sm.workspace() == "a"       # workspace tracks foreground (no OS focus)
+
+
+# Source identity owns a separate axis from terminal identity and focus.
+
+NATIVE_ID = "11111111-1111-4111-8111-111111111111"
+
+
+@pytest.mark.parametrize("agent,other", [("codex", "claude"), ("claude", "codex")])
+def test_source_exact_legacy_adoption_is_symmetric_and_collision_isolated(agent, other):
+    sm = SessionManager()
+    sm.register(NATIVE_ID, cwd="/work/original")
+    number = sm.number(NATIVE_ID)
+    assert sm.bind_source(agent, NATIVE_ID) == NATIVE_ID
+    adopted = sm.source(NATIVE_ID)
+    assert (adopted.agent, adopted.native_session_id, adopted.legacy_history) == (
+        agent, NATIVE_ID, True)
+    collision = sm.bind_source(other, NATIVE_ID, cwd="/work/other")
+    assert collision == other + ":" + NATIVE_ID
+    assert sm.source(collision).agent == other
+    assert sm.source(collision).legacy_history is False
+    assert sm.number(NATIVE_ID) == number
+    assert sm.number(collision) != number
+    assert sm.folder(NATIVE_ID) == "original"
+    assert sm.bind_source(other, NATIVE_ID) == collision
+    assert sm.source(NATIVE_ID) == adopted
+
+
+@pytest.mark.parametrize("agent,key", [("claude", NATIVE_ID), ("codex", "codex:" + NATIVE_ID)])
+def test_source_new_binding_records_without_claiming_voice_or_terminal(agent, key):
+    sm = SessionManager()
+    sm.set_foreground("active")
+    sm.set_identity("active", Identity(term_program="Apple_Terminal", tty="/dev/test"))
+    sm.set_os_focus(term_program="Apple_Terminal", tty="/dev/test")
+    assert sm.bind_source(agent, NATIVE_ID, cwd="/work/repo", model="first") == key
+    assert sm.folder(key) == "repo"
+    assert sm.source(key).legacy_history is False
+    assert sm.source(key).model == "first"
+    assert (sm.foreground(), sm.speaker(), sm.focused_session(), sm.mru()) == (
+        "active", "active", "active", ["active"])
+    assert sm.identity(key) is None
+
+
+def test_source_unknown_is_unknown_and_returned_values_cannot_mutate_binding():
+    from dataclasses import FrozenInstanceError
+    sm = SessionManager()
+    sm.register("legacy")
+    for key in ("missing", "legacy"):
+        value = sm.source(key)
+        assert (value.agent, value.native_session_id, value.legacy_history, value.model) == (
+            None, None, True, None)
+    key = sm.bind_source("codex", NATIVE_ID, model="supported")
+    before = sm.source(key)
+    with pytest.raises(FrozenInstanceError):
+        before.agent = "claude"
+    sm.bind_source("codex", NATIVE_ID, model="")
+    assert sm.source(key) == before
+    sm.bind_source("codex", NATIVE_ID, model="future-unsupported")
+    assert sm.source(key).model == "future-unsupported"
+    assert before.model == "supported"
+
+
+@pytest.mark.parametrize("agent", ["claude", "codex"])
+def test_source_orphan_history_adoption_keeps_raw_key(agent):
+    sm = SessionManager()
+    assert sm.bind_source(agent, NATIVE_ID, legacy_exists=True) == NATIVE_ID
+    assert sm.source(NATIVE_ID).legacy_history is True
+
+
+@pytest.mark.parametrize("agent,native,model", [
+    ("other", NATIVE_ID, None), (None, NATIVE_ID, None),
+    ("codex", "not-a-uuid", None), ("codex", None, None),
+    ("codex", 123, None), ("codex", NATIVE_ID, 42),
+])
+def test_source_rejects_bad_metadata_before_any_roster_mutation(agent, native, model):
+    sm = SessionManager()
+    sm.register(NATIVE_ID, cwd="/work/keep")
+    before = sm.to_state()
+    with pytest.raises(ValueError):
+        sm.bind_source(agent, native, cwd="/work/changed", model=model)
+    assert sm.to_state() == before
+
+
+@pytest.mark.parametrize("agent", ["claude", "codex"])
+def test_source_namespace_occupied_by_untyped_record_rejects_atomically(agent):
+    sm = SessionManager()
+    sm.register(agent + ":" + NATIVE_ID, cwd="/work/untyped")
+    before = sm.to_state()
+    with pytest.raises(ValueError):
+        sm.bind_source(agent, NATIVE_ID, cwd="/work/new")
+    assert sm.to_state() == before
+
+
+def test_source_namespaced_binding_wins_over_later_raw_legacy_record():
+    sm = SessionManager()
+    key = sm.bind_source("codex", NATIVE_ID)
+    sm.register(NATIVE_ID)
+    assert sm.bind_source("codex", NATIVE_ID) == key
+    assert sm.source(NATIVE_ID).agent is None
+
+
+def test_source_preserves_the_native_uuid_string():
+    sm = SessionManager()
+    native = "AAAAAAAA-AAAA-4AAA-8AAA-AAAAAAAAAAAA"
+    key = sm.bind_source("codex", native)
+    assert key == "codex:" + native
+    assert sm.source(key).native_session_id == native
