@@ -691,7 +691,7 @@ def test_source_v2_bad_roster_field_does_not_partially_restore(field, value):
 
 
 def test_codex_restore_inactive_atomic_cursor_history_and_backlog_activation(tmp_path):
-    from daemon_helpers import make_daemon
+    from tests.daemon_helpers import make_daemon
     from test_codex_coordinator import KEY, TURN2, hook, text_record, texts
     from test_codex_reader import rollout, append, line
     src, *_ = make_daemon(foreground=None)
@@ -725,7 +725,7 @@ def test_codex_restore_inactive_atomic_cursor_history_and_backlog_activation(tmp
 
 
 def test_codex_invalid_attachment_rejects_entire_restore_before_adoption(tmp_path):
-    from daemon_helpers import make_daemon
+    from tests.daemon_helpers import make_daemon
     from test_codex_coordinator import KEY, hook
     from test_codex_reader import rollout
     src, *_ = make_daemon(foreground=None)
@@ -746,7 +746,7 @@ def test_codex_invalid_attachment_rejects_entire_restore_before_adoption(tmp_pat
 
 
 def test_native_submit_delivers_deferred_restore_line_after_its_queue_clear(tmp_path):
-    from daemon_helpers import make_daemon
+    from tests.daemon_helpers import make_daemon
     from test_codex_coordinator import KEY, TURN2, hook, text_record
     from test_codex_reader import rollout, append, line
     daemon, *_ = make_daemon(foreground=None)
@@ -767,7 +767,7 @@ def test_native_submit_delivers_deferred_restore_line_after_its_queue_clear(tmp_
 
 @pytest.mark.parametrize('turn_context', [False, True])
 def test_native_observed_model_restores_inactive_and_coherent(tmp_path, turn_context):
-    from daemon_helpers import make_daemon
+    from tests.daemon_helpers import make_daemon
     from test_codex_coordinator import KEY, hook
     from test_codex_reader import TURN, rollout, append, line
     src, *_ = make_daemon(foreground=None)
@@ -797,7 +797,7 @@ def test_native_observed_model_restores_inactive_and_coherent(tmp_path, turn_con
 
 @pytest.mark.parametrize('old_snapshot', [False, True])
 def test_pending_session_model_restore_requires_same_attachment_provenance(tmp_path, old_snapshot):
-    from daemon_helpers import make_daemon
+    from tests.daemon_helpers import make_daemon
     from test_codex_coordinator import KEY, hook, started
     from test_codex_reader import TURN, rollout, append, line
     src, *_ = make_daemon(foreground=None)
@@ -828,7 +828,7 @@ def test_pending_session_model_restore_requires_same_attachment_provenance(tmp_p
 
 @pytest.mark.parametrize('pending,turn', [('true', None), (True, 'invalid'), (False, '22222222-2222-4222-8222-222222222222')])
 def test_invalid_pending_model_provenance_rejects_entire_restore(tmp_path, pending, turn):
-    from daemon_helpers import make_daemon
+    from tests.daemon_helpers import make_daemon
     from test_codex_coordinator import KEY, hook
     from test_codex_reader import rollout
     src, *_ = make_daemon(foreground=None)
