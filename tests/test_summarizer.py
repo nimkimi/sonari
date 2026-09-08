@@ -1,6 +1,8 @@
 import io
 import json
 
+from sonari.sessions import SessionSource
+
 from sonari.summarizer import (
     ClaudeCliSummarizer, SummarizeResult, select_summarizer, NARRATOR_PROMPT,
     _DISALLOWED_TOOLS, _INSTRUCTION,
@@ -166,9 +168,10 @@ def test_timeout_kills_group_and_returns_timeout(monkeypatch):
 
 def test_select_summarizer_off_auto_claude():
     assert select_summarizer({"summarizer": "off"}) is None
-    assert select_summarizer({"summarizer": "auto"}, which=lambda n: None) is None
+    assert select_summarizer({"summarizer": "auto"}, source=SessionSource(agent="claude"),
+                             which=lambda n: None) is None
     s = select_summarizer({"summarizer": "auto", "summary_model": "haiku"},
-                          which=lambda n: "/c")
+                          source=SessionSource(agent="claude"), which=lambda n: "/c")
     assert isinstance(s, ClaudeCliSummarizer)
 
 
@@ -176,7 +179,7 @@ def test_select_summarizer_explicit_claude_ignores_path_probe():
     # "claude" is an explicit owner choice: the adapter is wired even when the
     # binary is not currently on PATH (summarize() degrades to `unavailable`).
     s = select_summarizer({"summarizer": "claude", "summary_model": "haiku"},
-                          which=lambda n: None)
+                          source=SessionSource(agent="claude"), which=lambda n: None)
     assert isinstance(s, ClaudeCliSummarizer)
 
 
@@ -219,5 +222,27 @@ def test_select_summarizer_auto_uses_fallback_resolution(tmp_path, monkeypatch):
     fake.chmod(0o755)
     monkeypatch.setattr(m.shutil, "which", lambda n: None)
     monkeypatch.setattr(m, "_FALLBACK_DIRS", (str(tmp_path),))
-    s = m.select_summarizer({"summarizer": "auto", "summary_model": "haiku"})
+    s = m.select_summarizer({"summarizer": "auto", "summary_model": "haiku"},
+                            source=SessionSource(agent="claude"))
     assert isinstance(s, m.ClaudeCliSummarizer)
+
+
+def test_selector_never_routes_codex_or_unknown_to_claude():
+    for source in (None, SessionSource(), SessionSource(agent="codex", model="gpt-6-astra")):
+        for mode in ("auto", "claude", "off"):
+            fake = _FakePopen(_ok())
+            assert select_summarizer({"summarizer": mode}, source=source,
+                                     which=lambda n: "/c", popen=fake) is None
+            assert fake.calls == []
+
+
+def test_explicit_claude_uses_summary_model_and_preserves_off():
+    source = SessionSource(agent="claude", model="opus")
+    assert select_summarizer({"summarizer": "off"}, source=source,
+                             which=lambda n: "/c") is None
+    fake = _FakePopen(_ok())
+    summary = select_summarizer({"summarizer": "auto", "summary_model": "haiku"},
+                                source=source, which=lambda n: "/c", popen=fake)
+    assert summary.summarize("hello").is_ok
+    argv = fake.calls[0]["argv"]
+    assert argv[argv.index("--model") + 1] == "haiku"

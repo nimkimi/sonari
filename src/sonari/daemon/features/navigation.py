@@ -146,9 +146,9 @@ def on_nav(ctx, msg):
         # Enqueue AFTER _nav (its queue.clear() would drop an earlier enqueue); at_front
         # so it still plays first. names_session claims the session, suppressing the
         # auto folder-prefix on the following item (no double-announce) — mirrors on_jump_waiting.
-        folder = sessions.folder(target)
+        folder = sessions.label(target)
         if folder:
             ctx.host._enqueue(target, "prose", folder + ".", False,
-                              audio_path=ctx.host._spearcon_path(folder),
+                              audio_path=ctx.host._spearcon_path(sessions.folder(target), session=target),
                               control_cue=True, at_front=True, names_session=True)
     return None

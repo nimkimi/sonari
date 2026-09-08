@@ -149,7 +149,7 @@ def on_set_foreground(ctx, msg):
                 # re-fired on resume/clear/compact of a known id. Lands in the new
                 # session's own stream (voiced now if it took the voice, else heard
                 # when keep-going/jump reaches it). names_session: it names itself.
-                folder = ctx.host.sessions.folder(session)
+                folder = ctx.host.sessions.label(session)
                 # Digit-first (grammar v2 consistency sweep): every dial digit in
                 # the app now obeys ONE rule — a number right before a name is a
                 # teleport key. The announce was the lone folder-first holdout,
@@ -163,8 +163,9 @@ def on_set_foreground(ctx, msg):
         if ctx.host._spearcons is not None:
             # Pre-render spearcons for the known roster in the background (Popen,
             # non-blocking); skips already-cached labels. Never on the hot path.
-            ctx.host._spearcons.pregenerate(
-                [ctx.host.sessions.folder(s) for s in ctx.host.sessions.session_ids()])
+            ctx.host._spearcons.pregenerate_sources(
+                [(ctx.host.sessions.folder(sid), ctx.host.sessions.source_name(sid))
+                 for sid in ctx.host.sessions.session_ids()])
         st = ctx.host._streams.get(session)
         if st is not None and st.announce_resume:
             # SessionStart sends SET_FOREGROUND then SESSION_START (no FLUSH):

@@ -174,13 +174,14 @@ class ClaudeCliSummarizer:
             shutil.rmtree(cwd, ignore_errors=True)
 
 
-def select_summarizer(config, which=_default_which, popen=subprocess.Popen):
-    """Wire the configured adapter, or None (→ digest floor). `auto` uses the
-    Claude adapter iff `claude` is findable — PATH first, then the conventional
-    install dirs (the daemon's LaunchAgent env carries no user PATH); SP5 is a
-    global choice (per-session host routing arrives with SP6)."""
+def select_summarizer(config, *, source=None, which=_default_which, popen=subprocess.Popen):
+    """Select only the caught-up source's adapter; unknown sources use the digest.
+
+    A global Claude preference never authorizes sending another harness's
+    transcript to Claude. Codex connects here when its isolated adapter exists.
+    """
     mode = config.get("summarizer", "auto")
-    if mode == "off":
+    if mode == "off" or source is None or source.agent != "claude":
         return None
     if mode == "claude" or (mode == "auto" and which("claude")):
         return ClaudeCliSummarizer(popen=popen,

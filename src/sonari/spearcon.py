@@ -69,11 +69,15 @@ def _voice_is_available(voice: str, lister) -> bool:
         return False
 
 
-def spearcon_label(folder: str) -> str:
+def spearcon_label(folder: str, *, source_name=None) -> str:
     """The short, recognizable label a folder is spoken as in a spearcon: the first
     component on a hyphen/underscore/whitespace split, capped at 12 chars. Real folder
     names are hyphen/underscore-separated, so 'invoice-generator' -> 'invoice', not a
-    mid-word 'invoice-gene'. Empty/falsy -> ''. (Exact truncation is ear-tunable later.)"""
+    mid-word 'invoice-gene'. An explicit source prefix stays intact; it is never
+    inferred from folder text. Empty/falsy -> ''."""
+    if source_name:
+        short = spearcon_label(folder) or "another session"
+        return "{0} {1}".format(source_name, short)
     if not folder:
         return ""
     parts = re.split(r"[-_\s]+", str(folder).strip())
@@ -134,20 +138,20 @@ class SpearconCache:
         # which caches a wrong-voice file under the OLD key (delta review N-1).
         self._published = (voice, available, renderable)
 
-    def _key(self, label: str, voice) -> str:
-        short = spearcon_label(label)
+    def _key(self, label: str, voice, *, source_name=None) -> str:
+        short = spearcon_label(label, source_name=source_name)
         raw = "{0}|{1}|{2}".format(voice or "", self._rate, short)
         return hashlib.sha256(raw.encode("utf-8")).hexdigest()[:16]
 
-    def path_for(self, label: str, voice=_PUBLISHED) -> Path:
+    def path_for(self, label: str, voice=_PUBLISHED, *, source_name=None) -> Path:
         """The cache file *label* is keyed under for *voice* -- by default the
         currently published one. A caller already holding a snapshot passes its own
         voice, so the file it publishes is keyed under the voice it spoke with."""
         if voice is _PUBLISHED:
             voice = self._published[0]
-        return self._dir / (self._key(label, voice) + ".aiff")
+        return self._dir / (self._key(label, voice, source_name=source_name) + ".aiff")
 
-    def get(self, label: str) -> "str | None":
+    def get(self, label: str, *, source_name=None) -> "str | None":
         """Cached audio path if it EXISTS, else kick off background generation
         (non-blocking) and return None. Never blocks; never on the hot path.
         A Kokoro main voice makes the cache unrenderable (`say` cannot render
@@ -155,13 +159,13 @@ class SpearconCache:
         voice, _available, renderable = self._published    # ONE read (N-1)
         if not renderable:
             return None
-        p = self.path_for(label, voice)
+        p = self.path_for(label, voice, source_name=source_name)
         if p.exists():
             return str(p)
-        self.generate(label)
+        self.generate(label, source_name=source_name)
         return None
 
-    def generate(self, label):
+    def generate(self, label, *, source_name=None):
         """Spawn a non-blocking render of *label*'s short form. `say -o` writes a
         SIBLING temp file (<final>.<render-id>.part) and an atomic same-directory
         rename publishes it — one spawned shell so fire-and-forget is preserved,
@@ -174,12 +178,12 @@ class SpearconCache:
         # ONE read: the voice that keys the file is the voice it speaks with, even
         # if a SET_VOICE lands inside the mkdir below (delta review N-1).
         voice, available, renderable = self._published
-        short = spearcon_label(label)
+        short = spearcon_label(label, source_name=source_name)
         if not short or not renderable:
             return None
         try:
             self._dir.mkdir(parents=True, exist_ok=True)
-            p = self.path_for(label, voice)
+            p = self.path_for(label, voice, source_name=source_name)
             tmp = p.parent / "{}.{}-{}.part".format(p.name, os.getpid(),
                                                     next(_RENDER_SEQ))
             cmd = ["say"]
@@ -193,14 +197,23 @@ class SpearconCache:
         except (OSError, ValueError):
             return None
 
-    def pregenerate(self, labels) -> None:
-        """Background pre-gen (SessionStart) for known labels; skips cached ones."""
+    def pregenerate(self, labels, *, source_name=None) -> None:
+        """Background pre-gen for plain labels, with an optional shared source."""
+        self.pregenerate_sources((label, source_name) for label in labels)
+
+    def pregenerate_sources(self, labels) -> None:
+        """Warm a (folder, source_name) roster against ONE published snapshot.
+
+        Individual renders retain their own internally consistent voice snapshot;
+        a mid-batch voice change must not alter which roster labels need warming.
+        """
         voice, _available, renderable = self._published    # ONE read (N-1)
         if not renderable:
             return
-        for label in labels:
-            if spearcon_label(label) and not self.path_for(label, voice).exists():
-                self.generate(label)
+        for label, source_name in labels:
+            if (spearcon_label(label, source_name=source_name)
+                    and not self.path_for(label, voice, source_name=source_name).exists()):
+                self.generate(label, source_name=source_name)
 
     def cleanup(self, max_files: int = 256) -> None:
         """Prune to the *max_files* most-recently-modified .aiff at daemon start

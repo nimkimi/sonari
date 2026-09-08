@@ -15,8 +15,8 @@ import time
 
 # Serialized format version. A mismatch on load() => fail open (§8): the daemon
 # boots empty rather than misreading a future/foreign schema. Reserves the
-# migration seam without shipping migration.
-STATE_VERSION = 1
+# source-bearing schema while accepting existing v1 snapshots.
+STATE_VERSION = 2
 
 
 class StateStore:
@@ -43,7 +43,8 @@ class StateStore:
                 data = json.load(fh)
         except (FileNotFoundError, ValueError, OSError):
             return None
-        if not isinstance(data, dict) or data.get("version") != STATE_VERSION:
+        if (not isinstance(data, dict) or type(data.get("version")) is not int
+                or data["version"] not in (1, STATE_VERSION)):
             return None
         return data
 

@@ -191,3 +191,60 @@ def test_workspace_never_resolves_to_a_pending_session():
     ws = sessions.workspace()
     assert ws == "s1"
     assert sessions.liveness(ws) != "pending"
+
+
+def test_codex_target_uses_digest_even_when_claude_speaks_and_is_globally_selected(monkeypatch):
+    import sonari.summarizer as module
+    daemon, _, speaker, sessions, config = make_daemon(foreground=None)
+    sid = "11111111-1111-4111-8111-111111111111"
+    claude = sessions.bind_source("claude", sid, cwd="/x/repo", model="opus")
+    codex = sessions.bind_source("codex", sid, cwd="/x/repo", model="gpt-6-astra")
+    sessions.focus(codex)
+    sessions.set_speaker(claude)
+    config["summarizer"] = "claude"
+    invoked = []
+    monkeypatch.setattr(module.ClaudeCliSummarizer, "summarize",
+                        lambda self, *a, **k: invoked.append(a) or SummarizeResult.ok("WRONG."))
+    daemon.history.record(codex, "prose", "Codex finished.")
+    daemon.handle_message(_catch_up(claude))
+    posted = daemon._catchup_inbox.get(timeout=2)
+    assert invoked == []
+    assert posted["ok"] is False and posted["reason"] == "unavailable"
+    daemon.handle_message(posted)
+    for _ in range(4):
+        daemon._speak_loop_once()
+    assert speaker.spoken[:2] == ["Catching up 1 item in Codex repo.",
+                                  "Codex repo. Summary unavailable. Last: Codex finished."]
+
+
+def test_catchup_captures_target_source_model_before_worker_and_later_focus_change(monkeypatch):
+    import sonari.summarizer as module
+    import sonari.daemon.features.catchup as catchup
+    daemon, _, _, sessions, config = make_daemon(foreground=None)
+    sid = "11111111-1111-4111-8111-111111111111"
+    claude = sessions.bind_source("claude", sid, cwd="/x/repo", model="opus")
+    codex = sessions.bind_source("codex", sid, cwd="/x/repo", model="gpt-6-astra")
+    sessions.focus(claude)
+    daemon.history.record(claude, "prose", "Original slice.")
+    calls, workers = [], []
+    fake = FakeSummarizer()
+    def select(config, **kwargs):
+        calls.append(kwargs.get("source"))
+        return fake
+    class DeferredThread:
+        def __init__(self, target, daemon):
+            self.target = target
+        def start(self):
+            workers.append(self.target)
+    monkeypatch.setattr(module, "select_summarizer", select)
+    monkeypatch.setattr(catchup.threading, "Thread", DeferredThread)
+    daemon.handle_message(_catch_up())
+    captured = sessions.source(claude)
+    sessions.bind_source("claude", sid, model="sonnet")
+    sessions.focus(codex)
+    daemon.history.record(claude, "prose", "Later content.")
+    assert calls == [captured]
+    assert daemon._catchup["source"] is captured
+    workers[0]()
+    assert calls == [captured] and calls[0].model == "opus"
+    assert "Original slice." in fake.calls[0] and "Later content." not in fake.calls[0]

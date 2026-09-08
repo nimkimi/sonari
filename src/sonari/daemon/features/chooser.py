@@ -151,7 +151,7 @@ def _preview_text(host, st):
     folder-fallback WITHOUT a number prefix rather than the literal 'None'."""
     target = st.candidates[st.index]
     sessions = host.sessions
-    folder = sessions.folder(target)
+    folder = sessions.label(target)
     number = sessions.number(target)
     label = folder if folder else "another session"
     text = "{0}, {1}".format(number, label) if number is not None else label
@@ -225,7 +225,7 @@ def _commit(host, st, target):
         # target, RELEASE the voice so keep-going moves it to an ACTIVE session.
         # Do NOT un-mute the target (R7 — it stays muted until its own ⌃⌘S-start).
         sessions.set_speaker(None)
-    folder = sessions.folder(target)
+    folder = sessions.label(target)
     identity = sessions.identity(target)
     will_raise = host._raise().will_attempt(identity)
     # Bump on EVERY commit, raising or not, so a prior in-flight raise sees
@@ -233,7 +233,7 @@ def _commit(host, st, target):
     gen = host._raise().bump_generation()
     cue = folder + "." if folder else "Another session."
     host._enqueue(target, "prose", cue, False,
-                  audio_path=host._spearcon_path(folder),
+                  audio_path=host._spearcon_path(sessions.folder(target), session=target),
                   control_cue=True, at_front=True, names_session=True)
     if will_raise:
         host._raise().raise_async(

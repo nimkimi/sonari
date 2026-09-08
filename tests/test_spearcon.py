@@ -454,3 +454,33 @@ def test_generate_on_unrenderable_cache_never_spawns_even_with_a_label(tmp_path)
     assert cache.renderable is False
     cache.generate("backend")
     assert calls == []
+
+
+def test_source_label_keeps_folder_in_spearcon_and_separates_cache_keys(tmp_path):
+    from sonari.sessions import SessionManager
+    sessions = SessionManager()
+    sid = "11111111-1111-4111-8111-111111111111"
+    claude = sessions.bind_source("claude", sid, cwd="/x/repo-api")
+    codex = sessions.bind_source("codex", sid, cwd="/x/repo-api")
+    calls, popen = _recording()
+    cache = SpearconCache(tmp_path, voice="Samantha", popen=popen,
+                          voice_lister=_fake_voice_lister)
+    folder = sessions.folder(codex)
+    source_name = sessions.source_name(codex)
+    assert spearcon_label(folder, source_name=source_name) == "Codex repo"
+    assert spearcon_label(folder, source_name=sessions.source_name(claude)) == "Claude repo"
+    codex_path = cache.path_for(folder, source_name=source_name)
+    assert codex_path != cache.path_for(folder, source_name=sessions.source_name(claude))
+    assert codex_path != cache.path_for(folder)
+    assert spearcon_label("Codex old-folder") == "Codex"
+    # Real cache miss/generation boundary: preserve both spoken text and publish key.
+    assert cache.get(folder, source_name=source_name) is None
+    tokens = shlex.split(calls[0][2])
+    assert tokens[tokens.index("&&") - 1] == "Codex repo"
+    assert tokens[-1] == str(codex_path)
+    codex_path.write_bytes(b"cached")
+    assert cache.get(folder, source_name=source_name) == str(codex_path)
+    cache.pregenerate([folder, "other-api"], source_name=source_name)
+    assert len(calls) == 2
+    assert shlex.split(calls[-1][2])[-1] == str(cache.path_for("other-api", source_name=source_name))
+    assert "Codex other" in shlex.split(calls[-1][2])

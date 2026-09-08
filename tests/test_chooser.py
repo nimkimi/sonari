@@ -553,3 +553,21 @@ def test_preview_errors_when_neither_speaker_nor_playable_workspace():
     _step(daemon)
     assert speaker.earcons[-1] == "error"          # honest: nowhere voiceable
     assert daemon._chooser is not None             # commit still possible (blind)
+
+
+def test_mixed_source_chooser_preview_and_commit_keep_mute_and_focus_contract():
+    daemon, _, speaker, sessions, _ = make_daemon(foreground=None)
+    sid = "11111111-1111-4111-8111-111111111111"
+    claude = sessions.bind_source("claude", sid, cwd="/x/repo")
+    codex = sessions.bind_source("codex", sid, cwd="/x/repo")
+    sessions.focus(claude)
+    daemon._stream(codex).stopped = True
+    _step(daemon)
+    daemon._speak_loop_once()
+    assert speaker.spoken == ["2, Codex repo, muted."]
+    assert sessions.workspace() == claude and sessions.speaker() == claude
+    daemon.handle_message(_msg(MsgType.CHOOSER_COMMIT, ""))
+    daemon._speak_loop_once()
+    assert "Codex repo." in speaker.spoken
+    assert sessions.workspace() == codex
+    assert daemon._stream(codex).stopped is True

@@ -113,8 +113,8 @@ Mutation: **PENDING, not started** — scope resolved (30 files), no mutmut run 
 
 | File(s) | Tests | Tier | Src module(s) |
 |---|---|---|---|
-| `test_sessions.py` | 48 | U | `sessions.py` |
-| `test_persistence.py` | 37 | D/U | `daemon/persistence.py` |
+| `test_sessions.py` | 65 | U | `sessions.py` — terminal/focus semantics plus explicit source binding, legacy adoption and namespace isolation |
+| `test_persistence.py` | 53 | D/U | `daemon/persistence.py`, `sessions.py`, `daemon/host.py` — v1 migration, v2 source validation and atomic restore into the injected manager |
 | `test_atomicio.py` | 5 | U | `atomicio.py` |
 | `test_history.py` | 31 | U | `history.py` |
 | `test_paths.py` | 16 | U | `paths.py` |
@@ -352,6 +352,64 @@ Existing exact sentinel assertions gain a pending-object identity assertion; pri
 waiter calls pass the captured object. No prior behavioral assertion is removed.
 Independent review, full suite, red probe and mutation evidence are recorded in the
 permission identity review artifact when available.
+
+
+### 2026-09-08 explicit session source identity (Task 1)
+
+Existing sessions, persistence and dispatch owners extended; no parallel cluster.
+`test_daemon_dispatch.py` now drives typed Claude/Codex events through the existing
+chokepoint: same-native-ID history/stream/permission isolation, exact orphan adoption,
+all eleven native event types, invalid metadata before context/quarantine mutation,
+untyped legacy compatibility, typed namespace protection, lifecycle removal and the
+optional PING capability. Ordinary PING remains exactly `{"ok": true}`.
+
+TDD base evidence: first Codex foreground incorrectly used the raw UUID; Claude and
+Codex prose mixed in the same history; invalid metadata renamed a restored folder;
+v1 migration emitted version 1; capability-request PING omitted source support.
+All previous assertions remain unchanged; tests are additive. The implementation
+uses immutable source values and pure roster adoption after complete v2 validation.
+Full-suite/red/mutation gates are owned by the parent integration checkout.
+
+### 2026-09-08 mixed-source labels and catch-up routing (Task 2)
+
+Existing owning clusters extended: `test_where_roster`, `test_session_announce`,
+`test_chooser`, `test_decisions_answer`, `test_decision_callsign`,
+`test_daemon_focus_nav`, `test_spearcon`, `test_catchup_press`, and `test_summarizer`.
+The drive tests distinguish same-folder Claude/Codex sessions through registration,
+where-am-I, muted chooser preview/commit, permission redirection, crossed navigation,
+jump/skip, deferred muted registration and catch-up cues. Unknown rows and a
+Claude-only fleet retain their wording; folder basenames and numbers stay unchanged.
+
+The catch-up owner drives a Codex target while Claude owns voice and global summary
+configuration: no Claude adapter is invoked. Another drive defers the worker,
+changes model and workspace, and verifies the captured source/model and original
+slice remain pinned. Existing FakeSummarizer overrides and cancellation/burn owners
+remain unchanged. The real spearcon cache owner checks source-aware speech text,
+publish keys, hits and pregeneration without a live speech process.
+
+Test-change/tamper audit: existing behavioral assertions are retained verbatim.
+Three existing Claude selector tests now pass an explicit Claude SessionSource:
+`test_select_summarizer_off_auto_claude` (both auto availability probes),
+`test_select_summarizer_explicit_claude_ignores_path_probe`, and
+`test_select_summarizer_auto_uses_fallback_resolution`. This restores their original
+Claude eligibility precondition under the source-required API; assertions still
+require the same adapter or unavailable result. The shared fake spearcon cache
+accepts optional source_name in get/pregenerate and records the composed label;
+plain-folder requests retain their prior behavior. All other tests are additive.
+
+Initial behavioral red evidence: Codex output was passed to Claude under global
+`claude`; the selector received no captured source; all mixed speech cues lacked
+harness names; same-folder decision audio reused the ambiguous cache entry.
+Independent-review follow-up: lifecycle now sends one explicit (folder, source)
+roster batch to the cache. `test_session_announce` drives the real cache while a
+voice change lands during the first path lookup, for Claude-only and mixed fleets.
+Both variants failed the initial Task 2 checkpoint by omitting frontend from the
+warm set; the fixed batch keeps one published snapshot for the complete roster.
+The old plain-label pregenerate API still delegates to that same batch behavior.
+Tests are additive; the fake cache only gains the explicit batch API.
+
+Focused cluster verification is recorded with the Task 2 checkpoint. Root owns
+independent review, final full suite, base red probe and diff-scoped mutation gates.
 
 *This map reflects the audit's projected merge state, not a committed tree, at the time it was
 written. Regenerate the file-count/test-count header and the mutation table whenever the

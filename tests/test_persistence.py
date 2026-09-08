@@ -1,5 +1,7 @@
 """SP6 restart-persistence suite: StateStore + serialization units + the writer +
 host snapshot/restore + the restore->catch-up integration. Grows task-by-task."""
+import pytest
+
 import json
 import os
 import threading
@@ -561,3 +563,128 @@ def test_old_state_files_without_stopped_load_unmuted():
     st.load_state({"frontier": [3, 1]})                  # pre-0.8.0 stream shape
     assert st.frontier == (3, 1)
     assert st.stopped is False
+
+
+
+SOURCE_NATIVE_ID = "11111111-1111-4111-8111-111111111111"
+
+
+def test_source_v1_migration_preserves_pile_frontier_stop_number_and_unknown_orphan():
+    from tests.daemon_helpers import make_daemon
+    src, *_ = make_daemon(foreground=None)
+    sid = SOURCE_NATIVE_ID
+    src.sessions.register(sid, cwd="/work/old")
+    src.history.record(sid, "prose", "First.")
+    src.history.end_message(sid)
+    src.history.record(sid, "prose", "Second.")
+    src.history.record("orphan", "prose", "Unattributed.")
+    src._stream(sid).advance_frontier((0, 0))
+    src._stream(sid).stopped = True
+    src._state._next_id = 57
+    payload = src._snapshot_state()
+    payload["version"] = 1
+    payload["sessions"] = {sid: {"folder": "old", "number": 7}}
+    src._store.save(payload)
+    restored, *_ = make_daemon(foreground=None)
+    restored._restore_state()
+    upgraded = restored._snapshot_state()
+    assert upgraded["version"] == 2
+    assert upgraded["sessions"][sid]["source"] == {
+        "agent": None, "native_session_id": None, "legacy_history": True, "model": None}
+    restored._store.save(upgraded)
+    again, *_ = make_daemon(foreground=None)
+    again._restore_state()
+    assert [e.text for e in again.history.unheard(sid)] == ["First.", "Second."]
+    assert [e.text for e in again.history.unheard("orphan")] == ["Unattributed."]
+    assert again._streams[sid].frontier == (0, 0)
+    assert again._streams[sid].stopped is True
+    assert again.sessions.number(sid) == 7
+    assert again.sessions.folder(sid) == "old"
+    assert again._state._next_id == 57
+    assert "orphan" not in again.sessions.session_ids()
+
+
+def test_source_v2_round_trip_adopts_into_injected_manager_without_terminal_claim():
+    from tests.daemon_helpers import make_daemon
+    src, *_ = make_daemon(foreground=None)
+    from sonari.sessions import Identity
+    key = src.sessions.bind_source("codex", SOURCE_NATIVE_ID, model="unsupported-future")
+    src.sessions.set_identity(key, Identity(
+        term_program="Apple_Terminal", tty="/dev/fake"))
+    src.history.record(key, "prose", "Saved.")
+    src._store.save(src._snapshot_state())
+    dst, _, speaker, injected, _ = make_daemon(foreground="existing")
+    injected.background_policy = "keep-config"
+    dst._restore_state()
+    assert dst.sessions is injected
+    assert injected.background_policy == "keep-config"
+    assert injected.foreground() == injected.speaker() == "existing"
+    assert injected.mru() == ["existing"]
+    source = injected.source(key)
+    assert (source.agent, source.native_session_id, source.legacy_history, source.model) == (
+        "codex", SOURCE_NATIVE_ID, False, "unsupported-future")
+    assert [e.text for e in dst.history.unheard(key)] == ["Saved."]
+    assert injected.identity(key) is None
+    assert injected.is_provisional(key)
+    assert not injected.is_live(key)
+    assert speaker.spoken == [] and speaker.earcons == []
+
+
+@pytest.mark.parametrize("source", [
+    "bad", {"agent": "codex", "native_session_id": "bad"},
+    {"agent": "foreign", "native_session_id": SOURCE_NATIVE_ID},
+    {"agent": "codex", "native_session_id": SOURCE_NATIVE_ID, "legacy_history": "yes"},
+    {"agent": "codex", "native_session_id": SOURCE_NATIVE_ID, "model": 42},
+    {"agent": "codex", "native_session_id": None},
+    {"agent": None, "native_session_id": SOURCE_NATIVE_ID},
+    {"agent": None, "legacy_history": False},
+    {"agent": "codex", "native_session_id": "22222222-2222-4222-8222-222222222222"},
+])
+def test_source_malformed_v2_restores_none_of_candidate_state(source):
+    from tests.daemon_helpers import make_daemon
+    daemon, *_ = make_daemon(foreground=None)
+    sid = SOURCE_NATIVE_ID
+    daemon.history.record(sid, "prose", "Candidate.")
+    payload = daemon._snapshot_state()
+    payload.update(version=2, next_id=19,
+        sessions={sid: {"folder": "candidate", "number": 9, "source": source}},
+        streams={sid: {"frontier": [0, 0], "stopped": True}})
+    daemon._store.save(payload)
+    dst, _, _, injected, _ = make_daemon(foreground=None)
+    original_history = dst.history
+    dst._restore_state()
+    assert dst.sessions is injected
+    assert dst.history is original_history
+    assert dst.history.unheard(sid) == []
+    assert dict(dst._streams) == {}
+    assert injected.session_ids() == []
+    assert dst._state._next_id == 0
+
+
+def test_source_duplicate_v2_binding_rejects_entire_restore():
+    from tests.daemon_helpers import make_daemon
+    daemon, *_ = make_daemon(foreground=None)
+    sid = SOURCE_NATIVE_ID
+    source = {"agent": "codex", "native_session_id": sid, "legacy_history": True, "model": None}
+    daemon._store.save({"version": 2, "sessions": {
+        sid: {"folder": "one", "number": 1, "source": source},
+        "codex:" + sid: {"folder": "two", "number": 2, "source": source}},
+        "history": {}, "streams": {sid: {"stopped": True}}, "next_id": 10})
+    daemon._restore_state()
+    assert daemon.sessions.session_ids() == []
+    assert dict(daemon._streams) == {}
+    assert daemon._state._next_id == 0
+
+
+@pytest.mark.parametrize("field,value", [("folder", 3), ("number", True), ("number", 0), ("number", "7")])
+def test_source_v2_bad_roster_field_does_not_partially_restore(field, value):
+    from tests.daemon_helpers import make_daemon
+    daemon, *_ = make_daemon(foreground=None)
+    row = {"folder": "keep", "number": 7}
+    row[field] = value
+    daemon._store.save({"version": 2, "sessions": {SOURCE_NATIVE_ID: row},
+        "streams": {SOURCE_NATIVE_ID: {"stopped": True}}, "history": {}, "next_id": 10})
+    daemon._restore_state()
+    assert daemon.sessions.session_ids() == []
+    assert dict(daemon._streams) == {}
+    assert daemon._state._next_id == 0

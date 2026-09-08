@@ -115,7 +115,7 @@ def on_skip_pile(ctx, msg):
     # adjacent to the number, folder-named like on_jump_waiting's crossed cue).
     # Barge-in-class cue: control_cue + at_front.
     noun = "item" if count == 1 else "items"
-    folder = sessions.folder(target)
+    folder = sessions.label(target)
     where = "in {0}".format(folder) if folder else "in another session"
     # T6 re-review finding 8: when TARGET diverges from the current speaker (owner
     # standing on a piled workspace while the voice flows elsewhere), the target's
@@ -206,7 +206,7 @@ def on_stop_session(ctx, msg):
                 and sessions.is_live(fg)
                 and sessions.claim_announce(fg)):
             st.announce_deferred = False
-            folder = sessions.folder(fg)
+            folder = sessions.label(fg)
             ctx.host._enqueue(
                 fg, "prose",
                 "{0}, {1}.".format(sessions.number(fg),
@@ -330,12 +330,12 @@ def on_jump_decision(ctx, msg):
             st.queue.claim_head_as_control_cue()
     ctx.host.speaker.cancel()
     # Compute folder once — reused by both the crossed-folder spearcon cue and
-    # the raise on_failure lambda below (DRY; avoids a second sessions.folder()
+    # the raise on_failure lambda below (DRY; avoids a second sessions.label()
     # call inside the raise closure, which would capture a stale binding).
-    folder = sessions.folder(target)
+    folder = sessions.label(target)
     if crossed and folder:
         ctx.host._enqueue(target, "prose", folder + ".", False,
-                          audio_path=ctx.host._spearcon_path(folder),
+                          audio_path=ctx.host._spearcon_path(sessions.folder(target), session=target),
                           control_cue=True, at_front=True, names_session=True)
     # Raise the target window (R5/R9 — C2 fix): ⌃⌘D is a deliberate workspace
     # action, so the terminal follows the jump, mirroring on_jump_waiting and the

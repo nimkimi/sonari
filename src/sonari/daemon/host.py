@@ -12,6 +12,7 @@ from sonari.protocol import MsgType
 from sonari.queue import SpeechItem
 from sonari.cues import CUES
 from sonari.session_stream import SessionStream
+from sonari.sessions import SessionManager
 from sonari.paths import LOCK_PATH, ensure_sonari_dir, SPEAK_FAIL_MEMO_PATH
 from sonari.platform import transport
 from sonari.daemon.state import SessionState
@@ -21,6 +22,14 @@ from sonari.daemon.server import Server
 from sonari.daemon.limits import RATE_MIN, RATE_MAX, MINQUEUE_MIN, MINQUEUE_MAX
 from sonari.daemon.persistence import StateStore, PersistenceWriter, STATE_VERSION
 from sonari.daemon.keepalive import KeepAliveManager
+
+# Only native session-authored events use explicit harness binding. Internal
+# controls already carry internal targets and must never be reinterpreted.
+_SOURCE_MESSAGES = frozenset((
+    MsgType.PROSE, MsgType.CHOICE, MsgType.PLAN, MsgType.TOOL, MsgType.PERMISSION,
+    MsgType.EARCON, MsgType.FLUSH, MsgType.SESSION_START, MsgType.SESSION_END,
+    MsgType.SET_FOREGROUND, MsgType.PERMISSION_REQUEST,
+))
 
 PERMISSION_WAIT_TIMEOUT = 120.0   # daemon's own wait; MUST be < the hook's client send timeout (130s)
 # D7a (§4) spontaneous-failure words — the tone is the instant part, the word is
@@ -659,7 +668,7 @@ class SpeechDaemon:
             # producer flows through this one chokepoint. A cache miss degrades to
             # today's folder-prefix splice (names_session stays False); get()
             # kicks background generation, so it self-heals by next time.
-            sp = self._spearcon_path(self.sessions.folder(session))
+            sp = self._spearcon_path(self.sessions.folder(session), session=session)
             if sp is not None:
                 item.prelude = (sp,)
                 item.names_session = True
@@ -714,14 +723,15 @@ class SpeechDaemon:
         holds self._lock (handlers run under the dispatch transaction)."""
         self._drop_pending(st.queue.remove_where(lambda it: it.through_mute))
 
-    def _spearcon_path(self, folder) -> "str | None":
+    def _spearcon_path(self, folder, *, session=None) -> "str | None":
         """The cached spearcon audio file for *folder*'s short label, or None when no
         cache is wired or the file isn't generated yet (the caller then falls back to
         plain speech and the cache kicks off background generation for next time).
         Never blocks; never on the hot path."""
         if not folder or self._spearcons is None:
             return None
-        return self._spearcons.get(folder)
+        source_name = self.sessions.source_name(session)
+        return self._spearcons.get(folder, source_name=source_name)
 
     def _asset_path(self, kind: str) -> "str | None":
         """Config-first asset resolution for post-GA cue kinds that must be
@@ -783,7 +793,7 @@ class SpeechDaemon:
         elif not item.control_cue:
             if (self._state._last_spoken_session is not None
                     and item.session != self._state._last_spoken_session):
-                folder = self.sessions.folder(item.session)
+                folder = self.sessions.label(item.session)
                 if folder:
                     text = "{0}. {1}".format(folder, item.text)
             self._state._last_spoken_session = item.session
@@ -972,7 +982,38 @@ class SpeechDaemon:
                               control_cue=True,
                               at_front=self._sanction_dead_read(ws, whole=False))
 
+    def _normalize_source(self, msg):
+        if msg.get("type") not in _SOURCE_MESSAGES:
+            return msg
+        if "agent" not in msg:
+            key = msg.get("session")
+            if isinstance(key, str):
+                source = self.sessions.source(key)
+                if source.agent is not None and key != source.native_session_id:
+                    raise ValueError("typed namespace requires explicit source metadata")
+            return msg
+        native = msg.get("session")
+        if not isinstance(native, str):
+            raise ValueError("native session id must be a UUID string")
+        namespace = str(msg["agent"]) + ":" + native
+        # O(1) membership in the existing authoritative history/stream maps.
+        # An orphan arbitrary legacy key cannot be silently claimed as a new
+        # typed namespace any more than an unbound roster record can.
+        if (self.sessions.source(namespace).agent is None
+                and (namespace in self.history._entries or namespace in self._streams)):
+            raise ValueError("session namespace contains an unbound legacy pile")
+        key = self.sessions.bind_source(
+            msg["agent"], native, cwd=msg.get("cwd"), model=msg.get("model"),
+            legacy_exists=(native in self.history._entries or native in self._streams))
+        return dict(msg, session=key)
+
     def handle_message(self, msg):
+        try:
+            msg = self._normalize_source(msg)
+        except ValueError:
+            # Reject before binding context, lifting quarantine or marking dirty.
+            # A blocking hook gets an immediate terminal fallback.
+            return {"decision": None} if msg.get("type") == MsgType.PERMISSION_REQUEST else None
         self._ctx.bind(msg)
         # D3 spec §2-R1: any inbound message whose session field names a
         # quarantined session clears it — a session whose hook is talking to
@@ -1020,11 +1061,12 @@ class SpeechDaemon:
             if msg.get("type") != MsgType.WITNESS_PING:
                 self._persistence.mark_dirty()
 
-    def _summarizer(self):
+    def _summarizer(self, session, *, source=None):
         if self._summarizer_override is not None:
             return self._summarizer_override
         from sonari.summarizer import select_summarizer
-        return select_summarizer(self.config)
+        return select_summarizer(
+            self.config, source=source if source is not None else self.sessions.source(session))
 
     def _installed_voices(self) -> list:
         """The say voices, best-effort. Overridable via _voices_provider so tests
@@ -1685,7 +1727,7 @@ class SpeechDaemon:
                     # Miss -> today's splice byte-identically; _spearcon_path
                     # never blocks (a cache stat + non-blocking Popen kick).
                     if item is not None:
-                        sp = self._spearcon_path(self.sessions.folder(next_sess))
+                        sp = self._spearcon_path(self.sessions.folder(next_sess), session=next_sess)
                         if sp is not None and not item.prelude:
                             # Mirror the sibling guard at _enqueue (:290): only the
                             # heal-on-pop case (a cache-miss item with an empty
@@ -1895,12 +1937,8 @@ class SpeechDaemon:
                 st.load_state(sd)                      # may raise: sd isn't a dict
                 new_streams[sid] = st
 
-            for sid, sd in roster.items():
-                if not isinstance(sd, dict):
-                    # sessions.load_state() does sd.get(...); pre-validate here so
-                    # Phase 2's call is guaranteed throw-free.
-                    raise ValueError(
-                        "restore: non-dict roster entry for {0!r}".format(sid))
+            new_sessions = SessionManager(background_policy=self.sessions.background_policy)
+            new_sessions.load_state(roster)            # all roster/source validation is Phase 1
 
             next_id = data.get("next_id", 0)
             if not isinstance(next_id, int):
@@ -1908,9 +1946,9 @@ class SpeechDaemon:
 
             # ---- PHASE 2: commit. Pure assignment / dict-update only — nothing
             # below this line may raise (Phase 1 already validated everything). ----
+            self.sessions.adopt_restored(new_sessions)
             self.history = new_history
             self._state._streams.update(new_streams)
-            self.sessions.load_state(roster)           # pre-validated: can't raise
             self._state._next_id = next_id
         except Exception:  # noqa: BLE001 - fail-open to EMPTY (§8), never partial
             # A swallowed restore fault loses the whole pile silently on the exact
@@ -1953,7 +1991,7 @@ class SpeechDaemon:
                 count, "session has" if piles == 1 else "sessions have"))
         for sid, st in self._state._streams.items():
             if st.stopped:
-                folder = self.sessions.folder(sid) or "Another session"
+                folder = self.sessions.label(sid) or "Another session"
                 parts.append("{0} is muted.".format(folder))
         return " ".join(parts) if parts else None
 

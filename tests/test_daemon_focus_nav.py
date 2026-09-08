@@ -1,3 +1,5 @@
+import pytest
+
 import sonari.ttyutil as ttyutil
 from sonari.sessions import Identity
 from tests.daemon_helpers import make_daemon
@@ -163,3 +165,26 @@ def test_jump_waiting_empty_cue_is_voiced_ahead_of_the_backlog():
     texts = [it.text for it in queue._items]
     assert texts[0] == "No session waiting."
     assert texts[1:] == ["backlog one.", "backlog two."]
+
+
+
+@pytest.mark.parametrize("action,expected", [
+    ("nav", "Codex repo."),
+    ("jump_waiting", "Jumping to Codex repo. Bring it forward to type."),
+    ("skip_pile", "Skipping 1 item in Codex repo."),
+    ("jump_decision", "Codex repo."),
+])
+def test_mixed_source_cross_navigation_and_jump_cues(action, expected):
+    daemon, _, speaker, sessions, _ = make_daemon(foreground=None)
+    sid = "11111111-1111-4111-8111-111111111111"
+    claude = sessions.bind_source("claude", sid, cwd="/x/repo")
+    codex = sessions.bind_source("codex", sid, cwd="/x/repo")
+    sessions.focus(claude if action == "jump_waiting" else codex)
+    sessions.set_speaker(claude)
+    daemon.history.record(codex, "permission" if action == "jump_decision" else "prose",
+                          "Target output.")
+    if action in ("jump_waiting", "jump_decision"):
+        daemon._enqueue(codex, "prose", "Target output.", action == "jump_decision")
+    daemon.handle_message({"type": action, "to": "prev"})
+    daemon._speak_loop_once()
+    assert speaker.spoken[0] == expected

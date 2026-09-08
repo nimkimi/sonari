@@ -116,7 +116,7 @@ def on_jump_waiting(ctx, msg):
     ctx.host.sessions.focus(target)
     ctx.host.voice_state = "flowing"                 # ⌃⌘J re-engage (SPEC:190,287)
     ctx.host.speaker.cancel()
-    folder = ctx.host.sessions.folder(target)
+    folder = ctx.host.sessions.label(target)
     identity = ctx.host.sessions.identity(target)
     will_raise = ctx.host._raise().will_attempt(identity)
     # Diagnostic: classify identity state for debugging FOCUS-1 (jump_waiting raise fails).
@@ -139,7 +139,7 @@ def on_jump_waiting(ctx, msg):
     # slow raise(A) would yank focus back to A while the voice is on B (spec
     # §4.5 lines 191-201).
     gen = ctx.host._raise().bump_generation()
-    spearcon = ctx.host._spearcon_path(folder)
+    spearcon = ctx.host._spearcon_path(ctx.host.sessions.folder(target), session=target)
     if spearcon:
         # Spearcon names the destination (replaces the spoken "Jumping to {folder}.");
         # the actionable "Bring it forward to type." stays speech when not raising.
