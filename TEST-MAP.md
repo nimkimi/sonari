@@ -780,3 +780,15 @@ add the supported `CODEX_HOOK: codex_hook` entry. Tamper audit: import qualifica
 only in existing coordinator/persistence tests; two expected dictionaries gain one
 supported key each. All old exact-equality, uniqueness and receipt assertions stay.
 Final mutation owner verification includes receipt and protocol owners.
+
+### Bootstrap JSONL boundary correction discovered during mutation closure
+
+One new reader regression showed that a malformed LF-delimited line containing a
+carriage return could donate a valid-looking JSON suffix to bootstrap metadata.
+Bootstrap now splits only on LF, matching incremental-reader record semantics;
+incomplete captured tails remain excluded. This prevents fabricated turn/model
+metadata from a malformed record. Red: 1 failed / 38 passed (`test-54pwjy9v`);
+reader/coordinator/persistence green: 185 passed / 3.38s (`test-l46bvs2t`), fresh
+HOME/CODEX_HOME empty. Evidence root is the existing mutation-loop directory.
+The removed per-segment continuation mutant is obsolete; independent source-delta
+review/mutation is assigned to the parent, not claimed covered by that old mutant.
