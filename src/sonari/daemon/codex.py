@@ -95,6 +95,7 @@ class CodexCoordinator:
         self._current_job = None
 
     def submit_hook(self, envelope, timeout_s=HOOK_TIMEOUT):
+        deadline = time.monotonic() + max(0, timeout_s)
         payload = envelope.get('payload')
         capture = envelope.get('attachment')
         fallback = {'decision': None} if envelope.get('event') == 'PermissionRequest' else {'ok': False}
@@ -105,14 +106,10 @@ class CodexCoordinator:
             return fallback
         if envelope['event'] not in ('SessionStart', 'SessionEnd') and not _uuid(payload.get('turn_id')):
             return fallback
-        if envelope['event'] != 'SessionEnd' and any(
-                type(capture.get(k)) is not int or capture[k] < 0 for k in ('size', 'device', 'inode')):
-            self._degrade(payload['session_id'], 'capture_stat')
-            return fallback
         home = capture.get('codex_home')
         if not isinstance(home, str) or not os.path.isabs(home):
             return fallback
-        job = HookJob(envelope, time.monotonic() + max(0, timeout_s), reply=fallback)
+        job = HookJob(envelope, deadline, reply=fallback)
         with self._condition:
             if self._stopping or len(self._jobs) >= self.queue_cap:
                 return fallback
@@ -186,6 +183,9 @@ class CodexCoordinator:
         envelope, host = job.envelope, self.host
         payload, capture, event = envelope['payload'], envelope['attachment'], envelope['event']
         native = payload['session_id']
+        if event != 'SessionEnd' and any(
+                type(capture.get(k)) is not int or capture[k] < 0 for k in ('size', 'device', 'inode')):
+            raise CaptureError('capture_stat')
         if event == 'SessionEnd':
             # A validated, already attached native session can depart after its file
             # disappears. SessionEnd follows the existing retention policy, not IO.

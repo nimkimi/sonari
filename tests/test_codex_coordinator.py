@@ -492,3 +492,30 @@ def test_daemon_stop_releases_native_permission_before_final_persistence(daemon,
     daemon.stop()
     assert sentinel['pending']['event'].is_set()
     assert daemon.codex.submit_hook(hook(p)) == {'ok': False}
+
+
+@pytest.mark.parametrize('invalid_stat', [False, True])
+def test_guarded_permission_deadline_includes_host_lock_wait(daemon, tmp_path, monkeypatch, invalid_stat):
+    p = rollout(tmp_path)
+    daemon._handle_message_guarded(hook(p))
+    original = daemon.codex.submit_hook
+    monkeypatch.setattr(daemon.codex, 'submit_hook', lambda envelope: original(envelope, timeout_s=.05))
+    request = hook(p, 'PermissionRequest', tool_name='exec_command', tool_input={})
+    if invalid_stat:
+        request['attachment'].pop('size')
+    replies = []
+    daemon._lock.acquire()
+    thread = threading.Thread(target=lambda: replies.append(daemon._handle_message_guarded(request)))
+    try:
+        thread.start(); thread.join(.2)
+        timely = not thread.is_alive()
+    finally:
+        daemon._lock.release()
+    # A valid follow-up is serialized after the expired job; no delayed ask may
+    # appear once the transaction becomes available again.
+    daemon.codex.submit_hook(hook(p, 'SessionStart'))
+    ghost = KEY in daemon._pending_decisions
+    daemon.codex.stop(); thread.join(2)
+    assert timely, 'guarded entry blocked before its registration deadline started'
+    assert replies == [{'decision': None}]
+    assert not ghost

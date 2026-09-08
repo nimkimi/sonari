@@ -1850,14 +1850,20 @@ class SpeechDaemon:
         malformed/buggy message logs a traceback instead of killing the connection
         thread. Returns the reply or None."""
         try:
-            with self._state.transaction():
-                result = self.handle_message(msg)
+            if isinstance(msg, dict) and msg.get("type") == MsgType.CODEX_HOOK:
+                # Start the source deadline before waiting for any host transaction.
+                result = self.codex.submit_hook(msg)
+            else:
+                with self._state.transaction():
+                    result = self.handle_message(msg)
         except Exception:  # noqa: BLE001 - one bad message must not drop the connection
             import sys
             import traceback
             traceback.print_exc(file=sys.stderr)
             if isinstance(msg, dict) and msg.get("type") == MsgType.PERMISSION_REQUEST:
                 return {"decision": None}   # fail-closed: don't strand the blocking hook for 130s
+            if isinstance(msg, dict) and msg.get("type") == MsgType.CODEX_HOOK:
+                return {"decision": None} if msg.get("event") == "PermissionRequest" else {"ok": False}
             return None
         if isinstance(result, dict) and "__codex_work__" in result:
             result = self.codex.submit_hook(result["__codex_work__"])
