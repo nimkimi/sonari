@@ -79,7 +79,8 @@ def test_readiness_zero_budget_never_probes_and_large_budget_is_capped():
         assert len(calls) < 1000, 'readiness stopped advancing its bounded clock'
         return now[0]
     with mock.patch('sonari.client.supports_hooks',return_value=False) as probe:
-        assert not install_cmd.wait_for_daemon(clock=clock,timeout=0)
+        assert not install_cmd.wait_for_daemon(clock=clock,timeout=0,
+                                               sleep=lambda n:now.__setitem__(0,now[0]+n))
         probe.assert_not_called()
         assert not install_cmd.wait_for_daemon(clock=clock,timeout=20,
                                                sleep=lambda n: now.__setitem__(0,now[0]+n))

@@ -516,3 +516,17 @@ Local socket tests passed after the sandbox's bind restriction was lifted. Every
 used fresh disposable HOME/CODEX_HOME with empty residue and no bytecode. Retained
 logs and runner: `/private/tmp/sonari-packaging-fixes-20260908/`. The controller still
 owns final independent delta review, house red/mutation/full gates and native integration.
+Packaging mutation followup (base `81278f8`) extends seven existing owners with
+19 test functions / 36 cases; old files remain exact byte prefixes with all 289
+pre-existing assertions retained. Cases deepen setup CLI boundaries, optional
+harness health, exact native envelope/capture identity, bounded readiness,
+configuration-failure reporting and authenticated capability framing. No source
+changes or new owners. Final focused verification: 239 passed plus 3 separately
+isolated socket passes. All 85 original nonkills were replayed: 55 assertion kills,
+30 per-ID justified survivors; original 314-mutant accounting becomes 284 killed
+and 30 survivors. Both prior timeout IDs are deterministic deadline/polling
+assertion kills, not claimed real-clock hard hangs. Cadence, diagnostic prose and
+unused-default survivors are qualified individually in
+`docs/superpowers/reviews/2026-09-08-packaging-mutation-followup.md`. Every run had
+fresh HOME/CODEX_HOME, inert Codex discovery and empty residue/bytecode inspections.
+The controller retains final house/full/integration and independent-review ownership.
