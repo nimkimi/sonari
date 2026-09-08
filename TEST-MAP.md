@@ -867,3 +867,20 @@ survivors, not kills. Final focused owners:295 passed in3.92s, empty homes,
 `/private/tmp/sonari-coordinator-mutation-loop/test-to5x6p5h`.
 Tamper audit: three new functions, zero deleted assertions/functions; one added
 completion wait and three moved dependency-injection lines only.
+
+### Approved native Escape speech policy — 2026-09-08
+
+Extend existing `test_codex_coordinator.py` with one two-case test of the shipped
+default, without overriding the policy seam. Real native hooks/file capture enqueue
+two paragraphs, then Interrupt clears that session's queue and cancels its current
+speech only when it owns playback. Other-session current/queued speech and native
+history remain intact. Existing explicit True/False policy cases are unchanged.
+
+TDD base `a83a055`: both cases fail because queued native speech remains
+(`/private/tmp/sonari-coordinator-mutation-loop/test-whxmb0_b`). Minimal source
+change sets constructor default `interrupt_audio=True` and removes the obsolete
+pending-choice comment. Focused coordinator/mapper/history/submit owners:
+302 passed in3.68s (`test-l278_z5h`), disposable HOME/CODEX_HOME empty and bytecode
+disabled/cleared. Tamper audit: one added function/two cases; zero modified/deleted
+pre-existing tests or assertions. Integration controller owns the small diff-scoped
+mutation gate and final installation; this change writes no live configuration.

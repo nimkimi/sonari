@@ -81,9 +81,8 @@ def on_codex_hook(ctx, msg):
 
 
 class CodexCoordinator:
-    def __init__(self, host, *, interrupt_audio=None, queue_cap=QUEUE_CAP):
+    def __init__(self, host, *, interrupt_audio=True, queue_cap=QUEUE_CAP):
         self.host = host
-        # Owner policy seam; packaging must supply the separately approved choice.
         self.interrupt_audio = interrupt_audio
         self.queue_cap = queue_cap
         self.pending_buffer_cap = PENDING_BUFFER_CAP

@@ -1321,3 +1321,26 @@ def test_restored_backlog_completion_does_not_emit_live_turn_cue(daemon, tmp_pat
     daemon.speaker.earcons.clear()
     assert daemon.codex.submit_hook(hook(p, 'SessionStart')) == {'ok': True}
     assert 'turn_done' not in daemon.speaker.earcons
+
+
+@pytest.mark.parametrize('current_session', [KEY, 'other'])
+def test_native_escape_default_cancels_only_its_session_speech(daemon, tmp_path, monkeypatch, current_session):
+    monkeypatch.setattr(daemon.codex, '_poll_one', lambda: None)
+    path = rollout(tmp_path)
+    assert daemon._handle_message_guarded(hook(path)) == {'ok': True}
+    append(path, line(text_record('First paragraph.\n\nSecond paragraph.')))
+    assert daemon._handle_message_guarded(hook(path, 'SessionStart')) == {'ok': True}
+    daemon._enqueue('other', 'prose', 'Other current.', False)
+    daemon._enqueue('other', 'prose', 'Other queued.', False)
+    daemon._current_item = daemon._stream(current_session).queue.pop_next()
+    before = daemon.speaker.cancels
+    other_queue = list(daemon._stream('other').queue._items)
+    try:
+        assert daemon._handle_message_guarded(hook(path, 'Interrupt')) == {'ok': True}
+        assert not daemon._stream(KEY).queue._items
+        assert (daemon.speaker.cancels > before) is (current_session == KEY)
+        assert list(daemon._stream('other').queue._items) == other_queue
+        assert texts(daemon) == ['First paragraph.', 'Second paragraph.']
+        assert not daemon._stream(KEY).stopped
+    finally:
+        daemon._current_item = None
