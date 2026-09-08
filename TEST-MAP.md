@@ -830,3 +830,40 @@ Corrected source-only `e390378` plus all head fixtures: three failures and one
 explicit-override characterization pass; current six-owner cluster: 103 passed.
 Logs are `centralized-codex-home-child-{red,green}.log` in the same evidence root.
 All assertions predating this paths correction remain unchanged.
+
+
+### Coordinator mutation closure owners (2026-09-08)
+
+Extend the existing coordinator, reader, history, decisions-answer and persistence
+owners: 68 new test functions (42/18/3/3/2 respectively), no new test owner. These
+exercise exact queue/byte/record/buffer caps, yielding and same-session ordering,
+immutable snapshots, deadline fallback, malformed-record recovery, native model
+provenance, historical/live speech separation and persistence rejection. Existing
+receipt/protocol owners remain in the final green selection. Focused verification:
+292 passed, fresh HOME/CODEX_HOME empty, bytecode disabled and cleared;
+`/private/tmp/sonari-coordinator-mutation-loop/test-gep1b8_f`.
+
+Tamper audit: zero deleted functions or assertions. Two existing coordinator tests
+are strengthened with one additional assertion each: exact published session key,
+and no orphan decision speech after registration times out. All previous asserts
+and setups remain unchanged. The earlier receipt import/protocol inventory and
+RecordingRaiseService injection audits remain recorded above.
+
+Red-probe: characterization. Several boundary pins intentionally describe behavior
+already correct at the initial coordinator checkpoint; their depth comes from
+exact original-house mutant replay, not a fabricated base failure. Original and
+later source cohorts retain separate per-ID matrices in the mutation evidence.
+
+Closure review followup: extend the same owners with three cases for End ACK
+publication before a later poll, restored completion silence, and metadata windows
+containing only an unfinished record. Exact originals 201/480/753 fail these pins.
+Strengthen the existing external-End cancellation test by waiting for the in-flight
+worker step before stopping; originals603/604 now fail instead of being hidden by
+cleanup. Three tests park idle polling before their initial hook, eliminating
+confirmed setup races without changing any assertion. This includes the existing
+model/history staging test and two new mutation cases. Original30/563/694 cosmetic
+mutants had noncausal timing failures; retained clean reruns correct them to
+survivors, not kills. Final focused owners:295 passed in3.92s, empty homes,
+`/private/tmp/sonari-coordinator-mutation-loop/test-to5x6p5h`.
+Tamper audit: three new functions, zero deleted assertions/functions; one added
+completion wait and three moved dependency-injection lines only.
