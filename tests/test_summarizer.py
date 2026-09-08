@@ -268,3 +268,38 @@ def test_claude_rejects_oversized_whole_slice_without_spawn():
     fake=_FakePopen(_ok())
     result=ClaudeCliSummarizer(popen=fake,which=lambda n:"/c",env={}).summarize("é"*70000)
     assert not result.is_ok and fake.calls==[]
+
+
+def test_claude_accepts_exact_input_and_final_byte_limits():
+    fake = _FakePopen(_ok("é"*8192))
+    result = ClaudeCliSummarizer(popen=fake, which=lambda n:"/c", env={}).summarize("é"*65536)
+    assert result.is_ok and result.text == "é"*8192
+
+
+def test_claude_rejects_final_text_above_utf8_byte_limit():
+    fake = _FakePopen(_ok("é"*8192+"x"))
+    result = ClaudeCliSummarizer(popen=fake, which=lambda n:"/c", env={}).summarize("slice")
+    assert not result.is_ok and result.text == "" and result.reason == "output_limit"
+
+
+def test_claude_precancellation_and_invalid_input_fail_without_spawn():
+    import threading
+    cancel = threading.Event()
+    cancel.set()
+    fake = _FakePopen(_ok())
+    adapter = ClaudeCliSummarizer(popen=fake, which=lambda n:"/c", env={})
+    result = adapter.summarize("slice", cancel=cancel)
+    assert not result.is_ok and result.reason == "error"
+    result = adapter.summarize("\ud800")
+    assert not result.is_ok and result.reason == "error"
+    assert fake.calls == []
+
+
+def test_claude_invalid_utf8_output_cannot_publish_answer():
+    class Invalid(_FakePopen):
+        def __call__(self, argv, **kwargs):
+            proc = super().__call__(argv, **kwargs)
+            proc.stdout = io.BytesIO(b"\xff")
+            return proc
+    result = ClaudeCliSummarizer(popen=Invalid(""), which=lambda n:"/c", env={}).summarize("slice")
+    assert not result.is_ok and result.reason == "error"

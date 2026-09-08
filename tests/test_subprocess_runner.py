@@ -173,3 +173,122 @@ def test_poll_releases_final_io_failure_before_reporting_exit(tmp_path, monkeypa
     assert result.reason == {"overflow":"overflow", "input":"error", "read":"error", "deadline":"timeout"}[failure]
     assert len(result.stdout)+len(result.stderr) <= 8
     assert signals == [False, True]
+
+
+@pytest.mark.parametrize("size,ok", [(131072, True), (131073, False)])
+def test_default_input_limit_accepts_exact_utf8_byte_budget(tmp_path, size, ok):
+    from sonari.subprocess_runner import run_process
+    home = tmp_path/"home"
+    home.mkdir()
+    result = run_process([sys.executable, "-B", "-c", "import sys; print(len(sys.stdin.buffer.read()))"],
+        input_bytes=b"i"*size, cwd=str(tmp_path), env={"HOME":str(home), "PYTHONDONTWRITEBYTECODE":"1"},
+        deadline=time.monotonic()+2)
+    assert result.completed is ok
+    assert result.stdout == (b"131072\n" if ok else b"")
+    assert result.stderr == b""
+    assert list(home.iterdir()) == []
+
+
+@pytest.mark.parametrize("size,ok", [(524288, True), (524289, False)])
+def test_default_combined_output_budget_counts_both_streams(tmp_path, size, ok):
+    from sonari.subprocess_runner import run_process
+    home = tmp_path/"home"
+    home.mkdir()
+    result = run_process([sys.executable, "-B", "-c",
+        "import os; os.write(1,b'a'*262144); os.write(2,b'b'*"+str(size-262144)+")"],
+        input_bytes=b"", cwd=str(tmp_path), env={"HOME":str(home), "PYTHONDONTWRITEBYTECODE":"1"},
+        deadline=time.monotonic()+2)
+    assert result.completed is ok
+    assert len(result.stdout)+len(result.stderr) == 524288
+    if ok:
+        assert result.stdout == b"a"*262144
+        assert result.stderr == b"b"*262144
+    assert list(home.iterdir()) == []
+
+
+def test_expired_deadline_and_spawn_errors_return_empty_failed_results(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    import sonari.subprocess_runner as runner
+    monkeypatch.setattr(runner, "time", SimpleNamespace(monotonic=lambda: 5))
+    def forbidden(*args, **kwargs): raise AssertionError("spawn after deadline")
+    result = runner.run_process(["inert"], input_bytes=b"", cwd=str(tmp_path), env={}, deadline=5, popen=forbidden)
+    assert not result.completed and result.reason == "timeout"
+    assert result.stdout == b"" and result.stderr == b""
+    def missing(*args, **kwargs): raise FileNotFoundError("not installed")
+    result = runner.run_process(["inert"], input_bytes=b"", cwd=str(tmp_path), env={}, deadline=6, popen=missing)
+    assert not result.completed and result.reason == "unavailable"
+    assert result.stdout == b"" and result.stderr == b""
+
+
+@pytest.mark.skipif(os.name != "posix", reason="POSIX group lifecycle")
+def test_termination_signals_descendants_after_leader_exits(tmp_path):
+    """A descendant surviving group cleanup would create an observable late write."""
+    marker = tmp_path/"late-write"
+    code = (
+        "import os,signal,time,pathlib\n"
+        "signal.signal(signal.SIGTERM, signal.SIG_IGN)\n"
+        "if os.fork(): os._exit(0)\n"
+        "time.sleep(.8)\n"
+        "pathlib.Path("+repr(str(marker))+").write_text('survived cleanup')\n"
+    )
+    result = run_child(tmp_path, code, timeout=.2)
+    assert not result.completed and result.reason == "timeout"
+    time.sleep(.85)
+    assert not marker.exists()
+
+
+@pytest.mark.skipif(os.name != "posix", reason="POSIX signal handling")
+def test_graceful_term_is_tried_before_forced_kill(tmp_path):
+    marker = tmp_path/"term-received"
+    code = (
+        "import signal,time,pathlib,sys\n"
+        "def term(*args):\n"
+        " pathlib.Path("+repr(str(marker))+").write_text('term')\n"
+        " sys.exit(0)\n"
+        "signal.signal(signal.SIGTERM,term)\n"
+        "time.sleep(10)\n"
+    )
+    result = run_child(tmp_path, code, timeout=.25)
+    assert not result.completed
+    assert marker.read_text() == "term"
+
+
+@pytest.mark.skipif(os.name != "posix", reason="POSIX signal handling")
+def test_term_resistant_child_cancellation_escalates_promptly(tmp_path):
+    started = time.monotonic()
+    result = run_child(tmp_path,
+        "import signal,time; signal.signal(signal.SIGTERM,signal.SIG_IGN); time.sleep(10)", timeout=.2)
+    assert not result.completed
+    assert time.monotonic()-started < .8
+
+
+def test_late_cancel_overrides_overflow_during_cleanup(tmp_path, monkeypatch):
+    import io
+    import sonari.subprocess_runner as runner
+    cancel = threading.Event()
+    class Proc:
+        pid = 4242
+        returncode = 0
+        stdin = io.BytesIO()
+        stdout = io.BytesIO(b"overflow")
+        stderr = io.BytesIO()
+        def poll(self): return 0
+        def wait(self, timeout=None):
+            cancel.set()
+            return 0
+    monkeypatch.setattr(runner, "_signal_group", lambda *args, **kwargs: None)
+    result = runner.run_process(["inert"], input_bytes=b"", cwd=str(tmp_path), env={},
+        deadline=time.monotonic()+1, cancel=cancel, max_output_bytes=1, popen=lambda *a, **kw: Proc())
+    assert not result.completed and result.reason == "cancel"
+
+
+def test_closed_child_stdin_cannot_hide_small_slice_in_a_write_buffer(tmp_path):
+    """Synchronize a real peer close before feeding a slice smaller than one buffer."""
+    def spawn(*args, **kwargs):
+        child = subprocess.Popen(*args, **kwargs)
+        assert child.stdout.readline() == b"ready\n"
+        return child
+    result = run_child(tmp_path,
+        "import os,time; os.close(0); print('ready',flush=True); time.sleep(.05); print('partial answer')",
+        text=b"whole slice", popen=spawn)
+    assert not result.completed and result.reason == "error"
