@@ -487,3 +487,25 @@ could not bind loopback). Install/doctor regression cluster: **92 passed** befor
 final additive optional-harness fixes. HOME residue and bytecode inspections were empty.
 The controller owns independent review, full suite, base red probes, mutation gates,
 native plugin execution/command migration verification and final installation.
+
+Packaging review corrections extend the existing client, install-summary and doctor
+owners. The socket fake advances a shared monotonic clock while obeying each socket
+timeout; real transport authentication, request framing and reply parsing remain in
+the drive. Four deadline cases cover cumulative connect/auth/request/receive work and
+dribbling replies; on-time capability and 120-second permission replies retain their
+success paths. Startup rejects late success and bounds the real capability exchange.
+Doctor cases cover absent, failed and malformed capture status, exact boolean/count
+types, valid idle, active counts and initial degraded capture with zero attachments.
+
+Review test audit: the Codex-only doctor fixture now includes a valid idle status;
+all its prior assertions remain. The global isolation fixture tolerates only the exact
+absence of `sonari.codex_setup`, so source-only base probes reach feature behavior.
+An isolated baseline selection now has two feature failures (missing typed Claude
+entrypoint and no explicit Codex emission), one unchanged hook pass and no fixture
+errors; the same selection passes all three on head. Deadline TDD produced six
+behavioral failures before the fix; doctor TDD produced thirteen. Green verification:
+50 client/transport/readiness/bin regressions and 87 doctor/setup/install regressions.
+Local socket tests passed after the sandbox's bind restriction was lifted. Every run
+used fresh disposable HOME/CODEX_HOME with empty residue and no bytecode. Retained
+logs and runner: `/private/tmp/sonari-packaging-fixes-20260908/`. The controller still
+owns final independent delta review, house red/mutation/full gates and native integration.

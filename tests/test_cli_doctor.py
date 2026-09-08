@@ -1,4 +1,5 @@
 from unittest import mock
+import pytest
 
 from sonari import cli
 from sonari import kokoro_provision as kp
@@ -548,7 +549,8 @@ def test_reachable_old_daemon_is_incompatible():
 
 
 def test_codex_only_install_does_not_require_claude_plugin():
-    _, patches = _patches(send={'ok': True, 'capabilities': {'session_source': 1, 'codex_transcript': 1}})
+    _, patches = _patches(send={'ok': True, 'capabilities': {'session_source': 1, 'codex_transcript': 1},
+                               'codex': {'degraded': False, 'attached': 0, 'active': 0}})
     patches += [mock.patch('sonari.codex_setup.inspect_codex', return_value=('enabled', 'native hooks enabled')),
                 mock.patch('sonari.cli.doctor._claude_plugin_row', return_value=('Claude Code plugin', False, 'missing'))]
     rows = _as_dict(_run(patches))
@@ -584,3 +586,46 @@ def test_unavailable_optional_codex_probe_does_not_break_claude_only_install():
     rows = _as_dict(_run(patches))
     assert rows['Codex CLI plugin'][0] is True
     assert 'unverified' in rows['Codex CLI plugin'][1]
+
+
+@pytest.mark.parametrize('capture', [None, 'malformed', [], {},
+    {'degraded':False,'attached':0},
+    {'degraded':0,'attached':0,'active':0},
+    {'degraded':False,'attached':True,'active':0},
+    {'degraded':False,'attached':0,'active':False},
+    {'degraded':False,'attached':-1,'active':0},
+    {'degraded':False,'attached':0,'active':-1},
+    {'degraded':False,'attached':1.0,'active':0},
+    {'degraded':False,'attached':0,'active':'0'},
+])
+def test_unknown_or_malformed_codex_capture_is_not_healthy_idle(capture):
+    reply = {'ok':True,'capabilities':{'session_source':1,'codex_transcript':1}}
+    if capture is not None:
+        reply['codex'] = capture
+    _, patches = _patches(send=reply)
+    patches.append(mock.patch('sonari.codex_setup.inspect_codex',return_value=('enabled','enabled')))
+    row = _as_dict(_run(patches))['Codex capture']
+    assert row[0] is False
+    assert 'unavailable' in row[1] and 'no active' not in row[1]
+
+
+def test_failed_status_does_not_claim_idle_codex_capture():
+    def send(msg, **kwargs):
+        if msg['type'] == 'status':
+            raise TimeoutError('no status')
+        return {'ok':True,'capabilities':{'session_source':1,'codex_transcript':1}}
+    _, patches = _patches()
+    patches[3] = mock.patch('sonari.client.send',side_effect=send)
+    patches.append(mock.patch('sonari.codex_setup.inspect_codex',return_value=('enabled','enabled')))
+    rows = _as_dict(_run(patches))
+    assert rows['daemon socket'][0] is True
+    assert rows['Codex capture'][0] is False
+    assert 'unavailable' in rows['Codex capture'][1]
+
+
+def test_valid_attached_codex_capture_reports_counts():
+    _, patches = _patches(send={'ok':True,'codex':{'degraded':False,'attached':2,'active':1}})
+    patches.append(mock.patch('sonari.codex_setup.inspect_codex',return_value=('enabled','enabled')))
+    row = _as_dict(_run(patches))['Codex capture']
+    assert row[0] is True
+    assert '2 transcripts attached' in row[1] and '1 readers active' in row[1]

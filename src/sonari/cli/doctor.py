@@ -355,11 +355,18 @@ def doctor() -> list:
 
     if codex_enabled:
         capture = st.get("codex") if isinstance(st, dict) else None
-        degraded = isinstance(capture, dict) and capture.get("degraded") is True
-        results.append(("Codex capture", not degraded,
-                        "transcript capture degraded; native session remains available" if degraded else
-                        "no active Codex transcript attached yet" if not capture or capture.get("attached") == 0 else
-                        "{0} transcripts attached; {1} readers active".format(capture.get("attached", 0), capture.get("active", 0))))
+        valid = (isinstance(capture, dict)
+                 and type(capture.get("degraded")) is bool
+                 and all(type(capture.get(key)) is int and capture[key] >= 0
+                         for key in ("attached", "active")))
+        if not valid:
+            results.append(("Codex capture", False, "transcript capture status unavailable; cannot verify capture"))
+        else:
+            degraded = capture["degraded"]
+            results.append(("Codex capture", not degraded,
+                            "transcript capture degraded; native session remains available" if degraded else
+                            "no active Codex transcript attached yet" if capture["attached"] == capture["active"] == 0 else
+                            "{0} transcripts attached; {1} readers active".format(capture["attached"], capture["active"])))
 
     # Neural facts, probed ONCE per run: neural_healthy() spawns the venv
     # interpreter, and both the voice row (a configured Kokoro voice) and the
