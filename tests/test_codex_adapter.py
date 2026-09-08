@@ -485,3 +485,276 @@ def test_restore_rejects_unencodable_retained_strings(field):
     with pytest.raises(ValueError):
         CodexMapper.from_state(state)
     assert kinds(mapper.record(output())) == ['question_complete']
+
+
+@pytest.mark.parametrize('source', ['completed', 'response'])
+def test_each_message_source_emits_multiblock_content_without_its_pair(source):
+    mapper = CodexMapper(SID)
+    start(mapper)
+    record = completed() if source == 'completed' else response()
+    payload = record['payload']['item'] if source == 'completed' else record['payload']
+    block = 'Text' if source == 'completed' else 'output_text'
+    payload['content'] = [{'type': block, 'text': 'First.'},
+                          {'type': 'reasoning', 'text': 'Private.'},
+                          {'type': block, 'text': 'Second.'}]
+    events = mapper.record(record)
+    assert kinds(events) == ['assistant_text']
+    assert events[0]['text'] == 'First.\nSecond.'
+    assert events[0]['phase'] == 'commentary'
+    assert events[0]['item_id'] == 'msg_1'
+
+
+@pytest.mark.parametrize('source', ['native', 'wrapped'])
+def test_each_plan_source_preserves_complete_plan_without_its_pair(source):
+    mapper = CodexMapper(SID)
+    start(mapper, mode='plan')
+    text = '# Plan\n1. Inspect source.\n2. Run focused tests.\n3. Review output.'
+    record = (event('item_completed', thread_id=SID,
+                    item={'type': 'Plan', 'id': 'plan', 'text': '  ' + text + '\n'})
+              if source == 'native' else response(
+                  '<proposed_plan>\n' + text + '\n</proposed_plan>', 'final_answer', 'plan'))
+    events = mapper.record(record)
+    assert kinds(events) == ['plan']
+    assert events[0]['text'] == text
+    assert events[0]['phase'] == 'final_answer'
+
+
+@pytest.mark.parametrize('text,phase', [
+    ('<proposed_plan>Opening tag only with enough body to expose truncation.', 'final_answer'),
+    ('Closing tag only with enough body to expose truncation.</proposed_plan>', 'final_answer'),
+    ('<proposed_plan>Nested <proposed_plan> opening.</proposed_plan>', 'final_answer'),
+    ('<proposed_plan>Nested </proposed_plan> closing.</proposed_plan>', 'final_answer'),
+    ('<proposed_plan>This is commentary, not a final plan.</proposed_plan>', 'commentary'),
+])
+def test_partial_nested_or_commentary_plan_markup_remains_ordinary_prose(text, phase):
+    mapper = CodexMapper(SID)
+    start(mapper)
+    events = mapper.record(response(text, phase))
+    assert kinds(events) == ['assistant_text']
+    assert events[0]['text'] == text
+
+
+@pytest.mark.parametrize('questions', [[], tuple(QUESTIONS)])
+def test_nonlist_or_empty_question_set_does_not_consume_call(questions):
+    mapper = CodexMapper(SID)
+    start(mapper, mode='plan')
+    before = mapper.to_state()
+    assert hook(mapper, 'PreToolUse', tool_name='request_user_input',
+                tool_use_id='call_1', tool_input={'questions': questions}) == []
+    assert mapper.to_state() == before
+    assert kinds(pre(mapper)) == ['question']
+
+
+@pytest.mark.parametrize('field', ['file_path', 'notebook_path'])
+def test_malformed_unicode_path_is_rejected_even_with_valid_description(field):
+    mapper = CodexMapper(SID)
+    start(mapper)
+    before = mapper.to_state()
+    assert hook(mapper, 'PreToolUse', tool_name='Edit', tool_use_id='edit',
+                tool_input={field: chr(0xd800), 'description': 'Edit file'}) == []
+    assert mapper.to_state() == before
+
+
+@pytest.mark.parametrize('tool,tool_input,want', [
+    ('Bash', {'command': 'PRIVATE COMMAND'}, 'Run command'),
+    ('exec_command', {'cmd': 'PRIVATE COMMAND'}, 'Run command'),
+    ('shell_command', {'command': 'PRIVATE COMMAND'}, 'Run command'),
+    ('Write', {'file_path': '/project/INDEX'}, 'INDEX'),
+    ('Edit', {'file_path': '/project/app.py/'}, 'app.py'),
+    ('MultiEdit', {'file_path': 'app.py'}, 'app.py'),
+    ('NotebookEdit', {'notebook_path': '/project/notes.ipynb'}, 'notes.ipynb'),
+    ('Edit', {'file_path': '/project/first.py', 'notebook_path': '/project/second.ipynb'}, 'first.py'),
+    ('Edit', {}, 'Edit'),
+    ('Search', {'file_path': '/project/private'}, 'Search'),
+    ('Bash', {'description': '  ' + 'x' * 121 + '  '}, 'x' * 120),
+])
+def test_tool_summary_is_speakable_and_does_not_expose_full_command_or_path(tool, tool_input, want):
+    mapper = CodexMapper(SID)
+    start(mapper)
+    events = hook(mapper, 'PreToolUse', tool_name=tool, tool_use_id='tool', tool_input=tool_input)
+    assert kinds(events) == ['tool']
+    assert events[0]['summary'] == want
+
+
+@pytest.mark.parametrize('pending', [False, True])
+def test_item_retention_keeps_512_keys_and_evicts_oldest_unprotected_identity(pending):
+    mapper = CodexMapper(SID)
+    start(mapper, mode='plan')
+    if pending:
+        pre(mapper)
+    count = 511 if pending else 512
+    for index in range(count):
+        mapper.record(completed(item_id='item-' + str(index)))
+    assert mapper.record(completed(item_id='item-0')) == []
+    mapper.record(completed(item_id='newest'))
+    assert mapper.record(completed(item_id='item-1')) == []
+    assert kinds(mapper.record(completed(item_id='item-0'))) == ['assistant_text']
+    if pending:
+        assert pre(mapper) == []
+        assert kinds(mapper.record(output())) == ['question_complete']
+
+
+def test_33rd_turn_evicts_oldest_but_preserves_current_live_turn():
+    from uuid import UUID
+    mapper = CodexMapper(SID)
+    start(mapper)
+    for index in range(31):
+        mapper.record(completed(turn=str(UUID(int=index + 1))))
+    assert len(mapper.to_state()['turns']) == 32
+    mapper.record(completed(turn=T2))
+    state = mapper.to_state()
+    assert len(state['turns']) == 32
+    assert str(UUID(int=1)) not in state['turns']
+    assert mapper.record(completed(item_id='still-live'))[0]['disposition'] == 'live'
+
+
+@pytest.mark.parametrize('mode', ['plan', 'default'])
+def test_task_started_supplies_missing_hook_mode_and_retains_it_on_duplicates(mode):
+    mapper = CodexMapper(SID)
+    hook(mapper, 'UserPromptSubmit')
+    assert start(mapper, mode=mode) == []
+    # A later duplicate with a different/unknown mode cannot overwrite native mode.
+    assert start(mapper, mode='default' if mode == 'plan' else 'plan') == []
+    assert start(mapper, mode='invalid') == []
+    restored = CodexMapper.from_state(mapper.to_state())
+    assert restored.to_state()['turns'][T1]['mode'] == mode
+    assert kinds(pre(restored)) == (['question'] if mode == 'plan' else [])
+
+
+def test_turn_context_default_mode_and_model_survive_snapshot_restore():
+    mapper = CodexMapper(SID)
+    start(mapper, mode='plan')
+    mapper.record({'type': 'turn_context', 'payload': {
+        'turn_id': T1, 'model': 'gpt-6-astra', 'collaboration_mode': {'mode': 'default'}}})
+    restored = CodexMapper.from_state(mapper.to_state())
+    assert restored.to_state()['turns'][T1]['model'] == 'gpt-6-astra'
+    assert pre(restored) == []
+
+
+@pytest.mark.parametrize('source,reason', [
+    ('PostToolUse', 'answered'), ('function_call_output', 'answered'),
+    ('Interrupt', 'interrupted'), ('turn_aborted', 'interrupted'),
+    ('Stop', 'turn_complete'), ('task_complete', 'turn_complete'),
+    ('new_turn', 'superseded'), ('new_question', 'superseded'),
+])
+def test_each_question_completion_source_independently_closes_matching_question(source, reason):
+    mapper = CodexMapper(SID)
+    start(mapper, mode='plan')
+    pre(mapper)
+    if source == 'PostToolUse':
+        events = hook(mapper, source, tool_name='request_user_input', tool_use_id='call_1')
+    elif source == 'function_call_output':
+        events = mapper.record(output())
+    elif source in ('Interrupt', 'Stop'):
+        events = hook(mapper, source)
+    elif source in ('turn_aborted', 'task_complete'):
+        events = mapper.record(event(source))
+    elif source == 'new_turn':
+        events = start(mapper, T2)
+    else:
+        events = pre(mapper, call_id='next-question')
+    assert events[0]['kind'] == 'question_complete'
+    assert events[0]['call_id'] == 'call_1'
+    assert events[0]['reason'] == reason
+    assert mapper.record(output()) == []
+
+
+@pytest.mark.parametrize('source', ['Interrupt', 'turn_aborted', 'PreToolUse', 'function_call'])
+def test_unknown_turn_control_and_questions_are_noops(source):
+    mapper = CodexMapper(SID)
+    before = mapper.to_state()
+    if source == 'function_call':
+        events = mapper.record(call())
+    elif source == 'turn_aborted':
+        events = mapper.record(event(source))
+    elif source == 'PreToolUse':
+        events = pre(mapper)
+    else:
+        events = hook(mapper, source)
+    assert events == []
+    assert mapper.to_state() == before
+
+
+@pytest.mark.parametrize('source', ['item_completed', 'function_call', 'function_call_output'])
+def test_unrelated_record_with_valid_lookalike_payload_does_not_emit_or_consume_identity(source):
+    mapper = CodexMapper(SID)
+    start(mapper, mode='plan')
+    record = completed() if source == 'item_completed' else call() if source == 'function_call' else output()
+    record['payload']['type'] = 'unrelated'
+    before = mapper.to_state()
+    assert mapper.record(record) == []
+    assert mapper.to_state() == before
+    assert kinds(pre(mapper)) == ['question']
+
+
+def snapshot_v1(**turn_fields):
+    """Committed wire fixture: restoring a prior schema must retain live correlation."""
+    return {'schema': 1, 'native_session_id': SID, 'current_turn_id': T1, 'turns': {
+        T1: {'status': 'live', 'mode': 'default', 'model': None, 'seen': [],
+             'pending_question': None, **turn_fields}}}
+
+
+@pytest.mark.parametrize('seen,source', [
+    (['item:msg_1'], 'item'),
+    (['tool:tool_1'], 'tool'),
+    (['final:ed251864987c367e9641fbdc89c1d83e9bf0fa2e3eecef8f301c79f619bfac81'], 'final'),
+    (['plan:ed251864987c367e9641fbdc89c1d83e9bf0fa2e3eecef8f301c79f619bfac81'], 'plan'),
+])
+def test_schema_one_retained_identity_fixture_suppresses_replay(seen, source):
+    mapper = CodexMapper.from_state(snapshot_v1(seen=seen))
+    if source == 'tool':
+        events = hook(mapper, 'PreToolUse', tool_name='Bash', tool_use_id='tool_1', tool_input={})
+    elif source == 'plan':
+        events = mapper.record(event('item_completed', thread_id=SID,
+                                    item={'type': 'Plan', 'id': 'plan', 'text': 'Done.'}))
+    else:
+        events = mapper.record(completed('Done.', 'final_answer' if source == 'final' else 'commentary'))
+    assert events == []
+    assert mapper.record(completed('Fresh.', item_id='fresh'))[0]['disposition'] == 'live'
+
+
+def test_empty_schema_one_snapshot_can_restore_and_accept_first_native_start():
+    mapper = CodexMapper.from_state({'schema': 1, 'native_session_id': SID,
+                                    'current_turn_id': None, 'turns': {}})
+    assert kinds(start(mapper)) == ['turn_start']
+
+
+@pytest.mark.parametrize('corruption', [
+    'oversized_turns', 'absent_current', 'bad_turn_uuid', 'nondict_turn',
+    'oversized_seen', 'tuple_seen', 'second_live_turn', 'empty_pending', 'closed_pending',
+])
+def test_restore_rejects_invalid_bounds_identity_and_pending_lifecycle(corruption):
+    from uuid import UUID
+    state = snapshot_v1()
+    turn = state['turns'][T1]
+    if corruption == 'oversized_turns':
+        for index in range(32):
+            state['turns'][str(UUID(int=index + 1))] = {**turn, 'status': 'historical'}
+    elif corruption == 'absent_current':
+        state['current_turn_id'] = T2
+        turn['status'] = 'complete'
+    elif corruption == 'bad_turn_uuid':
+        state['turns']['bad'] = {**turn, 'status': 'historical'}
+    elif corruption == 'nondict_turn':
+        state['turns'][T2] = []
+    elif corruption == 'oversized_seen':
+        turn['seen'] = ['item:' + str(index) for index in range(513)]
+    elif corruption == 'tuple_seen':
+        turn['seen'] = ('item:one',)
+    elif corruption == 'second_live_turn':
+        state['turns'][T2] = deepcopy(turn)
+    elif corruption == 'empty_pending':
+        turn.update(mode='plan', pending_question='', seen=['call:'])
+    else:
+        turn.update(status='complete', mode='plan', pending_question='call_1', seen=['call:call_1'])
+    with pytest.raises(ValueError):
+        CodexMapper.from_state(state)
+
+
+def test_native_default_start_cannot_be_reclassified_by_duplicate_plan_start():
+    mapper = CodexMapper(SID)
+    start(mapper, mode='default')
+    assert start(mapper, mode='plan') == []
+    assert pre(mapper) == []
+    restored = CodexMapper.from_state(mapper.to_state())
+    assert pre(restored) == []
