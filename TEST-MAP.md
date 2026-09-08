@@ -85,7 +85,9 @@ session must never leak audio outside its own confirmations.
 | `test_catchup_burn.py`, `test_catchup_counts.py`, `test_catchup_press.py`, `test_catchup_render.py`, `test_catchup_sanitizer.py`, `test_catchup_slice.py` | 56 | D | `daemon/features/catchup.py`, `catchup.py` |
 | `test_assembler.py` | 14 | U | `assembler.py` |
 | `test_cleaner.py` | 10 | U | `cleaner.py` |
-| `test_summarizer.py` | 15 | U | `summarizer.py` |
+| `test_summarizer.py` | 17 | U/B | `summarizer.py` (existing Claude owner extended for bounded runner adoption) |
+| `test_subprocess_runner.py` | 13 cases | U/B | `subprocess_runner.py` (real harmless children: pipe backpressure, lifecycle, cancellation, byte/deadline limits) |
+| `test_codex_summarizer.py` | 23 cases | U | `codex_summarizer.py` (fake-credential isolation, verified build/model preflight, exact target model, whole-slice failure) |
 
 ## 5. Keepalive (Bluetooth)
 

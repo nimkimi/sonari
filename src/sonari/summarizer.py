@@ -7,10 +7,11 @@ from __future__ import annotations
 import json
 import os
 import shutil
-import signal
 import subprocess
 import tempfile
 import time
+
+from .subprocess_runner import run_process, MAX_INPUT_BYTES, MAX_FINAL_BYTES
 
 NARRATOR_PROMPT = (
     "You narrate a spoken catch-up for a developer who works by ear, "
@@ -29,7 +30,6 @@ _INSTRUCTION = "Summarize the session transcript on stdin as a spoken catch-up."
 _DISALLOWED_TOOLS = ("Bash,Read,Edit,Write,Glob,Grep,WebFetch,WebSearch,Task,"
                      "TodoWrite,NotebookEdit,BashOutput,KillShell,SlashCommand")
 _SCRUB_KEYS = ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN")
-_POLL_S = 0.05
 # The daemon runs as a LaunchAgent whose environment carries no user PATH, so
 # shutil.which misses a claude installed in the usual per-user locations
 # (live-diagnosed 2026-07-17: ~/.local/bin/claude invisible to the daemon).
@@ -63,16 +63,6 @@ class SummarizeResult:
     @classmethod
     def failed(cls, reason: str) -> "SummarizeResult":
         return cls(False, reason=reason)
-
-
-def _kill_group(proc) -> None:
-    try:
-        os.killpg(os.getpgid(proc.pid), signal.SIGKILL)
-    except (ProcessLookupError, OSError):
-        try:
-            proc.kill()
-        except OSError:
-            pass
 
 
 def _reason_from(raw: str) -> str:
@@ -128,6 +118,13 @@ class ClaudeCliSummarizer:
         return {k: v for k, v in self._env_source.items() if k not in _SCRUB_KEYS}
 
     def summarize(self, slice_text, timeout_s=30.0, cancel=None) -> "SummarizeResult":
+        deadline = time.monotonic() + timeout_s
+        try:
+            raw = slice_text.encode("utf-8")
+        except (UnicodeError, AttributeError):
+            return SummarizeResult.failed("error")
+        if len(raw) > MAX_INPUT_BYTES:
+            return SummarizeResult.failed("input_limit")
         resolved = self._which("claude")
         if resolved is None:
             return SummarizeResult.failed("unavailable")
@@ -137,39 +134,18 @@ class ClaudeCliSummarizer:
                 "--system-prompt", NARRATOR_PROMPT]
         cwd = tempfile.mkdtemp(prefix="sonari-catchup-")
         try:
+            result = run_process(argv, input_bytes=raw, cwd=cwd, env=self._child_env(),
+                                 deadline=deadline, cancel=cancel, popen=self._popen)
+            if not result.completed or (cancel is not None and cancel.is_set()):
+                return SummarizeResult.failed("error" if result.reason == "cancel" else result.reason)
             try:
-                proc = self._popen(
-                    argv, cwd=cwd, env=self._child_env(), stdin=subprocess.PIPE,
-                    stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
-                    start_new_session=True)
-            except (OSError, ValueError):
-                return SummarizeResult.failed("unavailable")
-            try:
-                proc.stdin.write(slice_text)   # slices are KBs, far under the pipe buffer
-                proc.stdin.close()
-            except (OSError, ValueError):
-                pass
-            deadline = time.monotonic() + timeout_s
-            while proc.poll() is None:
-                if cancel is not None and cancel.is_set():
-                    _kill_group(proc)
-                    return SummarizeResult.failed("error")
-                if time.monotonic() >= deadline:
-                    _kill_group(proc)
-                    return SummarizeResult.failed("timeout")
-                time.sleep(_POLL_S)
-            # Process has exited (poll() != None) -> both pipes are fully buffered,
-            # so these reads cannot deadlock. stderr feeds reason detection (a
-            # logged-out message can land there).
-            try:
-                out = proc.stdout.read() or ""
-            except (OSError, ValueError):
-                out = ""
-            try:
-                err = proc.stderr.read() or ""
-            except (OSError, ValueError, AttributeError):
-                err = ""
-            return _parse(out, err, proc.returncode)
+                parsed = _parse(result.stdout.decode("utf-8"), result.stderr.decode("utf-8"),
+                                result.returncode)
+            except UnicodeError:
+                return SummarizeResult.failed("error")
+            if parsed.is_ok and len(parsed.text.encode("utf-8")) > MAX_FINAL_BYTES:
+                return SummarizeResult.failed("output_limit")
+            return parsed
         finally:
             shutil.rmtree(cwd, ignore_errors=True)
 
