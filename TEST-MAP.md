@@ -344,3 +344,27 @@ runtime verification: [runtime reassessment](docs/superpowers/reviews/2026-09-07
 *This map reflects the audit's projected merge state, not a committed tree, at the time it was
 written. Regenerate the file-count/test-count header and the mutation table whenever the
 underlying branches change materially.*
+
+
+### Codex native mapper — 2026-09-08
+
+New owner: `tests/test_codex_adapter.py` (62 unit cases) owns the pure
+`adapters/codex.py` translation boundary. Existing `test_hooks_entry.py` remains
+the authoritative Claude hook mapper; none of its tests were modified.
+
+Native sequences cover completed/response pairs in both orders, Stop/task_complete
+fallbacks, Plan/wrapped finals, turn supersession, Plan-only native questions,
+result-before-call suppression, interruption without a result, permissions without
+fabricated call IDs, malformed input, snapshot validation and bounded eviction.
+Events retain native session/turn identity and a live/history-only disposition.
+Pending question identities survive item eviction. Exact state retains 32 turns
+and 512 item/call/content keys per turn; the coordinator owns prevention of
+ancient start replay through its committed file cursor and hook attachment epoch.
+No probabilistic stale-turn filter or daemon playback policy is introduced.
+
+Focused verification: 62 mapper + 34 unchanged Claude hook cases passed under
+disposable child HOME with bytecode disabled/cleared; HOME residue was empty.
+Initial TDD run: 26 expected failures against inert mapper methods. Additional
+sequence tests exposed and then closed result-before-call, pending-question
+eviction/restore, and authoritative-start-after-history gaps. Full-suite, base
+red-probe and diff-scoped mutation gates belong to the integration controller.
