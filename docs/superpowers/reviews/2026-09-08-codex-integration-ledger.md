@@ -2,7 +2,8 @@
 
 This records verified source and the authorized local installation in progress. The accepted deliverable
 is complete native terminal CLI support with shared Sonari controls. Internal
-checkpoints do not reduce that scope. Installed runtime remains 0.12.1.
+checkpoints do not reduce that scope. Runtime 0.13.0 is installed and healthy;
+the independently reviewed restore-health correction is being verified for 0.13.1.
 
 ## Integrated candidate
 
@@ -138,9 +139,46 @@ All production corrections below are independently reviewed and integrated:
   `/private/tmp/sonari-runtime-imports-fsrmg9l8/`.
 - Local installation is authorized. Back up and update runtime and plugin caches; verify health and source identity. Preserve history, neural
   voice environment, notify, global hooks and native trust settings.
-- Installed runtime is empirically unchanged: all71 tracked package files match
-  installed source `c568f43`, and the install record still declares0.12.1. Main
-  has only its pre-existing untracked drafts/ and scratchpad/; candidate work is
-  committed on build/codex-cli. No remote push/publication.
+- Runtime 0.13.0 and both native plugin caches were installed from `8a092ff`.
+  All85 checked cache files matched source. The daemon and hotkey LaunchAgents
+  are running; the subsequent live health check passed every row. Main contains
+  only pre-existing untracked drafts/ and scratchpad/. No remote push/publication.
 - Five existing xfails remain backlog: resume pile bury, aged-out frontier,
   orphan muted stream, unregistered auto-voice, and historyless roster retention.
+
+
+## Authorized installation and restore diagnostic follow-up
+
+The final approved-default release suite at `8a092ff` passed **2598 tests,
+1 skipped, 5 existing xfails, 76.99 seconds**; disposable homes stayed empty.
+Evidence: `/private/tmp/sonari-release-default-full-20260908.log`. Actual native
+Escape passed in `sonari-candidate-flow-20260908/run-6czu4i_c` (2.77 seconds):
+its hook arrived during a 20-second held SSE stream, target queued speech was
+cleared, and history/other-session queue stayed unchanged. Current-audio
+cancellation is covered by the permanent owner cases. A sentinel added to the
+diagnostic after that run was not loaded and is not claimed as tested.
+
+Original pre-upgrade backup:
+`~/.sonari/backups/20260908-115015-before-0.13.0/`. It preserves the post-graceful-
+stop version1 state with all400 entries, runtime, plugin caches, configuration
+and helper binaries. A reviewed one-time maintenance wrapper fenced only
+Sonari-owned daemon shims, unloaded the two services, verified graceful shutdown,
+ran the native installer, then restored every shim mode. This prevents lazy
+hooks/launchd from restarting the daemon during the existing runtime-copy window.
+No product installer behavior was added.
+
+The loader migrated successfully to version2. Its existing 24-hour retention
+expired one 41.75-hour-old session (200 entries), all retained in the original
+backup. The recent session's 200 entries retained every text value; only existing
+wall-stamp refresh behavior changed those entries. No restore-failed log appeared.
+
+The immediate installer doctor incorrectly warned that version1 was unreadable.
+The loader already accepted exact integer versions1 and2, whereas doctor rejected
+1 and accepted floating-point2.0. Fix `3d2b2bb` shares the existing exact-int
+predicate without changing migration/retention. Writer165 owners passed; two
+new diagnostic tests fail base, while13 loader cases explicitly characterize
+unchanged behavior. Independent review passed193 cases, including28 independent
+JSON edge cases; six expected diagnostic base failures reproduced. All58
+pre-existing test functions and assertions remain unchanged. Review evidence:
+`/private/tmp/sonari-restore-health-independent-u01_1toz/final-review.json`.
+Version0.13.1 metadata is prepared; house gate and patch installation are pending.

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.13.1 — 2026-09-08
+
+- Make restore health use the loader's exact version rule: legacy version 1 is
+  readable; noninteger versions are rejected. This corrects an upgrade warning
+  without changing history migration or retention.
+
 ## 0.13.0 — 2026-09-08
 
 - Add Codex CLI native plugin hooks for transcript-backed commentary and finals,
