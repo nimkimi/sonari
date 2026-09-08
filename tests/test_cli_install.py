@@ -274,3 +274,17 @@ def test_install_uses_venv_interpreter_when_neural_enabled(tmp_path, monkeypatch
     copy_mock.assert_called_once()
     write_mock.assert_called_once()
     assert ("install", "/venv/bin/python", str(tmp_path / "app")) in sup.calls
+
+
+def test_codex_configuration_failure_is_printed_and_fails_install(monkeypatch,tmp_path,capsys):
+    sup = FakeSupervisor(python='/PY/python3')
+    monkeypatch.setattr(cli,'_platform',lambda:fake_platform(supervisor=sup))
+    monkeypatch.setattr(cli.install,'_copy_app',lambda root:str(tmp_path/'app'))
+    monkeypatch.setattr(install_record,'write_install_record',lambda **kwargs:None)
+    monkeypatch.setattr('sonari.keymap.write_default_keymap_if_absent',lambda:None)
+    monkeypatch.setattr('sonari.keymap.write_resolved',lambda:None)
+    monkeypatch.setattr(paths,'ensure_sonari_dir',lambda:None)
+    monkeypatch.setattr('sonari.codex_setup.configure_codex',lambda:(False,'Codex setup refused sentinel'))
+    assert cli.install._install_body() != 0
+    assert 'Codex setup refused sentinel' in capsys.readouterr().out
+    assert ('notes',) not in sup.calls

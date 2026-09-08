@@ -792,3 +792,41 @@ reader/coordinator/persistence green: 185 passed / 3.38s (`test-l46bvs2t`), fres
 HOME/CODEX_HOME empty. Evidence root is the existing mutation-loop directory.
 The removed per-segment continuation mutant is obsolete; independent source-delta
 review/mutation is assigned to the parent, not claimed covered by that old mutant.
+
+
+Packaging mutation followup (base `81278f8`) extends seven existing owners with
+19 test functions / 36 cases; old files remain exact byte prefixes with all 289
+pre-existing assertions retained. Cases deepen setup CLI boundaries, optional
+harness health, exact native envelope/capture identity, bounded readiness,
+configuration-failure reporting and authenticated capability framing. No source
+changes or new owners. Final focused verification: 239 passed plus 3 separately
+isolated socket passes. All 85 original nonkills were replayed: 55 behavioral test kills,
+30 per-ID justified survivors; original 314-mutant accounting becomes 284 killed
+and 30 survivors. Both prior timeout IDs are deterministic deadline/polling
+assertion kills, not claimed real-clock hard hangs. Cadence, diagnostic prose and
+unused-default survivors are qualified individually in
+`docs/superpowers/reviews/2026-09-08-packaging-mutation-followup.md`. Every run had
+fresh HOME/CODEX_HOME, inert Codex discovery and empty residue/bytecode inspections.
+The controller retains final house/full/integration and independent-review ownership.
+
+Packaging full-suite hermeticity correction extends the existing paths/hooks
+owners with four cases: the canonical default Codex home, shared-path fallback
+for absent/empty CODEX_HOME, and an explicit relative override captured as an
+absolute immutable attachment value. `paths.DEFAULT_CODEX_HOME` is repointed by
+`tests/_isolation.py`; hooks read it live from the shared module. No hermeticity
+guard is allowlisted or weakened. TDD against `e390378` source: three new cases
+and the existing independent-home guard failed, while the explicit override
+characterization passed. After the fix, 103 paths/hooks/bin/isolation cases
+passed. Fresh HOME/CODEX_HOME and bytecode inspections were empty. Logs:
+`/private/tmp/sonari-packaging-fixes-20260908/centralized-codex-home-{red,green}.log`.
+The controller owns the small source delta mutation pass and integrated suite.
+
+House source-only red exposed that the first production-default path test could
+inherit a fixture-invented attribute: importlib.reload retains names absent from
+the base source. The new test now pins DEFAULT_CODEX_HOME through a fresh child
+import, with its own empty HOME/CODEX_HOME and residue checks before cleanup.
+The earlier pre-fixture TDD red did not establish source-only base authenticity.
+Corrected source-only `e390378` plus all head fixtures: three failures and one
+explicit-override characterization pass; current six-owner cluster: 103 passed.
+Logs are `centralized-codex-home-child-{red,green}.log` in the same evidence root.
+All assertions predating this paths correction remain unchanged.

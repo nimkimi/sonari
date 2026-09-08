@@ -396,3 +396,65 @@ def test_claude_source_metadata_including_first_foreground():
         assert msgs
         assert all(m.get('agent') == 'claude' and m.get('native_session_id') == 'native'
                    and m.get('model') == 'opus' for m in msgs)
+
+
+@__import__('pytest').mark.parametrize('event', ['SessionStart','UserPromptSubmit','PreToolUse',
+    'PostToolUse','PermissionRequest','Stop','Interrupt','SessionEnd'])
+def test_every_native_event_preserves_exact_path_and_native_payload(event,tmp_path):
+    from sonari.hooks_entry import codex_envelope
+    path = tmp_path/'native session.jsonl'
+    path.write_bytes(b'capture')
+    payload = {'session_id':'native','transcript_path':str(path),'extra':{'value':1}}
+    message = codex_envelope(event,payload)
+    assert message['event'] == event and message['payload'] == payload
+    assert message['attachment']['transcript_path'] == str(path)
+    assert message['attachment']['size'] == 7
+
+
+def test_unknown_native_event_is_not_emitted():
+    from sonari.hooks_entry import codex_envelope
+    assert codex_envelope('OtherEvent',{}) is None
+
+
+@__import__('pytest').mark.parametrize('present',[False,True])
+def test_native_attachment_preserves_terminal_context_and_default_auth_home(tmp_path,monkeypatch,present):
+    from sonari.hooks_entry import codex_envelope
+    monkeypatch.setenv('HOME',str(tmp_path))
+    monkeypatch.delenv('CODEX_HOME',raising=False)
+    for name,value in [('TERM_PROGRAM','iTerm.app'),('ITERM_SESSION_ID','terminal-session')]:
+        if present: monkeypatch.setenv(name,value)
+        else: monkeypatch.delenv(name,raising=False)
+    monkeypatch.setattr('sonari.ttyutil.controlling_tty',lambda: '/dev/ttys010')
+    attachment = codex_envelope('Stop',{})['attachment']
+    assert attachment['codex_home'] == str(tmp_path/'.codex')
+    assert attachment['tty'] == '/dev/ttys010'
+    assert attachment['term_program'] == ('iTerm.app' if present else '')
+    assert attachment['iterm_session_id'] == ('terminal-session' if present else '')
+
+
+def test_missing_claude_native_identity_stays_empty():
+    from sonari.hooks_entry import typed_claude_event
+    assert typed_claude_event('Stop',{})[0]['native_session_id'] == ''
+
+
+@__import__('pytest').mark.parametrize('configured', [None, ''])
+def test_native_default_auth_home_uses_shared_isolated_path(tmp_path, monkeypatch, configured):
+    from sonari import paths
+    from sonari.hooks_entry import codex_envelope
+    isolated = tmp_path / 'isolated-codex'
+    monkeypatch.setattr(paths, 'DEFAULT_CODEX_HOME', isolated, raising=False)
+    if configured is None:
+        monkeypatch.delenv('CODEX_HOME', raising=False)
+    else:
+        monkeypatch.setenv('CODEX_HOME', configured)
+    attachment = codex_envelope('Stop', {})['attachment']
+    assert attachment['codex_home'] == str(isolated)
+
+
+def test_native_explicit_auth_home_is_absolute_and_frozen(tmp_path, monkeypatch):
+    from sonari.hooks_entry import codex_envelope
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv('CODEX_HOME', 'relative-codex')
+    attachment = codex_envelope('Stop', {})['attachment']
+    monkeypatch.setenv('CODEX_HOME', 'later-codex')
+    assert attachment['codex_home'] == str(tmp_path / 'relative-codex')

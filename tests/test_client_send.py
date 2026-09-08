@@ -166,3 +166,17 @@ def test_permission_wait_retains_130_second_outer_budget(monkeypatch):
                             reply=b'{"decision":"allow"}\n')
     assert send({'type':'permission_request'}, expect_reply=True, timeout=130) == {'decision':'allow'}
     assert now[0] == 123 and wire.closed
+
+
+def test_zero_exchange_budget_cannot_authenticate_or_succeed(monkeypatch):
+    from sonari import client
+    _, wire = _timed_wire(monkeypatch)
+    assert client.supports_hooks('codex',timeout=0) is False
+    assert wire.sent == [] and wire.closed
+
+
+def test_capability_exchange_authenticates_with_exact_token_line(monkeypatch):
+    from sonari import client
+    _, wire = _timed_wire(monkeypatch)
+    assert client.supports_hooks('codex') is True
+    assert wire.sent[0] == b'tok\n'

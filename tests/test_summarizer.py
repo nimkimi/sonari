@@ -358,3 +358,15 @@ def test_claude_invalid_utf8_output_cannot_publish_answer():
             return proc
     result = ClaudeCliSummarizer(popen=Invalid(""), which=lambda n:"/c", env={}).summarize("slice")
     assert not result.is_ok and result.reason == "error"
+
+
+def test_explicit_unknown_source_snapshot_cannot_adopt_later_claude_identity():
+    from tests.daemon_helpers import make_daemon
+    daemon, _, _, sessions, config = make_daemon(foreground=None)
+    native = '22222222-2222-4222-8222-222222222222'
+    sessions.register(native,cwd='/work/project')
+    captured = sessions.source(native)
+    sessions.bind_source('claude',native,cwd='/work/project')
+    config['summarizer'] = 'claude'
+    assert daemon._summarizer(native,source=captured) is None
+    assert isinstance(daemon._summarizer(native),ClaudeCliSummarizer)
