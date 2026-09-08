@@ -246,3 +246,16 @@ def test_explicit_claude_uses_summary_model_and_preserves_off():
     assert summary.summarize("hello").is_ok
     argv = fake.calls[0]["argv"]
     assert argv[argv.index("--model") + 1] == "haiku"
+
+
+def test_daemon_preserves_captured_unknown_provenance_after_live_source_adoption():
+    from tests.daemon_helpers import make_daemon
+    daemon, _, _, sessions, config = make_daemon(foreground=None)
+    native = '22222222-2222-4222-8222-222222222222'
+    sessions.register(native, cwd='/work/project')
+    captured = sessions.source(native)
+    sessions.bind_source('claude', native, cwd='/work/project')
+    config['summarizer'] = 'claude'
+    # A later live identity must not authorize an earlier unknown-source slice.
+    assert daemon._summarizer(native, source=captured) is None
+    assert isinstance(daemon._summarizer(native), ClaudeCliSummarizer)

@@ -688,3 +688,31 @@ def test_source_v2_bad_roster_field_does_not_partially_restore(field, value):
     assert daemon.sessions.session_ids() == []
     assert dict(daemon._streams) == {}
     assert daemon._state._next_id == 0
+
+
+@pytest.mark.parametrize('agent, expected', [
+    (None, 'One session has unheard output. Another session is muted.'),
+    ('codex', 'One session has unheard output. Codex another session is muted.'),
+])
+def test_restore_announces_muted_unknown_folder_with_source_when_available(agent, expected):
+    from tests.daemon_helpers import make_daemon
+    src, *_ = make_daemon(foreground=None)
+    native = '22222222-2222-4222-8222-222222222222'
+    if agent:
+        key = src.sessions.bind_source(agent, native)
+    else:
+        src.sessions.register(native)
+        key = native
+    src.history.record(key, 'prose', 'Preserved output.')
+    src._stream(key).stopped = True
+    src._store.save(src._snapshot_state())
+    dst, _, speaker, _, _ = make_daemon(foreground=None)
+    dst._restore_state()
+    dst._announce_restored()
+    assert dst._restore_pending
+    dst.handle_message({'type': 'session_start', 'session': 'reader', 'cwd': '/work/reader'})
+    for _ in range(3):
+        dst._speak_loop_once()
+    assert expected in speaker.spoken
+    assert dst._stream(key).stopped
+    assert not dst._restore_pending
