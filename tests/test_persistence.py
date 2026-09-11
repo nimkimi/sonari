@@ -1100,3 +1100,43 @@ def test_native_reviewer_restore_uses_saved_scan_and_preserves_known_voice(tmp_p
     finally:
         src.codex.stop(); src.codex.join()
         dst.codex.stop(); dst.codex.join()
+
+
+@pytest.mark.parametrize('known_key,known_value', [
+    ('realtime_active', True), ('realtime_active', False),
+    ('approvals_reviewer', 'auto_review'), ('approvals_reviewer', 'user'),
+])
+def test_native_restore_recovers_one_unknown_field_without_overwriting_other_known_policy(tmp_path, monkeypatch, known_key, known_value):
+    from tests.daemon_helpers import make_daemon
+    from test_codex_coordinator import KEY, TURN, hook, reviewer_context, voice_context, native_response
+    from test_codex_reader import rollout, append, line
+    src, *_ = make_daemon(foreground=None)
+    dst, *_ = make_daemon(foreground=None)
+    monkeypatch.setattr(src.codex, '_poll_one', lambda: None)
+    monkeypatch.setattr(dst.codex, '_poll_one', lambda: None)
+    try:
+        p = rollout(tmp_path); src.codex.submit_hook(hook(p))
+        file_voice = not known_value if known_key == 'realtime_active' else False
+        file_reviewer = ('user' if known_value == 'auto_review' else 'auto_review') if known_key == 'approvals_reviewer' else 'auto_review'
+        append(p, line(voice_context(file_voice)) + line(reviewer_context(file_reviewer)))
+        src.codex.submit_hook(hook(p)); src.codex.stop(); src.codex.join()
+        state = src._snapshot_state()
+        turn = state['codex_attachments'][KEY]['mapper']['turns'][TURN]
+        # The known persisted policy is authoritative. Only the other field was
+        # absent in an old snapshot and is eligible for bounded file recovery.
+        unknown_key = 'approvals_reviewer' if known_key == 'realtime_active' else 'realtime_active'
+        turn[known_key] = known_value; turn.pop(unknown_key, None)
+        src._store.save(state); dst._restore_state()
+        dst.codex.submit_hook(hook(p))
+        append(p, line(native_response('After independent metadata recovery.')))
+        dst.codex.submit_hook(hook(p, 'SessionStart'))
+        queue = dst._stream(KEY).queue._items
+        expected_voice = known_value if known_key == 'realtime_active' else file_voice
+        assert any(i.text == 'After independent metadata recovery.' for i in queue) is (not expected_voice)
+        expected_reviewer = known_value if known_key == 'approvals_reviewer' else file_reviewer
+        reply = dst.codex.submit_hook(hook(p, 'PermissionRequest', tool_name='exec_command', tool_input={}))
+        assert (reply == {'decision': None}) is (expected_reviewer == 'auto_review')
+        assert (KEY in dst._pending_decisions) is (expected_reviewer != 'auto_review')
+    finally:
+        src.codex.stop(); src.codex.join()
+        dst.codex.stop(); dst.codex.join()

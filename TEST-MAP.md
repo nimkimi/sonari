@@ -989,3 +989,11 @@ Focused final green `tests-dst4wdnk`: 557 passed in 4.65 s. Native ordering
 All children use disposable HOME/CODEX_HOME, scrub credentials and disable bytecode;
 outer homes remain empty and native disposable state contains no auth.json.
 Root owns source-only red/mutation gates, independent review, integration and install.
+
+Approval restore follow-up adds four behavioral cross-field negative controls in
+`test_persistence.py`: recovering an unknown reviewer cannot change known voice,
+and recovering unknown voice cannot change a known auto/manual reviewer, even
+when bounded file metadata differs. Assertions drive prose queueing and permission
+ownership after restoration. Source is unchanged; these are characterization
+pins for the per-field recovery guard. Final focused selection: 561 passed in
+4.71 s (`tests-mupio9bq`), empty disposable homes and no bytecode.
