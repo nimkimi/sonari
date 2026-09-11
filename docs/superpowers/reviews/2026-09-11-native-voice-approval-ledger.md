@@ -9,8 +9,8 @@ Source candidate `ec1f52e` contains the independently reviewed voice correction
 `18adfce` (cherry-picked as `852a451`) and the approval correction. Release
 metadata is 0.13.2. The source release passed final gates and was installed from
 `ee4afe0` on 2026-09-11. A subsequently confirmed legacy-session metadata gap
-is being recovered separately below; do not conflate source proof with that
-remaining live migration.
+was recovered separately below. Source tests, native fixtures, and installed
+live delivery evidence are recorded distinctly.
 
 ## Native evidence and behavior
 
@@ -150,6 +150,43 @@ State-only recovery backup:
 restart-only wrapper3674395d26e4c85ee1c9f3a3596a1eb6becb3d15654b49a4b120975e659e41d7
 uses the same fence, graceful backup, atomic adoption and protected rollback;
 it reloads existing LaunchAgents without copying runtime or changing settings.
-Execution/readiness/fresh-permission observation remain pending at this checkpoint.
+The restart-only recovery completed successfully. Its final paused watermark
+was27962643; both recovered fields came from context25133402. The source/runtime
+remains0.13.2 fromee4afe0; no runtime recopy, plugin update or config change was
+part of this second recovery. The original paused snapshot remains unmodified
+in the state-only backup. All shims were restored and protected file hashes
+remain unchanged.
 All investigation, implementation and review agents in this repair were explicitly
 dispatched as GPT-6 Astra; the active model requirement remains GPT-6 Astra.
+
+
+## Final live verification and completion
+
+At2026-09-11T09:50:57Z, all26 unsandboxed doctor rows passed. Both the legacy
+text task and the native voice task were live, unstopped, with empty speech
+queues. Legacy metadata is false/auto_review; voice metadata is true/auto_review.
+Root and independent reviewer tested the legacy helper and complete restore
+before application:32 cases passed,17 semantic mutations caught,5 attachments
+and200 legacy history entries restored with no queued/spoken old history.
+
+A fresh approval-sensitive send_message_to_thread call from the formerly affected
+legacy task completed in3354 ms after recovery. The following live audit compared
+entry identities (turn/message/sequence/kind/text digest) against the final paused
+backup, avoiding restored timestamps as a false freshness signal. It found:
+
+- Zero new permission history entries across every session.
+- A fresh coordination tool entry from the legacy task with false/auto_review.
+- A fresh coordination tool entry from the voice task with true/auto_review.
+- A fresh assistant prose entry in the voice task retained as unheard history.
+- Both native reader cursors advanced, proving fresh capture after recovery.
+
+Evidence in `~/.sonari/backups/20260911-094341-before-legacy-policy-recovery/`:
+`installed-legacy-policy-audit.json`, `applied-migration-audit.json`,
+`migration-validation.log`, `final-doctor.log`, `final-status.json`, and
+`fresh-live-permission-proof.json` (observed2026-09-11T09:52:52Z).
+
+The approved fixes and required local migrations are complete. Ordinary text/CLI
+narration and real manual approval/navigation are preserved by the native and
+regression tests; no global mute or voice-call restart was used. Five existing
+expected failures remain unrelated backlog. No remote publication/push occurred.
+All source changes are committed; final ledger commits change documentation only.
