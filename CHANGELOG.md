@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.13.2 — 2026-09-11
+
+- Preserve native Codex voice metadata so Sonari keeps assistant replies in
+  history without automatically repeating Codex audio. Manual history controls
+  and subsequent ordinary text/CLI narration continue to work.
+- Let Codex handle requests assigned to its automatic reviewer immediately,
+  avoiding Sonari's unnecessary permission announcement and manual timeout.
+  Manual or unknown review policies keep Sonari's existing approval controls.
+- Preserve consumed turn metadata across delayed restart hooks and recover
+  missing legacy fields within the existing bounded metadata window.
+
 ## 0.13.1 — 2026-09-08
 
 - Make restore health use the loader's exact version rule: legacy version 1 is
