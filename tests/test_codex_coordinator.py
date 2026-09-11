@@ -1494,3 +1494,66 @@ def test_native_escape_default_cancels_only_its_session_speech(daemon, tmp_path,
         assert not daemon._stream(KEY).stopped
     finally:
         daemon._current_item = None
+
+
+def reviewer_context(reviewer='auto_review', turn=TURN):
+    return dict(type='turn_context', payload=dict(turn_id=turn, approvals_reviewer=reviewer))
+
+
+@pytest.mark.parametrize('boundary', ['bootstrap', 'incremental'])
+@pytest.mark.parametrize('voice', [True, False])
+def test_native_auto_reviewer_abstains_without_wait_speech_or_expiry(daemon, tmp_path, monkeypatch, boundary, voice):
+    p = rollout(tmp_path)
+    monkeypatch.setattr(daemon.codex, '_poll_one', lambda: None)
+    if boundary == 'bootstrap':
+        append(p, line(started()) + line(reviewer_context()) + line(voice_context(voice)))
+    daemon._handle_message_guarded(hook(p))
+    if boundary == 'incremental':
+        append(p, line(reviewer_context()) + line(voice_context(voice)))
+    def forbidden_wait(*args, **kwargs):
+        pytest.fail('automatic reviewer must receive hook abstention without a Sonari wait')
+    monkeypatch.setattr(daemon, '_await_permission_decision', forbidden_wait)
+    reply = daemon._handle_message_guarded(hook(p, 'PermissionRequest',
+        tool_name='send_message_to_thread', tool_input={}))
+    assert reply == {'decision': None}
+    assert KEY not in daemon._pending_decisions
+    assert not any(i.is_decision for i in daemon._stream(KEY).queue._items)
+    assert not any(e.kind == 'permission' for e in daemon.history._entries.get(KEY, []))
+    # Native can finish review/tool execution before the speech queue is drained.
+    daemon._handle_message_guarded(hook(p, 'PostToolUse',
+        tool_name='send_message_to_thread', tool_input={}, tool_response='Native approved.'))
+    daemon._handle_message_guarded(hook(p, 'Stop'))
+    while len(daemon._stream(KEY).queue): daemon._speak_loop_once()
+    assert not any('send_message' in (s or '') for s in daemon.speaker.spoken)
+    assert 'permission' not in daemon.speaker.earcons
+    assert 'permission_expired' not in daemon.speaker.earcons
+
+
+@pytest.mark.parametrize('reviewer', ['user', None, 'unknown', True, {}, []])
+@pytest.mark.parametrize('behavior', ['allow', 'deny'])
+def test_native_manual_or_unknown_reviewer_preserves_actionable_permission(daemon, tmp_path, reviewer, behavior):
+    p = rollout(tmp_path)
+    append(p, line(started()) + line(reviewer_context(reviewer)) + line(voice_context()))
+    daemon._handle_message_guarded(hook(p))
+    reply = daemon.codex.submit_hook(hook(p, 'PermissionRequest', tool_name='exec_command', tool_input={}))
+    pending = reply['pending']
+    assert pending is daemon._pending_decisions[KEY]
+    assert any(i.is_decision for i in daemon._stream(KEY).queue._items)
+    daemon.handle_message({'type': 'jump_decision', 'session': KEY})
+    daemon.handle_message({'type': 'answer_permission', 'session': KEY, 'behavior': behavior})
+    assert daemon._await_permission_decision(KEY, 0, pending=pending) == {'decision': behavior}
+
+
+@pytest.mark.parametrize('new_reviewer', ['auto_review', 'user', None])
+def test_native_reviewer_replacement_does_not_inherit_old_policy(daemon, tmp_path, monkeypatch, new_reviewer):
+    monkeypatch.setattr(daemon.codex, '_poll_one', lambda: None)
+    p = rollout(tmp_path); append(p, line(started()) + line(reviewer_context()))
+    daemon.codex.submit_hook(hook(p))
+    replacement = tmp_path / 'replacement.jsonl'
+    replacement.write_bytes(line(dict(type='session_meta', payload=dict(id=SID))))
+    if new_reviewer is not None:
+        append(replacement, line(reviewer_context(new_reviewer)))
+    replacement.replace(p)
+    reply = daemon.codex.submit_hook(hook(p, 'PermissionRequest', tool_name='exec_command', tool_input={}))
+    assert (reply == {'decision': None}) is (new_reviewer == 'auto_review')
+    assert (KEY in daemon._pending_decisions) is (new_reviewer != 'auto_review')

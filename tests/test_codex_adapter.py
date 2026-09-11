@@ -809,3 +809,48 @@ def test_native_default_start_cannot_be_reclassified_by_duplicate_plan_start():
     assert pre(mapper) == []
     restored = CodexMapper.from_state(mapper.to_state())
     assert pre(restored) == []
+
+
+@pytest.mark.parametrize('reviewer', ['auto_review', 'user', None, 'unknown', True, {}, []])
+def test_native_permission_reviewer_is_authoritative_per_turn_and_restores(reviewer):
+    mapper = CodexMapper(SID)
+    start(mapper)
+    mapper.record({'type': 'turn_context', 'payload': {
+        'turn_id': T1, 'approvals_reviewer': reviewer}})
+    mapper = CodexMapper.from_state(mapper.to_state())
+    permission = dict(tool_name='exec_command', tool_input={})
+    assert kinds(hook(mapper, 'PermissionRequest', **permission)) == (
+        [] if reviewer == 'auto_review' else ['permission'])
+    start(mapper, T2)
+    assert kinds(hook(mapper, 'PermissionRequest', T2, **permission)) == ['permission']
+
+
+@pytest.mark.parametrize('next_reviewer', ['user', None, 'unknown', True, {}, []])
+def test_native_permission_reviewer_explicit_invalid_or_manual_clears_auto(next_reviewer):
+    mapper = CodexMapper(SID); start(mapper)
+    for reviewer in ['auto_review', next_reviewer]:
+        mapper.record({'type': 'turn_context', 'payload': {
+            'turn_id': T1, 'approvals_reviewer': reviewer}})
+    assert kinds(hook(mapper, 'PermissionRequest', tool_name='exec_command', tool_input={})) == ['permission']
+
+
+def test_native_permission_ignores_hook_and_other_turn_reviewer_claims():
+    mapper = CodexMapper(SID); start(mapper)
+    mapper.record({'type': 'turn_context', 'payload': {
+        'turn_id': T2, 'approvals_reviewer': 'auto_review'}})
+    assert kinds(hook(mapper, 'PermissionRequest', approvals_reviewer='auto_review',
+                      tool_name='exec_command', tool_input={})) == ['permission']
+
+
+@pytest.mark.parametrize('reviewer', ['bogus', True, {}, []])
+def test_native_permission_restore_rejects_malformed_reviewer(reviewer):
+    mapper = CodexMapper(SID); start(mapper)
+    state = mapper.to_state(); state['turns'][T1]['approvals_reviewer'] = reviewer
+    with pytest.raises(ValueError): CodexMapper.from_state(state)
+
+
+def test_native_permission_legacy_snapshot_retains_manual_handling():
+    mapper = CodexMapper(SID); start(mapper)
+    state = mapper.to_state(); state['turns'][T1].pop('approvals_reviewer', None)
+    restored = CodexMapper.from_state(state)
+    assert kinds(hook(restored, 'PermissionRequest', tool_name='exec_command', tool_input={})) == ['permission']

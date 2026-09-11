@@ -981,3 +981,35 @@ def test_store_supported_versions_require_exact_integers(tmp_path, version, acce
     before = path.read_bytes()
     assert StateStore(path).load() == (payload if accepted else None)
     assert path.read_bytes() == before
+
+
+@pytest.mark.parametrize('legacy', [False, True])
+def test_native_reviewer_inactive_restore_recovers_consumed_policy(tmp_path, monkeypatch, legacy):
+    from tests.daemon_helpers import make_daemon
+    from test_codex_coordinator import KEY, hook, reviewer_context, texts
+    from test_codex_reader import rollout, append, line
+    src, *_ = make_daemon(foreground=None)
+    dst, *_ = make_daemon(foreground=None)
+    monkeypatch.setattr(src.codex, '_poll_one', lambda: None)
+    monkeypatch.setattr(dst.codex, '_poll_one', lambda: None)
+    try:
+        p = rollout(tmp_path)
+        src.codex.submit_hook(hook(p))
+        append(p, line(reviewer_context()))
+        src.codex.submit_hook(hook(p))
+        src.codex.stop(); src.codex.join()
+        state = src._snapshot_state()
+        if legacy:
+            for turn in state['codex_attachments'][KEY]['mapper']['turns'].values():
+                turn.pop('approvals_reviewer', None)
+            for record in state['codex_attachments'][KEY]['reader']['metadata']:
+                record['payload'].pop('approvals_reviewer', None)
+        src._store.save(state); dst._restore_state()
+        assert not dst.codex._attachments[KEY].active
+        reply = dst.codex.submit_hook(hook(p, 'PermissionRequest', tool_name='exec_command', tool_input={}))
+        assert reply == {'decision': None}
+        assert KEY not in dst._pending_decisions
+        assert texts(dst) == []
+    finally:
+        src.codex.stop(); src.codex.join()
+        dst.codex.stop(); dst.codex.join()

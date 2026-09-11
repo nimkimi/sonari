@@ -401,3 +401,16 @@ def test_old_partial_record_longer_than_metadata_window_is_skipped(tmp_path):
     r = reader(path)
     assert r.metadata == () and r.skipping
     assert r.floor == path.stat().st_size
+
+
+@pytest.mark.parametrize('reviewer', ['auto_review', 'user', None, 'unknown', True, {}, []])
+def test_native_permission_reviewer_metadata_is_bounded_and_validated(tmp_path, reviewer):
+    from sonari.daemon.codex_reader import RolloutReader
+    p = rollout(tmp_path)
+    append(p, line({'type': 'turn_context', 'payload': {
+        'turn_id': TURN, 'approvals_reviewer': reviewer, 'private': 'discard'}}))
+    r = reader(p)
+    expected = reviewer if reviewer in ('auto_review', 'user') else None
+    assert r.metadata == ({'type': 'turn_context', 'payload': {
+        'turn_id': TURN, 'approvals_reviewer': expected}},)
+    assert RolloutReader.from_state(r.to_state()).metadata == r.metadata
