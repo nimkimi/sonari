@@ -212,20 +212,21 @@ class CodexCoordinator:
                 if not previous.active:
                     state = previous.mapper.to_state()
                     current = state['turns'].get(state['current_turn_id'])
-                    if current is not None and current.get('realtime_active') is None:
+                    unknown = [k for k in ('realtime_active', 'approvals_reviewer')
+                               if current is not None and current.get(k) is None]
+                    if unknown:
                         # Older snapshots consumed turn_context without retaining
-                        # its voice flag. Recover only unknown metadata at the saved
+                        # these flags. Recover only unknown metadata at the saved
                         # scan; a delayed hook's older watermark cannot roll it back.
                         recovered = RolloutReader.attach(native, dict(capture,
                             size=previous.reader.scan))
                         mapper = CodexMapper.from_state(state)
                         for record in recovered.metadata:
                             if (record['type'] == 'turn_context' and
-                                    record['payload']['turn_id'] == mapper.current_turn_id and
-                                    'realtime_active' in record['payload']):
+                                    record['payload']['turn_id'] == mapper.current_turn_id):
                                 mapper.record({'type': 'turn_context', 'payload': {
                                     'turn_id': mapper.current_turn_id,
-                                    'realtime_active': record['payload']['realtime_active']}})
+                                    **{k: record['payload'][k] for k in unknown if k in record['payload']}}})
                         attachment = replace(attachment, mapper=mapper)
             else:
                 reader = RolloutReader.attach(native, capture)

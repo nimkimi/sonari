@@ -962,3 +962,30 @@ killed, no survivor/timeout. Independent final metadata/test audit is clean;
 all35 previous assertions in the final two owners remain. Independent175 owner
 cases passed in0.84s. Evidence: `sonari-restore-health-gates-20260908/` and
 `sonari-release-delta-independent-yydxv072/`.
+
+### Native automatic approval ownership — 2026-09-11
+
+Existing adapter, reader, coordinator and persistence owners gain additive cases
+for native `approvals_reviewer` provenance, immediate hook abstention, manual
+allow/deny, invalid/absent/other-turn policy, file replacement and delayed restore.
+No pre-existing tests or assertions change. The native mapper persists the optional
+reviewer field per turn without a schema bump; old snapshots default to unknown.
+Unknown voice/reviewer metadata recovers independently at the saved reader scan,
+retaining the reviewed delayed-hook correction in `18adfce`.
+
+The installed Codex 0.153.4 probe proves that PermissionRequest hooks run before
+native automatic review: an intentionally held hook prevents the reviewer request;
+review begins about 50 ms after the hook abstains. Valid synthetic allow executes
+a harmless marker, deny yields native rejection, and manual mode keeps hook approval.
+The fixed packaged candidate passes all three scenarios without any automatic
+permission speech, pending decision or expiry cue. This is native-owned review;
+Sonari never emits an allow decision for an automatic-review request.
+
+Evidence root `/private/tmp/sonari-auto-approval-evidence/`: initial owner red
+`tests-gq9kuoh0` (13 failed / 31 passed), persistence red `tests-gy5lvgpk`
+(2 failed); delayed-restore integration red `tests-_16u8tki` (2 failed / 4 passed).
+Focused final green `tests-dst4wdnk`: 557 passed in 4.65 s. Native ordering
+`run-m68hg6s9`: 3 passed; fixed packaged native `run-6t97kuuf`: 3 passed in 19.76 s.
+All children use disposable HOME/CODEX_HOME, scrub credentials and disable bytecode;
+outer homes remain empty and native disposable state contains no auth.json.
+Root owns source-only red/mutation gates, independent review, integration and install.
