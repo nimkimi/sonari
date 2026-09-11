@@ -36,6 +36,9 @@ def _metadata(obj):
         return None
     clean = {'turn_id': p['turn_id']}
     if obj.get('type') == 'turn_context':
+        if 'approvals_reviewer' in p:
+            reviewer = p['approvals_reviewer']
+            clean['approvals_reviewer'] = reviewer if reviewer in ('auto_review', 'user') else None
         if type(p.get('realtime_active')) is bool:
             clean['realtime_active'] = p['realtime_active']
         if _string(p.get('model')):

@@ -143,7 +143,8 @@ class CodexMapper:
                 oldest = next(t for t in self._turns if t != self.current_turn_id)
                 del self._turns[oldest]
             self._turns[turn_id] = {'status': 'historical', 'mode': None, 'model': None,
-                                    'seen': [], 'pending_question': None, 'realtime_active': None}
+                                    'seen': [], 'pending_question': None, 'realtime_active': None,
+                                    'approvals_reviewer': None}
         return self._turns[turn_id]
 
     @staticmethod
@@ -277,6 +278,11 @@ class CodexMapper:
         if summary is None:
             return []
         if event == 'PermissionRequest':
+            # Native Codex invokes this blocking hook BEFORE its automatic
+            # reviewer. Abstain without opening a human decision so native
+            # review can run; only validated current-turn metadata owns policy.
+            if turn['approvals_reviewer'] == 'auto_review':
+                return []
             return [self._event('permission', turn_id, tool=tool, summary=summary)]
         if tool == 'request_user_input':
             return self._question(turn_id, call_id, tool_input)
@@ -307,6 +313,9 @@ class CodexMapper:
         if record_type == 'turn_context':
             turn = self._turns.get(turn_id)
             if turn is not None:
+                if 'approvals_reviewer' in payload:
+                    reviewer = payload['approvals_reviewer']
+                    turn['approvals_reviewer'] = reviewer if reviewer in ('auto_review', 'user') else None
                 if type(payload.get('realtime_active')) is bool:
                     turn['realtime_active'] = payload['realtime_active']
                 collaboration = payload.get('collaboration_mode')
@@ -358,8 +367,10 @@ class CodexMapper:
         for turn_id, turn in turns.items():
             if not _uuid(turn_id) or not isinstance(turn, dict):
                 raise ValueError('invalid turn')
-            if set(turn) - {'realtime_active'} != {'status', 'mode', 'model', 'seen', 'pending_question'}:
+            if set(turn) - {'realtime_active', 'approvals_reviewer'} != {'status', 'mode', 'model', 'seen', 'pending_question'}:
                 raise ValueError('invalid turn fields')
+            if turn.get('approvals_reviewer') not in (None, 'auto_review', 'user'):
+                raise ValueError('invalid approval reviewer')
             if turn.get('realtime_active') is not None and type(turn['realtime_active']) is not bool:
                 raise ValueError('invalid realtime flag')
             if turn['status'] not in ('live', 'complete', 'interrupted', 'superseded', 'historical'):
@@ -381,4 +392,5 @@ class CodexMapper:
         mapper._turns = deepcopy(turns)
         for turn in mapper._turns.values():
             turn.setdefault('realtime_active', None)
+            turn.setdefault('approvals_reviewer', None)
         return mapper

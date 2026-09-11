@@ -211,22 +211,25 @@ class CodexCoordinator:
                 job.historical = not previous.active
                 if not previous.active:
                     # Older snapshots consumed turn_context without retaining its
-                    # voice flag. Recover only bounded metadata already consumed;
+                    # voice/reviewer flags. Recover only bounded metadata already consumed;
                     # retain the saved cursor and dedup state, never replay speech.
                     recovered = RolloutReader.attach(native, dict(capture,
                         size=min(previous.reader.scan, capture['size'])))
                     mapper = CodexMapper.from_state(previous.mapper.to_state())
                     for record in recovered.metadata:
                         if (record['type'] == 'turn_context' and
-                                record['payload']['turn_id'] == mapper.current_turn_id and
-                                'realtime_active' in record['payload']):
+                                record['payload']['turn_id'] == mapper.current_turn_id):
                             mapper.record({'type': 'turn_context', 'payload': {
                                 'turn_id': mapper.current_turn_id,
-                                'realtime_active': record['payload']['realtime_active']}})
+                                **{k: record['payload'][k] for k in
+                                   ('realtime_active', 'approvals_reviewer') if k in record['payload']}}})
                     attachment = replace(attachment, mapper=mapper)
             else:
                 reader = RolloutReader.attach(native, capture)
                 mapper = CodexMapper.from_state(previous.mapper.to_state()) if previous else CodexMapper(native)
+                # A replaced attachment cannot donate its old review policy.
+                mapper.record({'type': 'turn_context', 'payload': {
+                    'turn_id': mapper.current_turn_id, 'approvals_reviewer': None}})
                 # A replacement's validated current-turn context is newer than
                 # the old attachment, even when Submit does not open a new turn.
                 for record in reader.metadata:
