@@ -32,6 +32,21 @@ def append(path, data):
         f.write(data)
 
 
+@pytest.mark.parametrize('flag', [True, False, None, 'true', 1, {}, []])
+def test_native_voice_metadata_accepts_only_boolean_and_survives_restore(tmp_path, flag):
+    # Nonboolean cases characterize the existing conservative sanitization.
+    from sonari.daemon.codex_reader import RolloutReader
+    path = rollout(tmp_path)
+    append(path, line({'type': 'turn_context', 'payload': {
+        'turn_id': TURN, 'realtime_active': flag, 'unrelated': 'discard'}}))
+    r = reader(path)
+    expected = {'turn_id': TURN}
+    if type(flag) is bool:
+        expected['realtime_active'] = flag
+    assert r.metadata == ({'type': 'turn_context', 'payload': expected},)
+    assert RolloutReader.from_state(r.to_state()).metadata == r.metadata
+
+
 def test_capture_size_not_later_eof_and_metadata_only_bootstrap(tmp_path):
     from sonari.daemon.codex_reader import RolloutReader
     path = rollout(tmp_path)

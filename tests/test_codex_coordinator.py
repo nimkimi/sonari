@@ -40,6 +40,82 @@ def texts(d):
         return [e.text for e in d.history._entries.get(KEY, [])]
 
 
+def voice_context(flag=True, turn=TURN):
+    return dict(type='turn_context', payload=dict(turn_id=turn, realtime_active=flag))
+
+
+def native_response(text, item='native', phase='commentary', turn=TURN):
+    return dict(type='response_item', payload=dict(type='message', role='assistant',
+        id=item, phase=phase, content=[dict(type='output_text', text=text)],
+        internal_chat_message_metadata_passthrough=dict(turn_id=turn)))
+
+
+@pytest.mark.parametrize('boundary', ['bootstrap', 'incremental'])
+@pytest.mark.parametrize('flag', [True, False, None, 'true', 1])
+def test_native_voice_keeps_history_but_suppresses_automatic_prose(daemon, tmp_path, boundary, flag):
+    p = rollout(tmp_path)
+    if boundary == 'bootstrap':
+        append(p, line(started()) + line(voice_context(flag)))
+    daemon._handle_message_guarded(hook(p))
+    if boundary == 'incremental':
+        append(p, line(started()) + line(voice_context(flag)))
+    append(p, line(native_response('Native commentary.')) +
+           line(native_response('Native final.', item='final', phase='final_answer')))
+    wait_for(lambda: len(texts(daemon)) == 2)
+    daemon._handle_message_guarded(hook(p, 'Stop', last_assistant_message='Native final.'))
+    assert texts(daemon) == ['Native commentary.', 'Native final.']
+    assert [i.text for i in daemon._stream(KEY).queue._items] == (
+        [] if flag is True else ['Native commentary.', 'Native final.'])
+    assert daemon._stream(KEY).prose_buffer == []
+    assert daemon.history.current_turn(KEY) == 1
+    assert [e.heard for e in daemon.history._entries[KEY]] == [False, False]
+    daemon._handle_message_guarded(hook(p, turn=TURN2))
+    append(p, line(native_response('Following text.', turn=TURN2)))
+    daemon._handle_message_guarded(hook(p, 'Stop', turn=TURN2))
+    assert [i.text for i in daemon._stream(KEY).queue._items] == ['Following text.']
+
+
+def test_native_voice_stop_fallback_and_manual_history_read(daemon, tmp_path):
+    p = rollout(tmp_path)
+    append(p, line(started()) + line(voice_context()))
+    daemon._handle_message_guarded(hook(p))
+    daemon._handle_message_guarded(hook(p, 'Stop', last_assistant_message='Voice fallback.'))
+    assert texts(daemon) == ['Voice fallback.']
+    assert [i.text for i in daemon._stream(KEY).queue._items] == []
+    daemon.handle_message({'type': 'nav', 'to': 'first', 'session': KEY})
+    assert any('Voice fallback.' in i.text for i in daemon._stream(KEY).queue._items)
+
+
+def test_native_voice_duplicate_submit_cannot_restore_stale_bootstrap(daemon, tmp_path, monkeypatch):
+    monkeypatch.setattr(daemon.codex, '_poll_one', lambda: None)
+    p = rollout(tmp_path)
+    append(p, line(started()) + line(voice_context(False)))
+    daemon._handle_message_guarded(hook(p))
+    append(p, line(voice_context(True)))
+    daemon._handle_message_guarded(hook(p))
+    append(p, line(native_response('Voice after duplicate.')))
+    daemon._handle_message_guarded(hook(p, 'Stop'))
+    assert texts(daemon) == ['Voice after duplicate.']
+    assert list(daemon._stream(KEY).queue._items) == []
+
+
+@pytest.mark.parametrize('flag', [True, False])
+def test_native_voice_replacement_uses_matching_turn_context(daemon, tmp_path, flag):
+    p = rollout(tmp_path)
+    append(p, line(started()) + line(voice_context(not flag)))
+    daemon._handle_message_guarded(hook(p))
+    replacement = tmp_path / 'replacement.jsonl'
+    replacement.write_bytes(line(dict(type='session_meta', payload=dict(id=SID))) +
+        line(started()) + line(voice_context(flag)))
+    replacement.replace(p)
+    daemon._handle_message_guarded(hook(p))
+    append(p, line(native_response('Replacement output.')))
+    daemon._handle_message_guarded(hook(p, 'Stop'))
+    assert texts(daemon) == ['Replacement output.']
+    assert [i.text for i in daemon._stream(KEY).queue._items] == (
+        [] if flag else ['Replacement output.'])
+
+
 @pytest.fixture
 def daemon():
     d, *_ = make_daemon(foreground=None)

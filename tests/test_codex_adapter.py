@@ -71,6 +71,34 @@ def kinds(events):
     return [e['kind'] for e in events]
 
 
+@pytest.mark.parametrize('flag', [True, False, None, 'true', 1, {}, []])
+def test_native_voice_prose_policy_is_per_turn_and_survives_restore(flag):
+    mapper = CodexMapper(SID)
+    start(mapper, mode='plan')
+    mapper.record({'type': 'turn_context', 'payload': {
+        'turn_id': T1, 'realtime_active': flag}})
+    mapper = CodexMapper.from_state(mapper.to_state())
+    prose = mapper.record(response())[0]
+    assert prose.get('realtime_active', False) is (flag is True)
+    assert prose['disposition'] == 'live'
+    assert kinds(pre(mapper)) == ['question']
+    closing = hook(mapper, 'Stop', last_assistant_message='Fallback.')
+    assert closing[0].get('realtime_active', False) is (flag is True)
+    assert kinds(closing) == ['assistant_text', 'question_complete', 'turn_complete']
+    hook(mapper, 'UserPromptSubmit', turn=T2)
+    assert mapper.record(response(turn=T2))[0].get('realtime_active', False) is False
+
+
+def test_native_voice_missing_legacy_state_preserves_normal_output():
+    # red-probe: characterization of backwards-compatible ordinary speech.
+    mapper = CodexMapper(SID)
+    start(mapper)
+    state = mapper.to_state()
+    state['turns'][T1].pop('realtime_active', None)
+    restored = CodexMapper.from_state(state)
+    assert restored.record(response())[0].get('realtime_active', False) is False
+
+
 @pytest.mark.parametrize('reverse', [False, True])
 def test_paired_items_stop_and_task_complete_narrate_each_once(reverse):
     mapper = CodexMapper(SID)

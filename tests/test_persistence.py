@@ -753,6 +753,50 @@ def test_codex_restore_inactive_atomic_cursor_history_and_backlog_activation(tmp
         dst.codex.stop(); dst.codex.join()
 
 
+@pytest.mark.parametrize('legacy', [False, True])
+def test_native_voice_inactive_restore_recovers_current_context_without_replay(tmp_path, monkeypatch, legacy):
+    from tests.daemon_helpers import make_daemon
+    from test_codex_coordinator import KEY, TURN, hook, native_response, voice_context, texts
+    from test_codex_reader import rollout, append, line
+    src, *_ = make_daemon(foreground=None)
+    dst, *_ = make_daemon(foreground=None)
+    monkeypatch.setattr(src.codex, '_poll_one', lambda: None)
+    monkeypatch.setattr(dst.codex, '_poll_one', lambda: None)
+    try:
+        p = rollout(tmp_path)
+        src._handle_message_guarded(hook(p))
+        append(p, line(voice_context()) + line(native_response('Already captured.')))
+        src._handle_message_guarded(hook(p))
+        src.codex.stop(); src.codex.join()
+        state = src._snapshot_state()
+        attachment = state['codex_attachments'][KEY]
+        cursor = attachment['reader']['cursor']
+        assert cursor == p.stat().st_size
+        if legacy:
+            # 0.13.1 saved the consumed cursor but omitted native voice metadata.
+            for turn in attachment['mapper']['turns'].values():
+                turn.pop('realtime_active', None)
+            for record in attachment['reader']['metadata']:
+                record['payload'].pop('realtime_active', None)
+        src._store.save(state)
+        dst._restore_state()
+        assert not dst.codex._attachments[KEY].active
+        assert dst.codex.snapshot()[KEY]['reader']['cursor'] == cursor
+        assert texts(dst) == ['Already captured.']
+        append(p, line(native_response('While offline.', item='offline')))
+        dst._handle_message_guarded(hook(p))
+        assert texts(dst) == ['Already captured.', 'While offline.']
+        assert not any(i.text in texts(dst) for i in dst._stream(KEY).queue._items)
+        append(p, line(native_response('After activation.', item='new')))
+        dst._handle_message_guarded(hook(p, 'Stop', last_assistant_message='Voice fallback.'))
+        assert texts(dst) == ['Already captured.', 'While offline.', 'After activation.', 'Voice fallback.']
+        assert not any(i.text in texts(dst) for i in dst._stream(KEY).queue._items)
+        assert dst.history.current_turn(KEY) == 1
+    finally:
+        src.codex.stop(); src.codex.join()
+        dst.codex.stop(); dst.codex.join()
+
+
 def test_codex_invalid_attachment_rejects_entire_restore_before_adoption(tmp_path):
     from tests.daemon_helpers import make_daemon
     from test_codex_coordinator import KEY, hook
