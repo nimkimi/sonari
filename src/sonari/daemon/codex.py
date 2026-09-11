@@ -209,6 +209,21 @@ class CodexCoordinator:
                 previous.reader.read(limit=previous.reader.scan)
                 attachment = replace(previous, active=True, status=None, codex_home=capture['codex_home'])
                 job.historical = not previous.active
+                if not previous.active:
+                    # Older snapshots consumed turn_context without retaining its
+                    # voice flag. Recover only bounded metadata already consumed;
+                    # retain the saved cursor and dedup state, never replay speech.
+                    recovered = RolloutReader.attach(native, dict(capture,
+                        size=min(previous.reader.scan, capture['size'])))
+                    mapper = CodexMapper.from_state(previous.mapper.to_state())
+                    for record in recovered.metadata:
+                        if (record['type'] == 'turn_context' and
+                                record['payload']['turn_id'] == mapper.current_turn_id and
+                                'realtime_active' in record['payload']):
+                            mapper.record({'type': 'turn_context', 'payload': {
+                                'turn_id': mapper.current_turn_id,
+                                'realtime_active': record['payload']['realtime_active']}})
+                    attachment = replace(attachment, mapper=mapper)
             else:
                 reader = RolloutReader.attach(native, capture)
                 mapper = CodexMapper.from_state(previous.mapper.to_state()) if previous else CodexMapper(native)
@@ -439,7 +454,8 @@ class CodexCoordinator:
                     if live and ordinal == history.current_turn(key):
                         entries = [history.record(key, 'prose', c) for c in chunks]
                         history.end_message(key)
-                        effects += [('prose', e) for e in entries]
+                        if not event.get('realtime_active', False):
+                            effects += [('prose', e) for e in entries]
                     else:
                         history.insert_complete(key, ordinal, 'prose', chunks)
             elif kind in ('question', 'plan', 'tool'):

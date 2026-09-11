@@ -23,6 +23,33 @@ def test_empty_pile_says_nothing_to_catch_up_and_no_worker():
     assert daemon._catchup is None
 
 
+def test_native_voice_manual_catchup_uses_unheard_history(tmp_path, monkeypatch):
+    from test_codex_coordinator import KEY, hook, native_response, voice_context, started
+    from test_codex_reader import rollout, append, line
+    import sonari.codex_summarizer as module
+    captured = []
+    def summarize(self, text, **kwargs):
+        captured.append(text)
+        return SummarizeResult.ok('Manually requested voice summary.')
+    monkeypatch.setattr(module.CodexCliSummarizer, 'summarize', summarize)
+    daemon, *_ = make_daemon(foreground=None)
+    daemon.config['summarizer'] = 'claude'
+    try:
+        p = rollout(tmp_path)
+        append(p, line(started()) + line(voice_context()))
+        daemon._handle_message_guarded(hook(p, model='gpt-6-astra'))
+        append(p, line(native_response('The voice history is available.')))
+        daemon._handle_message_guarded(hook(p, 'Stop'))
+        assert not daemon._stream(KEY).queue._items
+        daemon.handle_message(_catch_up(KEY))
+        posted = daemon._catchup_inbox.get(timeout=2)
+        assert posted['ok'] is True
+        assert posted['text'] == 'Manually requested voice summary.'
+        assert 'assistant: The voice history is available.' in captured[0]
+    finally:
+        daemon.codex.stop(); daemon.codex.join()
+
+
 def test_ack_announces_pile_magnitude_and_folder():
     daemon, queue, speaker, sessions, config = make_daemon(summarizer=FakeSummarizer())
     sessions.set_foreground("fg", cwd="/x/myrepo")

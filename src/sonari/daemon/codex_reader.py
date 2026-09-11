@@ -36,6 +36,8 @@ def _metadata(obj):
         return None
     clean = {'turn_id': p['turn_id']}
     if obj.get('type') == 'turn_context':
+        if type(p.get('realtime_active')) is bool:
+            clean['realtime_active'] = p['realtime_active']
         if _string(p.get('model')):
             clean['model'] = p['model']
         collaboration = p.get('collaboration_mode')

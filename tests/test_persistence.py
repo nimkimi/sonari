@@ -754,10 +754,12 @@ def test_codex_restore_inactive_atomic_cursor_history_and_backlog_activation(tmp
 
 
 @pytest.mark.parametrize('legacy', [False, True])
-def test_native_voice_inactive_restore_recovers_current_context_without_replay(tmp_path, monkeypatch, legacy):
+@pytest.mark.parametrize('outside_window', [False, True])
+def test_native_voice_inactive_restore_recovers_current_context_without_replay(tmp_path, monkeypatch, legacy, outside_window):
     from tests.daemon_helpers import make_daemon
-    from test_codex_coordinator import KEY, TURN, hook, native_response, voice_context, texts
+    from test_codex_coordinator import KEY, TURN2, hook, native_response, voice_context, texts
     from test_codex_reader import rollout, append, line
+    from sonari.daemon.codex_reader import METADATA_CAP
     src, *_ = make_daemon(foreground=None)
     dst, *_ = make_daemon(foreground=None)
     monkeypatch.setattr(src.codex, '_poll_one', lambda: None)
@@ -765,7 +767,10 @@ def test_native_voice_inactive_restore_recovers_current_context_without_replay(t
     try:
         p = rollout(tmp_path)
         src._handle_message_guarded(hook(p))
-        append(p, line(voice_context()) + line(native_response('Already captured.')))
+        append(p, line(voice_context()) + line(voice_context(False, turn=TURN2)) +
+               line(native_response('Already captured.')))
+        if outside_window:
+            append(p, line({'type': 'unrelated', 'payload': {'padding': 'x' * METADATA_CAP}}))
         src._handle_message_guarded(hook(p))
         src.codex.stop(); src.codex.join()
         state = src._snapshot_state()
@@ -790,7 +795,12 @@ def test_native_voice_inactive_restore_recovers_current_context_without_replay(t
         append(p, line(native_response('After activation.', item='new')))
         dst._handle_message_guarded(hook(p, 'Stop', last_assistant_message='Voice fallback.'))
         assert texts(dst) == ['Already captured.', 'While offline.', 'After activation.', 'Voice fallback.']
-        assert not any(i.text in texts(dst) for i in dst._stream(KEY).queue._items)
+        automatic = [i.text for i in dst._stream(KEY).queue._items if i.text in texts(dst)]
+        # red-probe: characterization for legacy + outside_window. Bounded
+        # recovery cannot invent missing metadata; unknown keeps normal speech.
+        # New snapshots retain the flag independently of transcript distance.
+        assert automatic == (['After activation.', 'Voice fallback.']
+                             if legacy and outside_window else [])
         assert dst.history.current_turn(KEY) == 1
     finally:
         src.codex.stop(); src.codex.join()

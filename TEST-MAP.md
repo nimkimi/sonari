@@ -1,5 +1,36 @@
 # TEST-MAP — Sonari suite, post test-integrity audit
 
+### Native voice automatic prose policy — 2026-09-11
+
+Extend the existing reader, mapper, coordinator, persistence and catch-up press
+owners with 15 functions / 43 cases. Exact boolean `turn_context.realtime_active`
+is retained per native turn. Automatic assistant prose is quiet for true; live
+history, unheard markers, manual navigation/catch-up, plans, choices, permissions
+and completion cues retain their existing semantics. Real guarded hooks and file
+polling cover bootstrap/incremental capture, duplicate Submit, Stop fallback,
+same-turn replacement, later text turns, foreign turns and Claude/other-session
+isolation. Coordination-report prose follows the same flag; names never decide
+policy. Existing markdown cleaning remains unchanged.
+
+Mapper schema 1 accepts optional `realtime_active` as boolean or null; missing old
+fields load as unknown. New snapshots persist the observation. Inactive attachment
+activation may recover matching current-turn voice metadata from the existing
+validated 256 KiB window ending at the saved scan, without resetting the reader or
+replaying history. Older state whose context lies outside that window remains
+unknown and preserves normal speech. This limit is explicitly tested; the live
+0.13.1 upgrade requires the controller's separately reviewed exact-context backfill
+for its long current turn. No runtime whole-transcript scan or window inflation.
+
+Final source-only base `d1e0c1c` with the new tests: **16 failed, 27 passed**
+(`/private/tmp/sonari-voice-test.PG3UVU`); compatibility cases intentionally pass
+base. Focused ten-owner verification: **541 passed in 5.12 seconds**
+(`/private/tmp/sonari-voice-test.p8ymE3`). Every test/helper process used disposable
+HOME/CODEX_HOME, a scrubbed environment and disabled bytecode; inspected homes and
+checkout bytecode were empty. Runner: `/private/tmp/sonari-native-voice-run.sh`.
+Tamper audit: zero deleted or modified pre-existing test lines/assertions; no new
+test suite. Parent owns independent review, house red/mutation/full gates and
+source-verified installation. This change performs no live-state mutation.
+
 Packaging child-process isolation follow-up: the existing doctor shim test in
 `test_bin_sonari.py` now supplies an inert Codex executable on the child's PATH.
 The in-process Codex discovery monkeypatch cannot cross that subprocess boundary.

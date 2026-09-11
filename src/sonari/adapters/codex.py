@@ -143,7 +143,7 @@ class CodexMapper:
                 oldest = next(t for t in self._turns if t != self.current_turn_id)
                 del self._turns[oldest]
             self._turns[turn_id] = {'status': 'historical', 'mode': None, 'model': None,
-                                    'seen': [], 'pending_question': None}
+                                    'seen': [], 'pending_question': None, 'realtime_active': None}
         return self._turns[turn_id]
 
     @staticmethod
@@ -201,7 +201,8 @@ class CodexMapper:
         if duplicate:
             return []
         return [self._event('plan' if plan else 'assistant_text', turn_id,
-                            text=text, phase=phase, item_id=item_id)]
+                            text=text, phase=phase, item_id=item_id,
+                            realtime_active=turn['realtime_active'] is True)]
 
     def _finish_question(self, turn_id, reason, call_id=None):
         turn = self._turns.get(turn_id)
@@ -306,6 +307,8 @@ class CodexMapper:
         if record_type == 'turn_context':
             turn = self._turns.get(turn_id)
             if turn is not None:
+                if type(payload.get('realtime_active')) is bool:
+                    turn['realtime_active'] = payload['realtime_active']
                 collaboration = payload.get('collaboration_mode')
                 mode = collaboration.get('mode') if isinstance(collaboration, dict) else None
                 if mode in ('plan', 'default'):
@@ -355,8 +358,10 @@ class CodexMapper:
         for turn_id, turn in turns.items():
             if not _uuid(turn_id) or not isinstance(turn, dict):
                 raise ValueError('invalid turn')
-            if set(turn) != {'status', 'mode', 'model', 'seen', 'pending_question'}:
+            if set(turn) - {'realtime_active'} != {'status', 'mode', 'model', 'seen', 'pending_question'}:
                 raise ValueError('invalid turn fields')
+            if turn.get('realtime_active') is not None and type(turn['realtime_active']) is not bool:
+                raise ValueError('invalid realtime flag')
             if turn['status'] not in ('live', 'complete', 'interrupted', 'superseded', 'historical'):
                 raise ValueError('invalid turn status')
             if turn['mode'] not in (None, 'plan', 'default'):
@@ -374,4 +379,6 @@ class CodexMapper:
                 raise ValueError('invalid pending question')
         mapper.current_turn_id = current
         mapper._turns = deepcopy(turns)
+        for turn in mapper._turns.values():
+            turn.setdefault('realtime_active', None)
         return mapper

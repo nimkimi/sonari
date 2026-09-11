@@ -59,16 +59,18 @@ def test_native_voice_keeps_history_but_suppresses_automatic_prose(daemon, tmp_p
     daemon._handle_message_guarded(hook(p))
     if boundary == 'incremental':
         append(p, line(started()) + line(voice_context(flag)))
-    append(p, line(native_response('Native commentary.')) +
+    append(p, line(native_response('send_message_to_thread reported completion.')) +
            line(native_response('Native final.', item='final', phase='final_answer')))
     wait_for(lambda: len(texts(daemon)) == 2)
     daemon._handle_message_guarded(hook(p, 'Stop', last_assistant_message='Native final.'))
-    assert texts(daemon) == ['Native commentary.', 'Native final.']
+    # Existing markdown cleaning removes paired underscores before history.
+    assert texts(daemon) == ['sendmessageto_thread reported completion.', 'Native final.']
     assert [i.text for i in daemon._stream(KEY).queue._items] == (
-        [] if flag is True else ['Native commentary.', 'Native final.'])
+        [] if flag is True else ['sendmessageto_thread reported completion.', 'Native final.'])
     assert daemon._stream(KEY).prose_buffer == []
     assert daemon.history.current_turn(KEY) == 1
     assert [e.heard for e in daemon.history._entries[KEY]] == [False, False]
+    assert daemon.speaker.earcons.count('turn_done') == 1
     daemon._handle_message_guarded(hook(p, turn=TURN2))
     append(p, line(native_response('Following text.', turn=TURN2)))
     daemon._handle_message_guarded(hook(p, 'Stop', turn=TURN2))
@@ -84,6 +86,17 @@ def test_native_voice_stop_fallback_and_manual_history_read(daemon, tmp_path):
     assert [i.text for i in daemon._stream(KEY).queue._items] == []
     daemon.handle_message({'type': 'nav', 'to': 'first', 'session': KEY})
     assert any('Voice fallback.' in i.text for i in daemon._stream(KEY).queue._items)
+
+
+def test_native_voice_sessionstart_bootstraps_only_fresh_output(daemon, tmp_path):
+    p = rollout(tmp_path)
+    append(p, line(started()) + line(voice_context()) + line(native_response('Before attachment.')))
+    daemon._handle_message_guarded(hook(p, 'SessionStart'))
+    append(p, line(native_response('Fresh voice output.', item='fresh')))
+    daemon._handle_message_guarded(hook(p, 'Stop'))
+    assert texts(daemon) == ['Fresh voice output.']
+    assert not any(i.text == 'Fresh voice output.' for i in daemon._stream(KEY).queue._items)
+    assert daemon.history.current_turn(KEY) == 1
 
 
 def test_native_voice_duplicate_submit_cannot_restore_stale_bootstrap(daemon, tmp_path, monkeypatch):
@@ -114,6 +127,67 @@ def test_native_voice_replacement_uses_matching_turn_context(daemon, tmp_path, f
     assert texts(daemon) == ['Replacement output.']
     assert [i.text for i in daemon._stream(KEY).queue._items] == (
         [] if flag else ['Replacement output.'])
+
+
+def test_native_voice_observation_affects_only_later_matching_assistant_prose(daemon, tmp_path, monkeypatch):
+    monkeypatch.setattr(daemon.codex, '_poll_one', lambda: None)
+    p = rollout(tmp_path)
+    daemon._handle_message_guarded(hook(p))
+    append(p, line(voice_context(turn=TURN2)) +
+           line(native_response('Before observed voice.', item='before')) +
+           line(voice_context()) +
+           line(native_response('During observed voice.', item='during')) +
+           line(voice_context(False)) +
+           line(native_response('After observed voice.', item='after')))
+    daemon._handle_message_guarded(hook(p, 'Stop'))
+    assert texts(daemon) == ['Before observed voice.', 'During observed voice.', 'After observed voice.']
+    assert [i.text for i in daemon._stream(KEY).queue._items] == [
+        'Before observed voice.', 'After observed voice.']
+
+
+def test_native_voice_does_not_suppress_claude_or_other_native_session(daemon, tmp_path):
+    from test_daemon_prose import _prose
+    p = rollout(tmp_path)
+    append(p, line(started()) + line(voice_context()))
+    daemon._handle_message_guarded(hook(p))
+    daemon.handle_message(dict(type='session_start', agent='claude', session=SID))
+    daemon.handle_message(dict(_prose(SID, 'Claude CLI still speaks.', 0, True), agent='claude'))
+    other_sid = '44444444-4444-4444-8444-444444444444'
+    other = tmp_path / 'other.jsonl'
+    other.write_bytes(line(dict(type='session_meta', payload=dict(id=other_sid))))
+    envelope = hook(other, turn=TURN2)
+    envelope['payload']['session_id'] = other_sid
+    assert daemon._handle_message_guarded(envelope) == {'ok': True}
+    append(other, line(native_response('Other native text.', turn=TURN2)))
+    envelope = dict(envelope, event='Stop', attachment=capture(other))
+    daemon._handle_message_guarded(envelope)
+    append(p, line(native_response('This native voice stays quiet.')))
+    daemon._handle_message_guarded(hook(p, 'Stop'))
+    assert texts(daemon) == ['This native voice stays quiet.']
+    assert list(daemon._stream(KEY).queue._items) == []
+    assert [i.text for i in daemon._stream(SID).queue._items if i.forward] == ['Claude CLI still speaks.']
+    assert [i.text for i in daemon._stream('codex:' + other_sid).queue._items] == ['Other native text.']
+
+
+def test_native_voice_preserves_permission_choice_plan_and_completion_semantics(daemon, tmp_path):
+    from test_codex_adapter import QUESTIONS
+    p = rollout(tmp_path)
+    append(p, line(started()) + line(voice_context()))
+    daemon._handle_message_guarded(hook(p))
+    daemon._handle_message_guarded(hook(p, 'PreToolUse', tool_name='request_user_input',
+        tool_input={'questions': QUESTIONS}, tool_use_id='voice-question'))
+    assert daemon._stream(KEY).options is not None
+    assert any(i.is_decision for i in daemon._stream(KEY).queue._items)
+    pending = daemon.codex.submit_hook(hook(p, 'PermissionRequest',
+        tool_name='send_message_to_thread', tool_input={}))['pending']
+    assert pending is daemon._pending_decisions[KEY]
+    assert any('send_message_to_thread' in i.text for i in daemon._stream(KEY).queue._items)
+    append(p, line(native_response('<proposed_plan>Keep the plan.</proposed_plan>',
+        phase='final_answer')))
+    daemon._handle_message_guarded(hook(p, 'Stop'))
+    assert any('Keep the plan.' in i.text for i in daemon._stream(KEY).queue._items)
+    assert daemon._stream(KEY).options is None
+    assert daemon.speaker.earcons.count('turn_done') == 1
 
 
 @pytest.fixture

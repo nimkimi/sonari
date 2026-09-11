@@ -99,6 +99,29 @@ def test_native_voice_missing_legacy_state_preserves_normal_output():
     assert restored.record(response())[0].get('realtime_active', False) is False
 
 
+def test_native_voice_matching_boolean_backfill_in_legacy_state_roundtrips():
+    mapper = CodexMapper(SID)
+    start(mapper)
+    state = mapper.to_state()
+    state['turns'][T1].pop('realtime_active', None)
+    state['turns'][T1]['realtime_active'] = True
+    restored = CodexMapper.from_state(state)
+    assert restored.to_state() == state
+    assert restored.record(response())[0]['realtime_active'] is True
+
+
+@pytest.mark.parametrize('flag', [1, 'true', {}, []])
+def test_native_voice_corrupt_persisted_flag_is_rejected(flag):
+    # red-probe: characterization. Old state rejects the unknown field; new
+    # state must keep rejecting values that are not booleans or unknown None.
+    mapper = CodexMapper(SID)
+    start(mapper)
+    state = mapper.to_state()
+    state['turns'][T1]['realtime_active'] = flag
+    with pytest.raises(ValueError):
+        CodexMapper.from_state(state)
+
+
 @pytest.mark.parametrize('reverse', [False, True])
 def test_paired_items_stop_and_task_complete_narrate_each_once(reverse):
     mapper = CodexMapper(SID)
