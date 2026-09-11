@@ -1063,3 +1063,40 @@ def test_native_reviewer_inactive_restore_recovers_consumed_policy(tmp_path, mon
     finally:
         src.codex.stop(); src.codex.join()
         dst.codex.stop(); dst.codex.join()
+
+
+@pytest.mark.parametrize('legacy', [False, True])
+@pytest.mark.parametrize('old_reviewer,new_reviewer', [('auto_review', 'user'), ('user', 'auto_review')])
+def test_native_reviewer_restore_uses_saved_scan_and_preserves_known_voice(tmp_path, monkeypatch, old_reviewer, new_reviewer, legacy):
+    from tests.daemon_helpers import make_daemon
+    from test_codex_coordinator import KEY, TURN, hook, reviewer_context, voice_context
+    from test_codex_reader import rollout, append, line
+    src, *_ = make_daemon(foreground=None)
+    dst, *_ = make_daemon(foreground=None)
+    monkeypatch.setattr(src.codex, '_poll_one', lambda: None)
+    monkeypatch.setattr(dst.codex, '_poll_one', lambda: None)
+    try:
+        p = rollout(tmp_path); src.codex.submit_hook(hook(p))
+        append(p, line(reviewer_context(old_reviewer)) + line(voice_context(False)))
+        old_hook = hook(p); src.codex.submit_hook(old_hook)
+        append(p, line(reviewer_context(new_reviewer)) + line(voice_context(True)))
+        src.codex.submit_hook(hook(p))
+        src.codex.stop(); src.codex.join()
+        state = src._snapshot_state()
+        attachment = state['codex_attachments'][KEY]
+        saved_cursor = attachment['reader']['cursor']
+        if legacy:
+            for turn in attachment['mapper']['turns'].values(): turn.pop('approvals_reviewer', None)
+            for record in attachment['reader']['metadata']: record['payload'].pop('approvals_reviewer', None)
+        src._store.save(state); dst._restore_state()
+        assert dst.codex.submit_hook(old_hook) == {'ok': True}
+        restored = dst.codex.snapshot()[KEY]
+        assert restored['reader']['cursor'] == saved_cursor
+        assert restored['mapper']['turns'][TURN]['realtime_active'] is True
+        assert restored['mapper']['turns'][TURN]['approvals_reviewer'] == new_reviewer
+        reply = dst.codex.submit_hook(hook(p, 'PermissionRequest', tool_name='exec_command', tool_input={}))
+        assert (reply == {'decision': None}) is (new_reviewer == 'auto_review')
+        assert (KEY in dst._pending_decisions) is (new_reviewer != 'auto_review')
+    finally:
+        src.codex.stop(); src.codex.join()
+        dst.codex.stop(); dst.codex.join()
