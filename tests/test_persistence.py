@@ -807,6 +807,56 @@ def test_native_voice_inactive_restore_recovers_current_context_without_replay(t
         dst.codex.stop(); dst.codex.join()
 
 
+@pytest.mark.parametrize('legacy', [False, True])
+@pytest.mark.parametrize('old_flag,new_flag', [(True, False), (False, True)])
+def test_native_voice_restore_does_not_regress_to_delayed_hook_watermark(tmp_path, monkeypatch, old_flag, new_flag, legacy):
+    from tests.daemon_helpers import make_daemon
+    from test_codex_coordinator import KEY, TURN, hook, native_response, voice_context
+    from test_codex_reader import rollout, append, line
+    src, *_ = make_daemon(foreground=None)
+    dst, *_ = make_daemon(foreground=None)
+    monkeypatch.setattr(src.codex, '_poll_one', lambda: None)
+    monkeypatch.setattr(dst.codex, '_poll_one', lambda: None)
+    try:
+        p = rollout(tmp_path)
+        src._handle_message_guarded(hook(p))
+        append(p, line(voice_context(old_flag)))
+        old_hook = hook(p)
+        src._handle_message_guarded(old_hook)
+        append(p, line(voice_context(new_flag)))
+        src._handle_message_guarded(hook(p))
+        src.codex.stop(); src.codex.join()
+        state = src._snapshot_state()
+        attachment = state['codex_attachments'][KEY]
+        saved_cursor = attachment['reader']['cursor']
+        assert saved_cursor > old_hook['attachment']['size']
+        if legacy:
+            for turn in attachment['mapper']['turns'].values():
+                turn.pop('realtime_active', None)
+            for record in attachment['reader']['metadata']:
+                record['payload'].pop('realtime_active', None)
+            assert all('realtime_active' not in turn for turn in attachment['mapper']['turns'].values())
+            assert all('realtime_active' not in record['payload'] for record in attachment['reader']['metadata'])
+        src._store.save(state)
+        dst._restore_state()
+        assert dst.codex.snapshot()[KEY]['mapper']['turns'][TURN]['realtime_active'] is (
+            None if legacy else new_flag)
+        assert dst._handle_message_guarded(old_hook) == {'ok': True}
+        activated = dst.codex.snapshot()[KEY]
+        assert activated['reader']['cursor'] == saved_cursor
+        assert activated['mapper']['turns'][TURN]['realtime_active'] is new_flag
+        # Drive the poller directly so a second hook cannot accidentally repair
+        # failed inactive recovery before we observe its playback consequence.
+        append(p, line(native_response('Fresh output after delayed activation.')))
+        from sonari.daemon.codex import CodexCoordinator
+        CodexCoordinator._poll_one(dst.codex)
+        queued = [i.text for i in dst._stream(KEY).queue._items]
+        assert ('Fresh output after delayed activation.' in queued) is (not new_flag)
+    finally:
+        src.codex.stop(); src.codex.join()
+        dst.codex.stop(); dst.codex.join()
+
+
 def test_codex_invalid_attachment_rejects_entire_restore_before_adoption(tmp_path):
     from tests.daemon_helpers import make_daemon
     from test_codex_coordinator import KEY, hook

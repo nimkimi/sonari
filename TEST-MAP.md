@@ -31,6 +31,19 @@ Tamper audit: zero deleted or modified pre-existing test lines/assertions; no ne
 test suite. Parent owns independent review, house red/mutation/full gates and
 source-verified installation. This change performs no live-state mutation.
 
+Native voice review correction: the existing persistence owner adds one four-case
+matrix for delayed hook watermarks, both boolean directions and known/legacy
+snapshots. Legacy fixtures explicitly omit the flag from both mapper and reader
+metadata. The test checks the activated mapper and unchanged cursor immediately,
+then polls fresh output without a second hook that could mask failed recovery.
+All four cases failed against `237b146` (`/private/tmp/sonari-voice-test.Pmdz0d`).
+Inactive recovery now fills only unknown current-turn flags and uses the saved
+scan, preserving known persisted observations when an older hook arrives. The
+ten-owner cluster passes **545 cases in 5.18 seconds**
+(`/private/tmp/sonari-voice-test.3Ejqp3`); home and bytecode inspections are empty.
+All tests/assertions predating this review remain unchanged. Initial mutation
+candidate `237b146` is superseded; parent owns renewed review and final source gates.
+
 Packaging child-process isolation follow-up: the existing doctor shim test in
 `test_bin_sonari.py` now supplies an inert Codex executable on the child's PATH.
 The in-process Codex discovery monkeypatch cannot cross that subprocess boundary.

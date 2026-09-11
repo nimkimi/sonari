@@ -210,20 +210,23 @@ class CodexCoordinator:
                 attachment = replace(previous, active=True, status=None, codex_home=capture['codex_home'])
                 job.historical = not previous.active
                 if not previous.active:
-                    # Older snapshots consumed turn_context without retaining its
-                    # voice/reviewer flags. Recover only bounded metadata already consumed;
-                    # retain the saved cursor and dedup state, never replay speech.
-                    recovered = RolloutReader.attach(native, dict(capture,
-                        size=min(previous.reader.scan, capture['size'])))
-                    mapper = CodexMapper.from_state(previous.mapper.to_state())
-                    for record in recovered.metadata:
-                        if (record['type'] == 'turn_context' and
-                                record['payload']['turn_id'] == mapper.current_turn_id):
-                            mapper.record({'type': 'turn_context', 'payload': {
-                                'turn_id': mapper.current_turn_id,
-                                **{k: record['payload'][k] for k in
-                                   ('realtime_active', 'approvals_reviewer') if k in record['payload']}}})
-                    attachment = replace(attachment, mapper=mapper)
+                    state = previous.mapper.to_state()
+                    current = state['turns'].get(state['current_turn_id'])
+                    if current is not None and current.get('realtime_active') is None:
+                        # Older snapshots consumed turn_context without retaining
+                        # its voice flag. Recover only unknown metadata at the saved
+                        # scan; a delayed hook's older watermark cannot roll it back.
+                        recovered = RolloutReader.attach(native, dict(capture,
+                            size=previous.reader.scan))
+                        mapper = CodexMapper.from_state(state)
+                        for record in recovered.metadata:
+                            if (record['type'] == 'turn_context' and
+                                    record['payload']['turn_id'] == mapper.current_turn_id and
+                                    'realtime_active' in record['payload']):
+                                mapper.record({'type': 'turn_context', 'payload': {
+                                    'turn_id': mapper.current_turn_id,
+                                    'realtime_active': record['payload']['realtime_active']}})
+                        attachment = replace(attachment, mapper=mapper)
             else:
                 reader = RolloutReader.attach(native, capture)
                 mapper = CodexMapper.from_state(previous.mapper.to_state()) if previous else CodexMapper(native)
