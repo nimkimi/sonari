@@ -431,36 +431,46 @@ class SessionManager:
                     "source": asdict(record.source)}
                 for s, record in self._sessions.items()}
 
-    def load_state(self, data) -> None:
-        """Validate a roster before adoption; source-less v1 records stay unknown."""
+    def load_state(self, data, *, dropped=None) -> None:
+        """Validate a roster before adoption; source-less v1 records stay unknown.
+
+        `dropped=None` keeps the strict all-or-nothing contract; a list collects
+        `(key, reason)` for each malformed row and skips it (restore uses this).
+        First of two duplicate bindings wins."""
         records = {}
         numbers = {}
         bindings = set()
         for key, row in data.items():
-            if not isinstance(key, str) or not isinstance(row, dict):
-                raise ValueError("invalid session roster entry")
-            folder, number = row.get("folder"), row.get("number")
-            if folder is not None and not isinstance(folder, str):
-                raise ValueError("session folder must be a string or null")
-            if number is not None and (type(number) is not int or number < 1):
-                raise ValueError("session number must be a positive integer")
-            value = row.get("source", {})
-            if not isinstance(value, dict):
-                raise ValueError("invalid session source")
-            source = SessionSource(agent=value.get("agent"),
-                                   native_session_id=value.get("native_session_id"))
-            if source.agent is None:
-                if source.native_session_id is not None:
-                    raise ValueError("unknown source has contradictory provenance")
-            else:
-                _validate_source(source.agent, source.native_session_id)
-                if key not in (source.native_session_id,
-                               source.agent + ":" + source.native_session_id):
-                    raise ValueError("source binding does not match session key")
-                binding = (source.agent, source.native_session_id)
-                if binding in bindings:
-                    raise ValueError("duplicate source binding")
-                bindings.add(binding)
+            try:
+                if not isinstance(key, str) or not isinstance(row, dict):
+                    raise ValueError("invalid session roster entry")
+                folder, number = row.get("folder"), row.get("number")
+                if folder is not None and not isinstance(folder, str):
+                    raise ValueError("session folder must be a string or null")
+                if number is not None and (type(number) is not int or number < 1):
+                    raise ValueError("session number must be a positive integer")
+                value = row.get("source", {})
+                if not isinstance(value, dict):
+                    raise ValueError("invalid session source")
+                source = SessionSource(agent=value.get("agent"),
+                                       native_session_id=value.get("native_session_id"))
+                if source.agent is None:
+                    if source.native_session_id is not None:
+                        raise ValueError("unknown source has contradictory provenance")
+                else:
+                    _validate_source(source.agent, source.native_session_id)
+                    if key not in (source.native_session_id,
+                                   source.agent + ":" + source.native_session_id):
+                        raise ValueError("source binding does not match session key")
+                    binding = (source.agent, source.native_session_id)
+                    if binding in bindings:
+                        raise ValueError("duplicate source binding")
+                    bindings.add(binding)
+            except ValueError as exc:
+                if dropped is None:
+                    raise
+                dropped.append((key, str(exc)))
+                continue
             records[key] = SessionRecord(folder=folder, source=source)
             if number is not None:
                 numbers[key] = number

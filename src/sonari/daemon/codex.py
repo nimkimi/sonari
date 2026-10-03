@@ -496,19 +496,28 @@ class CodexCoordinator:
                 for key, a in self._attachments.items()}
 
     @staticmethod
-    def restore_candidates(data, sessions, history):
+    def restore_candidates(data, sessions, history, *, dropped=None):
+        """`dropped=None` is all-or-nothing; a list collects `(key, reason)` per bad
+        attachment and skips it. A non-dict file shape always raises."""
         if not isinstance(data, dict):
             raise ValueError('invalid Codex attachments')
         result = {}
         for key, value in data.items():
-            reader = RolloutReader.from_state(value['reader'])
-            mapper = CodexMapper.from_state(value['mapper'])
-            source = sessions.source(key)
-            if source.agent != 'codex' or source.native_session_id != reader.native or mapper.native_session_id != reader.native:
-                raise ValueError('attachment source mismatch')
-            bindings = value['bindings']
-            if not isinstance(bindings, dict) or any(not _uuid(k) or type(v) is not int or not 1 <= v <= history.current_turn(key) for k, v in bindings.items()):
-                raise ValueError('invalid turn binding')
+            try:
+                reader = RolloutReader.from_state(value['reader'])
+                mapper = CodexMapper.from_state(value['mapper'])
+                source = sessions.source(key)
+                if source.agent != 'codex' or source.native_session_id != reader.native or mapper.native_session_id != reader.native:
+                    raise ValueError('attachment source mismatch')
+                bindings = value['bindings']
+                if not isinstance(bindings, dict) or any(not _uuid(k) or type(v) is not int or not 1 <= v <= history.current_turn(key) for k, v in bindings.items()):
+                    raise ValueError('invalid turn binding')
+            except (ValueError, TypeError, KeyError) as exc:
+                # Indexing a non-dict or key-less row raises TypeError/KeyError.
+                if dropped is None:
+                    raise
+                dropped.append((key, repr(exc)))
+                continue
             result[key] = Attachment(key, reader, mapper, dict(bindings), active=False)
         return result
 

@@ -166,7 +166,7 @@ Mutation: **PENDING, not started** — scope resolved (30 files), no mutmut run 
 | File(s) | Tests | Tier | Src module(s) |
 |---|---|---|---|
 | `test_sessions.py` | 70 | U | `sessions.py` — terminal/focus semantics plus explicit source binding, legacy adoption and namespace isolation |
-| `test_persistence.py` | 52 | D/U | `daemon/persistence.py`, `sessions.py`, `daemon/host.py` — v1 migration, v2 source validation and atomic restore into the injected manager |
+| `test_persistence.py` | 54 | D/U | `daemon/persistence.py`, `sessions.py`, `daemon/host.py` — v1 migration, v2 source validation and per-row restore into the injected manager: a bad roster row or attachment drops alone, logged (trim wave 2) |
 | `test_atomicio.py` | 5 | U | `atomicio.py` |
 | `test_history.py` | 31 | U | `history.py` |
 | `test_paths.py` | 16 | U | `paths.py` |
@@ -1073,3 +1073,23 @@ existing owner; no new test file.
   `test_client_send.py`, `test_install_summary.py`). The three-file row above is
   re-measured at 26 `def test_` (it said 19 before this wave). Tamper audit: nothing
   deleted or rewritten.
+- **1f — restore drops one bad row alone instead of booting empty.** Extended:
+  `test_persistence.py` (+2 functions / +4 cases:
+  `test_restore_drops_one_malformed_roster_row_and_keeps_every_other_pile` and
+  `test_restore_drops_one_bad_codex_attachment_and_keeps_the_claude_pile_and_the_codex_row`,
+  rows `bad_binding`, `not_a_dict` (TypeError) and `missing_mapper` (KeyError)). A bad
+  roster row drops its whole session (roster, pile, stream, attachment — an orphaned
+  pile would reject the session's next hook as an "unbound legacy pile"); a bad
+  attachment drops alone and the next hook re-attaches. Both log a `sonari[restore]:
+  dropped …` line to stderr; no doctor-visible detail (plan D5). Rewritten (tamper
+  audit — the retired claim is exactly "a bad row aborts the whole restore"):
+  `…_restores_none_of_candidate_state` → `test_source_malformed_v2_drops_only_that_session`
+  and `…_does_not_partially_restore` → `test_source_v2_bad_roster_field_drops_that_row_alone`
+  (the bad session is still absent from roster, history and streams; `_next_id` is now
+  the file's; `history is original_history` becomes `history.session_ids() == []`);
+  `…_duplicate_v2_binding_rejects_entire_restore` →
+  `test_source_duplicate_v2_binding_drops_the_later_row` (first row wins with its
+  stopped stream); `…_invalid_attachment_rejects_entire_restore_before_adoption` →
+  `test_codex_invalid_attachment_drops_only_that_attachment` (no attachment adopted,
+  the row kept). History-entry/stream/`next_id` shape faults stay all-or-nothing,
+  `test_restore_fails_open_to_empty_on_malformed_inner_shape` unedited.

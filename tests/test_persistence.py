@@ -634,7 +634,9 @@ def test_source_v2_round_trip_adopts_into_injected_manager_without_terminal_clai
     {"agent": None, "native_session_id": SOURCE_NATIVE_ID},
     {"agent": "codex", "native_session_id": "22222222-2222-4222-8222-222222222222"},
 ])
-def test_source_malformed_v2_restores_none_of_candidate_state(source):
+def test_source_malformed_v2_drops_only_that_session(source, capsys):
+    # Trim wave 2 (1f): a bad roster row drops its whole session (roster, pile,
+    # stream, attachment) and is logged; the rest of the file still restores.
     from tests.daemon_helpers import make_daemon
     daemon, *_ = make_daemon(foreground=None)
     sid = SOURCE_NATIVE_ID
@@ -645,17 +647,17 @@ def test_source_malformed_v2_restores_none_of_candidate_state(source):
         streams={sid: {"frontier": [0, 0], "stopped": True}})
     daemon._store.save(payload)
     dst, _, _, injected, _ = make_daemon(foreground=None)
-    original_history = dst.history
     dst._restore_state()
     assert dst.sessions is injected
-    assert dst.history is original_history
+    assert dst.history.session_ids() == []
     assert dst.history.unheard(sid) == []
     assert dict(dst._streams) == {}
     assert injected.session_ids() == []
-    assert dst._state._next_id == 0
+    assert dst._state._next_id == 19
+    assert "sonari[restore]: dropped session " + sid in capsys.readouterr().err
 
 
-def test_source_duplicate_v2_binding_rejects_entire_restore():
+def test_source_duplicate_v2_binding_drops_the_later_row(capsys):
     from tests.daemon_helpers import make_daemon
     daemon, *_ = make_daemon(foreground=None)
     sid = SOURCE_NATIVE_ID
@@ -665,13 +667,15 @@ def test_source_duplicate_v2_binding_rejects_entire_restore():
         "codex:" + sid: {"folder": "two", "number": 2, "source": source}},
         "history": {}, "streams": {sid: {"stopped": True}}, "next_id": 10})
     daemon._restore_state()
-    assert daemon.sessions.session_ids() == []
-    assert dict(daemon._streams) == {}
-    assert daemon._state._next_id == 0
+    assert daemon.sessions.session_ids() == [sid]
+    assert list(dict(daemon._streams)) == [sid]
+    assert daemon._streams[sid].stopped is True
+    assert daemon._state._next_id == 10
+    assert "sonari[restore]: dropped session codex:" + sid in capsys.readouterr().err
 
 
 @pytest.mark.parametrize("field,value", [("folder", 3), ("number", True), ("number", 0), ("number", "7")])
-def test_source_v2_bad_roster_field_does_not_partially_restore(field, value):
+def test_source_v2_bad_roster_field_drops_that_row_alone(field, value, capsys):
     from tests.daemon_helpers import make_daemon
     daemon, *_ = make_daemon(foreground=None)
     row = {"folder": "keep", "number": 7}
@@ -681,7 +685,31 @@ def test_source_v2_bad_roster_field_does_not_partially_restore(field, value):
     daemon._restore_state()
     assert daemon.sessions.session_ids() == []
     assert dict(daemon._streams) == {}
-    assert daemon._state._next_id == 0
+    assert daemon._state._next_id == 10
+    assert "sonari[restore]: dropped session " + SOURCE_NATIVE_ID in capsys.readouterr().err
+
+
+def test_restore_drops_one_malformed_roster_row_and_keeps_every_other_pile(capsys):
+    from tests.daemon_helpers import make_daemon
+    src, *_ = make_daemon(foreground=None)
+    a = src.sessions.bind_source("claude", "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", cwd="/x/alpha")
+    b = src.sessions.bind_source("claude", "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb", cwd="/x/beta")
+    src.history.record(a, "prose", "Alpha.")
+    src.history.record(b, "prose", "Beta.")
+    src._stream(a).stopped = True
+    src._stream(b).stopped = True
+    data = src._snapshot_state()
+    data["sessions"][b]["source"] = "bad"
+    src._store.save(data)
+    dst, *_ = make_daemon(foreground=None)
+    dst._restore_state()
+    assert a in dst.sessions.session_ids()
+    assert [e.text for e in dst.history.unheard(a)] == ["Alpha."]
+    assert dst._streams[a].stopped is True
+    assert b not in dst.sessions.session_ids()
+    assert dst.history.unheard(b) == []
+    assert b not in dict(dst._streams)
+    assert "sonari[restore]: dropped session " + b in capsys.readouterr().err
 
 
 @pytest.mark.parametrize('agent, expected', [
@@ -836,7 +864,9 @@ def test_native_voice_restore_does_not_regress_to_delayed_hook_watermark(tmp_pat
         dst.codex.stop(); dst.codex.join()
 
 
-def test_codex_invalid_attachment_rejects_entire_restore_before_adoption(tmp_path):
+def test_codex_invalid_attachment_drops_only_that_attachment(tmp_path, capsys):
+    # Trim wave 2 (1f): the attachment drops alone; its roster row and pile stay
+    # and the next hook re-attaches fresh.
     from tests.daemon_helpers import make_daemon
     from test_codex_coordinator import KEY, hook
     from test_codex_reader import rollout
@@ -849,9 +879,41 @@ def test_codex_invalid_attachment_rejects_entire_restore_before_adoption(tmp_pat
         data['codex_attachments'][KEY]['bindings'] = {'not-a-uuid': 1}
         src._store.save(data)
         dst._restore_state()
-        assert dst.sessions.session_ids() == []
-        assert dst.history.session_ids() == []
+        assert KEY in dst.sessions.session_ids()
         assert dst.codex.snapshot() == {}
+        assert 'sonari[restore]: dropped codex attachment ' + KEY in capsys.readouterr().err
+    finally:
+        src.codex.stop(); src.codex.join()
+        dst.codex.stop(); dst.codex.join()
+
+
+@pytest.mark.parametrize('corrupt', ['bad_binding', 'not_a_dict', 'missing_mapper'])
+def test_restore_drops_one_bad_codex_attachment_and_keeps_the_claude_pile_and_the_codex_row(tmp_path, capsys, corrupt):
+    from tests.daemon_helpers import make_daemon
+    from test_codex_coordinator import KEY, hook
+    from test_codex_reader import rollout
+    src, *_ = make_daemon(foreground=None)
+    dst, *_ = make_daemon(foreground=None)
+    try:
+        p = rollout(tmp_path)
+        src._handle_message_guarded(hook(p))
+        c = src.sessions.bind_source("claude", "cccccccc-cccc-4ccc-8ccc-cccccccccccc", cwd="/x/claude")
+        src.history.record(c, "prose", "Claude pile.")
+        data = src._snapshot_state()
+        if corrupt == 'bad_binding':
+            data['codex_attachments'][KEY]['bindings'] = {'not-a-uuid': 1}
+        elif corrupt == 'not_a_dict':
+            data['codex_attachments'][KEY] = 'not-a-dict'      # TypeError, not ValueError
+        else:
+            del data['codex_attachments'][KEY]['mapper']        # KeyError, not ValueError
+        src._store.save(data)
+        dst._restore_state()
+        assert [e.text for e in dst.history.unheard(c)] == ["Claude pile."]
+        assert c in dst.sessions.session_ids()
+        assert KEY in dst.sessions.session_ids()
+        assert dst.codex.snapshot() == {}
+        assert dst.codex.status_snapshot()['attached'] == 0
+        assert 'sonari[restore]: dropped codex attachment ' + KEY in capsys.readouterr().err
     finally:
         src.codex.stop(); src.codex.join()
         dst.codex.stop(); dst.codex.join()

@@ -1892,7 +1892,8 @@ class SpeechDaemon:
         """Re-hydrate history / streams / roster from self._store, single-threaded
         at boot BEFORE any other actor exists (§8). Fail-OPEN to EMPTY: a missing
         / corrupt / version-mismatched file (load() -> None) or ANY exception
-        leaves the daemon empty — NEVER partial. StateStore.load() validates only
+        leaves the daemon empty — NEVER partial (the per-row drops below are
+        the one bounded exception). StateStore.load() validates only
         the TOP-level shape (dict + version); an inner malformed sub-dict (a
         history entry missing a field, a stream/session value that isn't a dict,
         a non-int next_id) still has to fail open to empty, not apply part of the
@@ -1906,8 +1907,15 @@ class SpeechDaemon:
           PHASE 2 (reached only once Phase 1 fully validated) commits via pure
           assignment / dict-update that cannot itself raise.
         NEVER touches self.speaker, so it can neither swallow nor duplicate
-        BOOT_CUE (emitted separately in bootstrap.main())."""
+        BOOT_CUE (emitted separately in bootstrap.main()).
+
+        A malformed ROSTER row drops that session from every map (its pile
+        would otherwise block the session's next hook as an 'unbound legacy
+        pile'); a Codex attachment that fails validation drops alone — its row
+        and pile stay and the next hook re-attaches. Both are logged to stderr
+        (speechd.log). Everything else stays all-or-nothing."""
         try:
+            import sys
             data = self._store.load()
             if data is None:
                 return
@@ -1938,6 +1946,17 @@ class SpeechDaemon:
             # ---- PHASE 1: build + validate into LOCAL objects. Anything below
             # may raise; nothing below may mutate self.* (a raise here must leave
             # the daemon exactly as constructed — empty). ----
+            # Roster first: a malformed row drops its whole session (logged).
+            new_sessions = SessionManager()
+            dropped_rows = []
+            new_sessions.load_state(roster, dropped=dropped_rows)
+            for sid, why in dropped_rows:
+                print("sonari[restore]: dropped session {0}: {1}".format(sid, why),
+                      file=sys.stderr)
+                hist.pop(sid, None)
+                streams.pop(sid, None)
+                codex_data.pop(sid, None)
+
             from sonari.history import SessionHistory
             new_history = SessionHistory(cap=self.history._cap)
             new_history.load_state(hist)              # may raise: malformed entry
@@ -1948,10 +1967,12 @@ class SpeechDaemon:
                 st.load_state(sd)                      # may raise: sd isn't a dict
                 new_streams[sid] = st
 
-            new_sessions = SessionManager()
-            new_sessions.load_state(roster)            # all roster/source validation is Phase 1
-
-            new_codex = self.codex.restore_candidates(codex_data, new_sessions, new_history)
+            dropped_att = []
+            new_codex = self.codex.restore_candidates(codex_data, new_sessions, new_history,
+                                                      dropped=dropped_att)
+            for key, why in dropped_att:
+                print("sonari[restore]: dropped codex attachment {0}: {1}".format(key, why),
+                      file=sys.stderr)
 
             next_id = data.get("next_id", 0)
             if not isinstance(next_id, int):
