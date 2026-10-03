@@ -759,6 +759,22 @@ def test_restored_attachment_registers_once_from_a_hook_only_first_hook(daemon, 
     assert starts == [SID]                                                  # registered once
 
 
+def test_hook_only_submit_seeds_the_new_turns_review_policy(daemon, tmp_path):
+    # red-probe: characterization — a hook-only Submit seeds its turn's validated
+    # metadata; replacing _hook_only's _seed_metadata call with `pass` fails this test.
+    p = rollout(tmp_path)
+    append(p, line(reviewer_context(turn=TURN2)))      # in the attach-time metadata window
+    assert daemon._handle_message_guarded(hook(p)) == {'ok': True}
+    assert any(r['payload'].get('turn_id') == TURN2
+               for r in daemon.codex._attachments[KEY].reader.metadata)
+    p.unlink()                                         # capture fails -> hook-only
+    assert daemon.codex.submit_hook(hook_without_stat(p, turn=TURN2)) == {'ok': False}
+    reply = daemon.codex.submit_hook(hook_without_stat(p, 'PermissionRequest', turn=TURN2,
+                                                       tool_name='exec_command', tool_input={}))
+    assert reply == {'decision': None}                 # the auto-reviewer owns it
+    assert KEY not in daemon._pending_decisions
+
+
 def test_degraded_attachment_recovers_turn_state_when_the_file_comes_back(daemon, tmp_path):
     p = rollout(tmp_path)
     submit = hook(p)

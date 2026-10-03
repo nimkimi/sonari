@@ -1131,6 +1131,12 @@ existing owner; no new test file.
   line — `test_restored_attachment_registers_once_from_a_hook_only_first_hook` (red at
   base: no identity; a second stat-less hook keeps SESSION_START at one, and gating on
   `active` alone fails it and the `foreground == 'other'` pin above).
+  Review pin (+1 function, file now 95): `test_hook_only_submit_seeds_the_new_turns_review_policy`
+  — a hook-only Submit seeds its turn's attach-time metadata, so an `auto_review` turn's
+  PermissionRequest abstains (`{'decision': None}`, no pending); replacing the seed call
+  with `pass` fails it 3/3. The context sits in the attach-time window because
+  `RolloutReader.read()` never grows `metadata`: a turn_context a poll reads before its
+  turn's Submit is not seeded on either path (open, owner-facing).
 - **2a — unreachable navigation code removed** (`navigation.py`'s `first`/`last`
   targets, `history.last_message`/`nth_last_message`, `SessionManager.should_speak` →
   `is_foreground`). Extended: `test_daemon_nav.py` (+1:
