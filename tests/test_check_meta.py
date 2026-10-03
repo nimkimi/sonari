@@ -25,3 +25,7 @@ def test_claude_plugin_row_spoken_name_is_the_printed_name_verbatim():
     exact assertion, since spoken_name() falls back to the raw check name for
     any check with NO entry at all -- see its comment)."""
     assert checkmeta.spoken_name("Claude Code plugin") == "Claude Code plugin"
+
+
+def test_reachability_has_no_spoken_name_any_more():
+    assert "reachability" not in checkmeta._SPOKEN

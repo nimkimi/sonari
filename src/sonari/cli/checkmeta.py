@@ -19,7 +19,6 @@ _SPOKEN = {
     "restore health": "restore health",
     "hotkeyd": "hotkeyd",
     "fault log": "fault log",
-    "reachability": "reachability",
     "voice": "voice",
     "keepalive": "keepalive",
     "Claude Code plugin": "Claude Code plugin",

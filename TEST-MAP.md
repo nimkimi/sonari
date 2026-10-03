@@ -154,7 +154,7 @@ Mutation: **scored, PENDING triage** — see §Mutation below.
 
 | File(s) | Tests | Tier | Src module(s) |
 |---|---|---|---|
-| `test_cli_doctor.py`, `test_doctor_fault_log.py`, `test_doctor_reachability.py`, `test_doctor_restore_health.py`, `test_doctor_speaks.py`, `test_doctor_speech_path.py`, `test_doctor_supervision.py`, `test_doctor_verdict_delivery.py`, `test_doctor_voice_row.py`, `test_macos_supervisor_hotkeyd_row.py` | 116 | D | `cli/doctor.py` |
+| `test_cli_doctor.py`, `test_doctor_fault_log.py`, `test_doctor_restore_health.py`, `test_doctor_speaks.py`, `test_doctor_speech_path.py`, `test_doctor_supervision.py`, `test_doctor_verdict_delivery.py`, `test_doctor_voice_row.py`, `test_macos_supervisor_hotkeyd_row.py` | 114 | D | `cli/doctor.py` |
 | `test_doctor_no_side_effects.py` | 2 | **S** | asserts doctor never calls `ensure_running` — a guard on the diagnostic's own side-effect-free contract |
 | `test_status_diagnostics.py` | 10 | D | `cli/doctor.py`, `daemon/host.py` (speaker_held / wedge rows) |
 
@@ -246,7 +246,7 @@ mutmut run against the remainder is still open.
 | File(s) | Tests | Tier | Src module(s) |
 |---|---|---|---|
 | `test_config.py` | 18 | U | `config.py` |
-| `test_manifests.py`, `test_check_meta.py`, `test_verdict.py` | 19 | D/U | `cli/checkmeta.py`, `cli/verdict.py` |
+| `test_manifests.py`, `test_check_meta.py`, `test_verdict.py` | 20 | D/U | `cli/checkmeta.py`, `cli/verdict.py` |
 | `test_client_ensure.py`, `test_client_ensure_backoff.py`, `test_client_send.py` | 9 | U | `client.py` |
 | `test_liveness.py`, `test_liveness_marks.py` | 28 | U/D | liveness watchdog marks |
 | `test_liveness_contract.py` | 3 | **B** | subprocess/text-scan contract on the liveness protocol |

@@ -107,19 +107,21 @@ def test_doctor_rows_include_macos_checks(monkeypatch):
     names = {row[0] for row in sup.doctor_rows()}
     assert {"say", "afplay", "swiftc", "hotkeyd binary",
             "speechd LaunchAgent loaded"} <= names
+    rows = sup.doctor_rows()
+    assert [r[0] for r in rows].count("sonari launcher") == 1
 
 
-def test_reachability_row_no_launcher(tmp_path, monkeypatch):
+def test_launcher_row_no_launcher(tmp_path, monkeypatch):
     import sonari.platform.macos.supervisor as ms
     launcher = tmp_path / ".local" / "bin" / "sonari"  # never written
     monkeypatch.setattr(ms, "_launcher_path", lambda: str(launcher))
-    name, ok, detail = ms.MacSupervisorBackend().reachability_row()
-    assert name == "reachability"
+    name, ok, detail = ms.MacSupervisorBackend().launcher_row()
+    assert name == "sonari launcher"
     assert ok is False
     assert "sonari install" in detail
 
 
-def test_reachability_row_launcher_off_path(tmp_path, monkeypatch):
+def test_launcher_row_launcher_off_path(tmp_path, monkeypatch):
     import sonari.platform.macos.supervisor as ms
     local_bin = tmp_path / ".local" / "bin"
     launcher = local_bin / "sonari"
@@ -128,13 +130,14 @@ def test_reachability_row_launcher_off_path(tmp_path, monkeypatch):
     monkeypatch.setattr(ms, "_launcher_path", lambda: str(launcher))
     monkeypatch.setattr(ms, "_local_bin_dir", lambda: str(local_bin))
     monkeypatch.setenv("PATH", "/usr/bin:/bin")  # local_bin deliberately absent
-    name, ok, detail = ms.MacSupervisorBackend().reachability_row()
-    assert name == "reachability"
+    name, ok, detail = ms.MacSupervisorBackend().launcher_row()
+    assert name == "sonari launcher"
     assert ok is False
     assert str(local_bin) in detail
+    assert "export PATH" in detail
 
 
-def test_reachability_row_launcher_on_path(tmp_path, monkeypatch):
+def test_launcher_row_launcher_on_path(tmp_path, monkeypatch):
     import sonari.platform.macos.supervisor as ms
     local_bin = tmp_path / ".local" / "bin"
     launcher = local_bin / "sonari"
@@ -143,8 +146,8 @@ def test_reachability_row_launcher_on_path(tmp_path, monkeypatch):
     monkeypatch.setattr(ms, "_launcher_path", lambda: str(launcher))
     monkeypatch.setattr(ms, "_local_bin_dir", lambda: str(local_bin))
     monkeypatch.setenv("PATH", f"{local_bin}:/usr/bin:/bin")
-    name, ok, detail = ms.MacSupervisorBackend().reachability_row()
-    assert (name, ok) == ("reachability", True)
+    name, ok, detail = ms.MacSupervisorBackend().launcher_row()
+    assert (name, ok) == ("sonari launcher", True)
 
 
 def test_place_launcher_writes_wrapper_execing_plugin_bin(tmp_path, monkeypatch):

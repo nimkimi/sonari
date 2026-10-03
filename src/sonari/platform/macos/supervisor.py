@@ -301,21 +301,28 @@ class MacSupervisorBackend:
         """True if launchd is supervising the speech daemon."""
         return self.launchctl(["list", LAUNCH_AGENT_LABEL], timeout=5.0) == 0
 
-    def reachability_row(self) -> tuple:
-        """Is the `sonari` launcher actually runnable from a shell?
+    def launcher_row(self) -> tuple:
+        """Is the `sonari` launcher installed AND runnable from a shell?
 
         The launcher can exist while ~/.local/bin is off PATH — every command
         in the docs then fails with 'command not found', which reads as
-        "Sonari is broken" rather than "your PATH is short".
+        "Sonari is broken" rather than "your PATH is short". One row, so one
+        PATH problem is one doctor failure. Raise-free (os.path/env only):
+        doctor_rows() calls it unguarded.
         """
-        if not os.path.exists(_launcher_path()):
-            return ("reachability", False,
-                    "no launcher installed — run: sonari install")
-        if not _local_bin_on_path():
-            return ("reachability", False,
-                    f"{_local_bin_dir()} is not on your PATH — "
-                    f"'sonari' will not run from a new shell")
-        return ("reachability", True, "sonari is on your PATH")
+        launcher = _launcher_path()
+        launcher_ok = os.path.exists(launcher)
+        on_path = _local_bin_on_path()
+        if launcher_ok and on_path:
+            detail = launcher
+        elif launcher_ok:
+            detail = ("{0} present, but {1} is not on your PATH — 'sonari' "
+                      "will not run from a new shell; add: "
+                      'export PATH="$HOME/.local/bin:$PATH"'
+                      ).format(launcher, _local_bin_dir())
+        else:
+            detail = "missing (run 'sonari install')"
+        return ("sonari launcher", launcher_ok and on_path, detail)
 
     def hooks_doctor_row(self) -> tuple:
         """macOS: hooks ship in the plugin's repo hooks/hooks.json manifest."""
@@ -419,17 +426,6 @@ class MacSupervisorBackend:
             else:
                 rows.append(("hotkeyd", True, "running, alarm armed"))
 
-        # sonari launcher + PATH
-        launcher = _launcher_path()
-        launcher_ok = os.path.exists(launcher)
-        on_path = _local_bin_on_path()
-        if launcher_ok and on_path:
-            detail = launcher
-        elif launcher_ok:
-            detail = ("{0} present, but ~/.local/bin is NOT on PATH; add: "
-                      'export PATH="$HOME/.local/bin:$PATH"').format(launcher)
-        else:
-            detail = "missing (run 'sonari install')"
-        rows.append(("sonari launcher", launcher_ok and on_path, detail))
+        rows.append(self.launcher_row())
 
         return rows

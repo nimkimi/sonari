@@ -374,26 +374,11 @@ def test_voice_except_branch_reports_unhealthy_under_the_right_name():
     assert d["voice"] == (False, "error: boom")
 
 
-def test_reachability_except_branch_reports_unhealthy_under_the_right_name():
-    """Same systemic except-branch pattern, for the supervisor's own
-    reachability_row()."""
-    class RaisingSupervisor(FakeSupervisor):
-        def reachability_row(self):
-            raise RuntimeError("boom")
-
-    sup = RaisingSupervisor(
-        rows=[("say", True, "/usr/bin/say")],
-        hooks_row=("hooks installed", True, "/plug/hooks/hooks.json"),
-    )
-    with mock.patch.object(cli, "_platform", lambda: fake_platform(supervisor=sup)), \
-         mock.patch("os.access", return_value=True), \
-         mock.patch("sonari.paths.ensure_sonari_dir"), \
-         mock.patch("sonari.client.send", return_value={"ok": True}), \
-         mock.patch("sonari.install_record.read_install_record",
-                    return_value={"app_path": "/home/u/.sonari/app"}), \
-         mock.patch("os.path.exists", return_value=True):
-        d = _as_dict(cli.doctor.doctor())
-    assert d["reachability"] == (False, "error: boom")
+def test_doctor_has_no_separate_reachability_row():
+    """One PATH problem is one failure: the launcher + PATH check lives in the
+    supervisor's single 'sonari launcher' row, not a second 'reachability'."""
+    _, patches = _patches()
+    assert "reachability" not in _as_dict(_run(patches))
 
 
 def test_keymap_resolves_row_reports_true_ok_on_success():

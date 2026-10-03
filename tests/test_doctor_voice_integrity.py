@@ -138,7 +138,6 @@ def test_bug10_doctor_speaks_healthy_when_claude_code_can_never_fire_a_hook(tmp_
     real_hooks_row = MacSupervisorBackend().hooks_doctor_row
     sup = FakeSupervisor(rows=[])
     sup.hooks_doctor_row = real_hooks_row
-    sup.reachability_row = lambda: ("reachability", True, "ok")
     sup.daemon_is_launchd_job = lambda: True
     pb = fake_platform(supervisor=sup, hotkey=FakeHotkey(), raise_backend=FakeRaiseBackend())
 

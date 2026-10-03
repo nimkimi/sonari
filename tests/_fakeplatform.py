@@ -38,9 +38,6 @@ class FakeSupervisor:
     def hooks_doctor_row(self):
         return self._hooks_row
 
-    def reachability_row(self):
-        return ("reachability", True, "ok")
-
     def daemon_is_launchd_job(self):
         return True
 
