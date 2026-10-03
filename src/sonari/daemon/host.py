@@ -1009,14 +1009,7 @@ class SpeechDaemon:
             legacy_exists=(native in self.history._entries or native in self._streams))
         return dict(msg, session=key)
 
-    def _apply_codex_message(self, msg):
-        """Private validated file/domain dispatch: no source rebinding or liveness."""
-        self._ctx.bind(msg)
-        return dispatch(self._ctx, msg)
-
     def handle_message(self, msg):
-        if msg.get("type") == MsgType.CODEX_HOOK:
-            return dispatch(self._ctx, msg)
         try:
             msg = self._normalize_source(msg)
         except ValueError:
@@ -1864,8 +1857,6 @@ class SpeechDaemon:
             if isinstance(msg, dict) and msg.get("type") == MsgType.CODEX_HOOK:
                 return {"decision": None} if msg.get("event") == "PermissionRequest" else {"ok": False}
             return None
-        if isinstance(result, dict) and "__codex_work__" in result:
-            result = self.codex.submit_hook(result["__codex_work__"])
         if isinstance(result, dict) and result.get("__await_decision__"):
             try:
                 return self._await_permission_decision(

@@ -705,6 +705,16 @@ def test_submit_hook_accepts_an_envelope_without_an_auth_root(daemon, tmp_path):
     assert daemon._handle_message_guarded(message) == {'ok': True}
 
 
+def test_handle_message_never_routes_a_codex_hook_to_the_coordinator(daemon, tmp_path, monkeypatch):
+    recorded = []
+    monkeypatch.setattr(daemon.codex, 'submit_hook', lambda envelope, *a, **k: recorded.append(envelope))
+    with daemon._state.transaction():
+        result = daemon.handle_message(hook(rollout(tmp_path)))
+    assert result is None
+    assert recorded == []
+    assert not hasattr(daemon, '_apply_codex_message')
+
+
 def test_native_lifecycle_without_turn(daemon, tmp_path):
     p = rollout(tmp_path)
     message = hook(p, 'SessionStart'); message['payload'].pop('turn_id')

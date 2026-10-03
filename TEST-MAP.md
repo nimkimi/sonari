@@ -205,13 +205,13 @@ filesystem paths outside `src/`.
 
 | File(s) | Tests | Tier | Src module(s) |
 |---|---|---|---|
-| `test_daemon_loop.py`, `test_daemon_main.py`, `test_daemon_single_instance.py`, `test_daemon_package.py`, `test_daemon_server.py`, `test_daemon_conn.py`, `test_daemon_dispatch.py`, `test_daemon_context.py`, `test_daemon_registry.py`, `test_daemon_faulthandler.py`, `test_daemon_helpers.py` (harness self-test) | ~68 | D | `daemon/host.py`, `daemon/bootstrap.py`, `daemon/registry.py`, `daemon/server.py`, `daemon/context.py` |
+| `test_daemon_loop.py`, `test_daemon_main.py`, `test_daemon_single_instance.py`, `test_daemon_package.py`, `test_daemon_server.py`, `test_daemon_conn.py`, `test_daemon_dispatch.py`, `test_daemon_context.py`, `test_daemon_registry.py`, `test_daemon_faulthandler.py`, `test_daemon_helpers.py` (harness self-test) | 85 | D | `daemon/host.py`, `daemon/bootstrap.py`, `daemon/registry.py`, `daemon/server.py`, `daemon/context.py` |
 | `test_daemon_control.py`, `test_daemon_stop.py`, `test_daemon_settings.py`, `test_daemon_minqueue.py` | 55 | D | dispatch of control/settings verbs (rate, stop, skip; minqueue batching (config-only)) |
 | `test_daemon_phase2.py`, `test_daemon_phase21.py`, `test_daemon_setup_health.py` | 67 | D | verbosity/cue-gating integration, session-start health |
 | `test_daemon_prose.py`, `test_daemon_teaching.py`→`test_teaching.py` | 36 | D | `daemon/features/prose.py`, `daemon/features/teaching.py` |
 | `test_daemon_state.py` | 5 | U | `daemon/state.py` |
 | `test_concurrency_guards.py` | 10 | D | cross-stream storm/race guards — this file owns the pre-existing flaky stress test noted above; STOP/FLUSH invalidation covers first and later prompts, with foreign-session FLUSH preserving stop requeue |
-| `test_protocol.py` | 11 | **S** | exhaustive `MsgType` pin (both directions: every constant present, no extras) — the same file P4b's navigation fix and the `skip`-verb dead-pinning check both cite as the "would need editing on any cut" guard. Its hand-written `SPEC` is the spec side; `protocol.all_msg_types()` is the ONE reflective derivation (daemon completeness in `daemon/__init__.py` and `test_daemon_registry.py` derive from it, with the explicit `UNROUTED = {CODEX_HOOK}` exemption), tied to `SPEC` by `test_all_msg_types_is_exactly_the_spec` (trim wave 1) |
+| `test_protocol.py` | 11 | **S** | exhaustive `MsgType` pin (both directions: every constant present, no extras) — the same file P4b's navigation fix and the `skip`-verb dead-pinning check both cite as the "would need editing on any cut" guard. Its hand-written `SPEC` is the spec side; `protocol.all_msg_types()` is the ONE reflective derivation (daemon completeness in `daemon/__init__.py` and `test_daemon_registry.py` derive from it, with the explicit `UNROUTED = {CODEX_HOOK}` exemption (no handler exists for it since trim wave 2)), tied to `SPEC` by `test_all_msg_types_is_exactly_the_spec` (trim wave 1) |
 | `test_witness.py` | 10 | D | daemon watchdog ping/alarm |
 | `test_daemon_run.py` | 1 | D | `daemon/host.py` `run()` — its own startup sequence and supervisory while-loop, otherwise exercised nowhere (every other daemon test drives the pieces run() wires together directly, never run() end-to-end); server/hotkey/speak-thread/signal-handler seams are all stubbed so the test never touches a real socket or a real background thread |
 
@@ -1044,3 +1044,11 @@ existing owner; no new test file.
   rows pinned recovery of flags 0.13.0/0.13.1 did not persist — replaced by the explicit
   "stays unknown" pin; `legacy_history` was never read in `src/`, so only round-trip pins
   were lost.
+- **1c — dead `CODEX_HOOK` registry path removed** (`on_codex_hook`, the `__codex_work__`
+  sentinel round-trip, `handle_message`'s CODEX_HOOK branch, `_apply_codex_message`).
+  Extended: `test_daemon_registry.py` (+1: no CODEX_HOOK handler even after a daemon is
+  built — order-independent now that no handler exists anywhere, which lifts wave 1's
+  "never assert CODEX_HOOK presence/absence" rule) and `test_codex_coordinator.py` (+1:
+  `handle_message` never routes a codex hook to the coordinator). `UNROUTED` stays exactly
+  `{CODEX_HOOK}`; its comment and the routed-type test's docstring are reworded to the new
+  fact. Tamper audit: no pre-existing test deleted or weakened.

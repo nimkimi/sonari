@@ -142,11 +142,19 @@ def test_unrouted_exemption_is_exactly_codex_hook():
     assert UNROUTED == frozenset({_MsgType.CODEX_HOOK})
 
 
+def test_codex_hook_has_no_registry_handler_even_after_a_daemon_is_built():
+    """Building a daemon imports daemon/codex.py; no CODEX_HOOK handler may exist
+    afterwards (the socket path hands it straight to the coordinator)."""
+    from tests.daemon_helpers import make_daemon
+    make_daemon(foreground=None)
+    import sonari.daemon.registry as reg
+    assert _MsgType.CODEX_HOOK not in reg.HANDLERS
+
+
 def test_every_routed_type_has_a_handler():
     """Every registry-dispatched MsgType must have a handler after the package
-    is imported. (CODEX_HOOK is exempt and deliberately never asserted either
-    way here: whether its lazily-imported handler is registered depends on
-    whether an earlier test built a SpeechDaemon.)"""
+    is imported. (CODEX_HOOK is exempt: it has no registry handler; see the
+    absence pin above.)"""
     import sonari.daemon  # noqa: F401 — side-effect: registers all @handler thunks
     import sonari.daemon.registry as reg
     missing = [t for t in _routed_types() if t not in reg.HANDLERS]

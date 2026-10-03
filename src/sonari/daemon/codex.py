@@ -13,7 +13,6 @@ import time
 from sonari.adapters.codex import CodexMapper, _uuid
 from sonari.assembler import ProseAssembler, PARAGRAPH_BREAK
 from sonari.daemon.codex_reader import RolloutReader, CaptureError
-from sonari.daemon.registry import handler
 from sonari.history import SessionHistory
 from sonari.protocol import MsgType
 
@@ -59,13 +58,6 @@ def _prepared(events):
             event['chunks'] = ProseAssembler().feed(event['text'], 0, True)
         out.append(event)
     return out
-
-
-@handler(MsgType.CODEX_HOOK)
-def on_codex_hook(ctx, msg):
-    # Honest ordinary dispatch registration: guarded socket dispatch consumes this
-    # sentinel after unlocking. No unvalidated outer session enters activity logic.
-    return {'__codex_work__': msg}
 
 
 class CodexCoordinator:
