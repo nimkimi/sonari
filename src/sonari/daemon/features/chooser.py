@@ -16,7 +16,7 @@ import time
 from sonari.protocol import MsgType
 from sonari.daemon.registry import handler
 from sonari.daemon.features import teaching
-from sonari.daemon.features.control import CLOSED_WORD
+from sonari.daemon.features.control import CLOSED_WORD, _has_decision
 from sonari.daemon.features.playback import voice_leaves
 
 # Injectable clock: tests monkeypatch chooser._now to drive the stale window.
@@ -104,6 +104,15 @@ def _state_or_none(host):
     return st
 
 
+def is_held(host) -> bool:
+    """True while a NON-stale chooser gesture is open. Pure: the stale leftover
+    is cleared by the next CHOOSER_* message (_state_or_none), never here. The
+    speak loop's keep-going consults this so the voice does not move while
+    ⌃⌘Tab is held (previews move NOTHING)."""
+    st = host._chooser
+    return st is not None and _now() - st.opened_at <= STALE_S
+
+
 def _remove_preview(host, st):
     """Swap out the previous preview: drop it from its queue if still waiting,
     cut it if it is the utterance in flight (it is chooser UI, never content)."""
@@ -143,8 +152,9 @@ def _restore_and_clear(host):
 
 
 def _preview_text(host, st):
-    """'{number}, {folder}[, muted][, current].' — '{number}, another session'
-    when the folder is unknown. Plain speech in v1 (no spearcon — plan D3).
+    """'{number}, {folder}[, decision][, muted][, current].' — '{number}, another
+    session' when the folder is unknown. Clause order mirrors the ⌃⌘W readout
+    (control._entry_clauses: decision before muted). Plain speech in v1 (no spearcon — plan D3).
 
     A candidate that died mid-browse (unregistered after the OPEN snapshot,
     branch-review MINOR A fix) has no number() anymore — speak the
@@ -155,6 +165,8 @@ def _preview_text(host, st):
     number = sessions.number(target)
     label = folder if folder else "another session"
     text = "{0}, {1}".format(number, label) if number is not None else label
+    if _has_decision(host, target):
+        text += ", decision"  # wording provisional, pending owner ear-pass (trim wave 2)
     stream = host._streams.get(target)
     if stream is not None and stream.stopped:
         text += ", muted"

@@ -122,7 +122,7 @@ session must never leak audio outside its own confirmations.
 
 | File(s) | Tests | Tier | Src module(s) |
 |---|---|---|---|
-| `test_chooser.py` | 38 | D | `daemon/features/chooser.py` |
+| `test_chooser.py` | 43 | D | `daemon/features/chooser.py` |
 | `test_frontier.py` | 27 | D | frontier/candidate filtering; local `_FakeSpeaker.transient()` is a bare no-op (least-protected fake in the suite) but no test currently relies on its effect — latent risk, not a live gap |
 | `test_sp3_ring.py` (renamed from `test_sp3fix_ring.py` by P4, content-neutral) | 7 | D | dead-tty-phantom filtering in the chooser |
 | `test_dead_stream_voice.py`, `test_identity_eviction.py`, `test_where_roster.py`, `test_daemon_focus_follow.py`, `test_sp2_keepgoing.py`, `test_keepgoing_preroll.py` | 78 | D | `daemon/features/chooser.py`, `session_stream.py`, `sessions.py` |
@@ -1175,3 +1175,24 @@ existing owner; no new test file.
   `test_uninstall_is_not_model_invocable` — the key is present on uninstall and absent
   on every other shipped verb, so it cannot silently spread to install/doctor). The
   seven-file CLI row re-measured at ~33. Tamper audit: nothing deleted or rewritten.
+- **2e — a held chooser holds the voice; previews say ", decision".** `chooser.is_held()`
+  (pure, ages the open against `STALE_S` because a stale open is cleared only by the next
+  `CHOOSER_*` message) gates keep-going while a speaker exists (plan D6: with speaker None
+  the preview itself rides keep-going's bootstrap). `_preview_text` adds `, decision`
+  (the `_has_decision` W4 predicate, before `, muted` as in `_entry_clauses`), marked
+  "wording provisional, pending owner ear-pass" in-source. Extended: `test_chooser.py`
+  (+4, now 43 functions — the row said 38):
+  `test_keep_going_holds_the_voice_while_the_chooser_is_held` (red at base: keep-going
+  adopted B and spoke its backlog),
+  `test_keep_going_resumes_once_the_held_chooser_is_stale` (holds at t=0 and at exactly
+  `STALE_S`, adopts past it, `_chooser` still the stale object — red at base on the held
+  half), `test_held_chooser_preview_still_voices_when_the_voice_is_idle` (the D6 boundary,
+  a characterization pin green at base — added beyond the plan because a hand mutant that
+  dropped the `fg is not None` gate survived every existing test; the plan-cited
+  `test_preview_falls_back_to_playable_workspace_when_speaker_none` checks only the queue),
+  `test_preview_says_decision_when_the_candidate_has_a_pending_decision` (queued decision
+  item; pending decision + muted → `2, bravo, decision, muted.`). The plan's two-tick
+  wording missed the one-shot chooser hint that A speaks after the first preview — the
+  tests tick past it. Hand mutants (mutation gate not runnable in the sandbox): no stale
+  aging, `<` for `<=`, no `fg` gate, no guard, no `, decision` clause — all killed.
+  Tamper audit: nothing deleted or rewritten.

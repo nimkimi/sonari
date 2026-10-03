@@ -524,6 +524,81 @@ def test_stale_open_is_implicitly_cancelled_then_fresh(monkeypatch):
                for it in daemon._stream("A").queue._items)   # old capture restored
 
 
+def test_keep_going_holds_the_voice_while_the_chooser_is_held():
+    # Trim wave 2 (shortlist c4): previews move NOTHING — and that includes the
+    # voice. With ⌃⌘Tab held and A idle after its preview, keep-going must not
+    # adopt B's backlog mid-browse.
+    daemon, queue, speaker, sessions, _ = make_daemon(foreground="A")
+    sessions.register("B", cwd="/x/bravo")
+    daemon._enqueue("B", "prose", "b backlog", False)
+    _step(daemon)                                  # opens on A, previews B
+    daemon._speak_loop_once()                      # the preview plays off A's stream
+    daemon._speak_loop_once()                      # then the one-shot chooser hint
+    daemon._speak_loop_once()                      # A idle: keep-going must hold
+    daemon._speak_loop_once()                      # ... on every idle tick
+    assert speaker.spoken == ["2, bravo.", teaching.HINTS["chooser"]]
+    assert sessions.speaker() == "A"
+    assert "b backlog" not in speaker.spoken
+
+
+def test_keep_going_resumes_once_the_held_chooser_is_stale(monkeypatch):
+    # The guard ages the open against STALE_S itself: a stale open is cleared
+    # only by the NEXT CHOOSER_* message, so an un-aged guard would freeze the
+    # voice forever after hotkeyd died mid-gesture.
+    t = {"v": 0.0}
+    monkeypatch.setattr(chooser, "_now", lambda: t["v"])
+    daemon, queue, speaker, sessions, _ = make_daemon(foreground="A")
+    sessions.register("B", cwd="/x/bravo")
+    daemon._enqueue("B", "prose", "b backlog", False)
+    _step(daemon)                                  # open at t=0, previews B
+    daemon._speak_loop_once()                      # the preview
+    daemon._speak_loop_once()                      # the one-shot chooser hint
+    daemon._speak_loop_once()                      # idle and held (t=0): no adoption
+    assert sessions.speaker() == "A"
+    stale = daemon._chooser
+    t["v"] = chooser.STALE_S                       # exactly STALE_S: still held
+    daemon._speak_loop_once()                      # (_state_or_none's own `> STALE_S`)
+    assert sessions.speaker() == "A"
+    t["v"] = chooser.STALE_S + 1.0                 # > STALE_S, no CHOOSER_* message
+    daemon._speak_loop_once()
+    assert sessions.speaker() == "B"
+    assert any(s and "b backlog" in s for s in speaker.spoken)
+    assert daemon._chooser is stale                # aged, not cleared (as today)
+
+
+def test_held_chooser_preview_still_voices_when_the_voice_is_idle():
+    # Plan D6 boundary: the hold applies only while a speaker exists. With the
+    # voice idle (speaker None) the preview lands on the workspace and is voiced
+    # ONLY by keep-going's bootstrap-from-None (_pop_held_control_cue scans
+    # stopped streams only) -- a blanket "no keep-going while held" would
+    # silence the chooser from this state.
+    daemon, queue, speaker, sessions, _ = make_daemon(foreground="A")
+    sessions.register("B", cwd="/x/bravo")
+    sessions.set_speaker(None)                     # voice released (e.g. muted landing)
+    _step(daemon)
+    assert chooser.is_held(daemon)
+    daemon._speak_loop_once()
+    assert [s for s in speaker.spoken if s] == ["2, bravo."]   # (None = crossing prelude)
+    assert sessions.speaker() == "A"               # the workspace, never the candidate
+
+
+def test_preview_says_decision_when_the_candidate_has_a_pending_decision():
+    daemon, queue, speaker, sessions, _ = make_daemon(foreground="A")
+    sessions.register("B", cwd="/x/bravo")
+    daemon._enqueue("B", "choice", "Pick one.", True)
+    _step(daemon)
+    daemon._speak_loop_once()
+    assert speaker.spoken == ["2, bravo, decision."]
+    # decision before muted — the ⌃⌘W readout's clause order (_entry_clauses)
+    daemon2, _, speaker2, sessions2, _ = make_daemon(foreground="A")
+    sessions2.register("B", cwd="/x/bravo")
+    daemon2._pending_decisions["B"] = {"item_id": None}
+    daemon2._stream("B").stopped = True
+    _step(daemon2)
+    daemon2._speak_loop_once()
+    assert speaker2.spoken == ["2, bravo, decision, muted."]
+
+
 def test_commit_without_open_is_a_noop():
     daemon, queue, speaker, sessions, _ = make_daemon(foreground="A")
     daemon.handle_message(_msg(MsgType.CHOOSER_COMMIT, ""))

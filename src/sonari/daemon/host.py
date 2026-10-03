@@ -1687,7 +1687,14 @@ class SpeechDaemon:
                     st.queue.enqueue_front(item)
                 item = None
                 held = True
-            if item is None and not held and _stream_quiescent(st) and self._state._voice_state == "flowing":
+            # A held chooser freezes the VOICE (spec §3: previews move nothing).
+            # Guarded only while a speaker exists -- with the voice idle (speaker
+            # None) the preview itself rides keep-going's bootstrap, so that path
+            # stays open. STALE_S-aware because the stale flag is only cleared by
+            # the next CHOOSER_* message.
+            if (item is None and not held and _stream_quiescent(st)
+                    and self._state._voice_state == "flowing"
+                    and not (fg is not None and chooser.is_held(self))):
                 # KEEP-GOING (M1): the speaker is at its live edge and fully idle.
                 # Advance the VOICE (only _speaker) to the longest-waiting eligible
                 # background session and pop ITS oldest item — scan+select+set_speaker+
