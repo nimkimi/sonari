@@ -1021,11 +1021,11 @@ existing owner; no new test file.
   narrator); staging-failure atomicity in
   `test_history_stage_failure_after_one_record_preserves_preexisting_history`; the
   mapper's retained per-turn `model` key in `test_codex_adapter.py` (untouched).
-  Incidental halves lost with the model pins (no exact survivor): a timed-out
-  SessionStart publishes no attachment (deadline survivors cover PermissionRequest
-  only), and a same-turn file replacement leaves the queue and `current_turn` unchanged
+  Incidental half lost with the model pins (no exact survivor): a same-turn file
+  replacement leaves the queue and `current_turn` unchanged
   (`test_native_voice_replacement_uses_matching_turn_context` still pins that it adds
-  no duplicate history).
+  no duplicate history). The other half — a timed-out SessionStart publishes no
+  attachment — is owned again by the 1g review pins below.
 - **1b — 0.13.0/0.13.1 snapshot recovery and `legacy_history` removed.** Extended:
   `test_persistence.py` (+1: `test_legacy_snapshot_flags_stay_unknown_after_activation`
   — a flag-less snapshot activates with both flags unknown, so fresh prose is queued and
@@ -1117,6 +1117,13 @@ existing owner; no new test file.
   `test_guarded_permission_deadline_includes_host_lock_wait[True]`,
   `test_existing_attachment_rejects_invalid_capture_watermark`,
   `test_observed_truncation_degrades_and_rotation_recovers_at_hook_boundary`.
+  Review pins (+2 functions, file now 93): `test_expired_hook_only_job_registers_and_publishes_nothing`
+  owns "an expired hook-only job registers nothing" (deleting `_apply_hook`'s `_valid`
+  check fails it 4/4 — the permission deadline tests could not see it, because
+  `_register_permission` re-checks), and
+  `test_timed_out_file_path_sessionstart_publishes_no_attachment` owns the file path's
+  "a timed-out SessionStart publishes no attachment" (deleting `_step`'s first-transaction
+  `_valid` check fails it 4/4). Both are characterization pins of existing behaviour.
 - **2a — unreachable navigation code removed** (`navigation.py`'s `first`/`last`
   targets, `history.last_message`/`nth_last_message`, `SessionManager.should_speak` →
   `is_foreground`). Extended: `test_daemon_nav.py` (+1:

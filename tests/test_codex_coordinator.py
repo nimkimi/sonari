@@ -666,6 +666,54 @@ def test_hook_carried_tool_and_stop_final_speak_when_capture_fails(daemon, tmp_p
     assert daemon.sessions.foreground() == 'other'     # registered once, not re-registered per hook
 
 
+def test_expired_hook_only_job_registers_and_publishes_nothing(daemon, tmp_path):
+    # red-probe: characterization — the hook-only path's only expiry gate is
+    # _apply_hook's _valid check; deleting it fails this test.
+    p = rollout(tmp_path)
+    submit = hook(p)
+    p.unlink()                                   # capture fails -> hook-only
+    daemon.sessions.focus('other')
+    replies = []
+    daemon._lock.acquire()
+    t = threading.Thread(target=lambda: replies.append(daemon.codex.submit_hook(submit, timeout_s=.05)))
+    try:
+        t.start(); t.join(.3)
+    finally:
+        daemon._lock.release()
+    t.join(2)
+    wait_for(lambda: daemon.codex._current_job is None and not daemon.codex._jobs)
+    time.sleep(.1)
+    assert replies == [{'ok': False}]
+    assert KEY not in daemon.sessions.session_ids()
+    assert daemon.codex.snapshot() == {}
+    assert daemon.sessions.foreground() == 'other'
+
+
+def test_timed_out_file_path_sessionstart_publishes_no_attachment(daemon, tmp_path, monkeypatch):
+    # red-probe: characterization — the file path's first transaction checks
+    # _valid before registering; deleting that check fails this test. (A zero
+    # timeout would expire the job before _step runs and never reach the gate.)
+    p = rollout(tmp_path)
+    entered, release = threading.Event(), threading.Event()
+    step = daemon.codex._step
+    def paused(job):
+        entered.set(); release.wait(2)
+        return step(job)
+    monkeypatch.setattr(daemon.codex, '_step', paused)
+    replies = []
+    t = threading.Thread(target=lambda: replies.append(
+        daemon.codex.submit_hook(hook(p, 'SessionStart'), timeout_s=.05)))
+    try:
+        t.start(); assert entered.wait(1)
+        t.join(1)
+    finally:
+        release.set()
+    wait_for(lambda: daemon.codex._current_job is None and not daemon.codex._jobs)
+    assert replies == [{'ok': False}]
+    assert daemon.codex.snapshot() == {}
+    assert KEY not in daemon.sessions.session_ids()
+
+
 def test_capture_failed_mid_turn_first_hook_registers_once_and_speaks_nothing(daemon, tmp_path):
     # A daemon that never saw this session's Submit (e.g. restarted mid-turn) gets
     # a tool hook whose transcript is gone: the session joins the roster from the
