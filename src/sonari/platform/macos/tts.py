@@ -202,24 +202,3 @@ class MacTtsBackend:
         kokoro_voices = list(kokoro.VOICES) if neural else []
         return native + kokoro_voices
 
-    def best_voice(self) -> str:
-        """Return the best English voice: Premium/Enhanced first, then
-        Allison > Samantha as plain-English fallbacks, then ``"Samantha"``
-        hard-coded as the last resort."""
-        fallback = "Samantha"
-        try:
-            listing = subprocess.check_output(["say", "-v", "?"], text=True)
-        except (FileNotFoundError, OSError, subprocess.SubprocessError):
-            return fallback
-        premium_en: "List[str]" = []
-        plain_en: "List[str]" = []
-        for bare, locale, is_premium in _parse_listing(listing):
-            if not locale.startswith("en"):
-                continue
-            (premium_en if is_premium else plain_en).append(bare)
-        if premium_en:
-            return premium_en[0]
-        for preferred in ("Allison", "Samantha"):
-            if preferred in plain_en:
-                return preferred
-        return fallback

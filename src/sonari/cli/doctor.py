@@ -148,10 +148,9 @@ def _neural_ok() -> bool:
 def _voice_row(st, list_voices=None, neural_ok=None):
     """The configured voice must actually be usable.
 
-    The row this replaces reported ("enhanced voice", bool(best_voice()), ...)
-    and best_voice() hard-codes "Samantha" as its last resort on every path --
-    so it was green under every condition, and reported a voice the owner does
-    not use. Meanwhile a config voice that is gone makes `say` exit non-zero on
+    The row this replaces reported a 'best enhanced voice' probe that was green
+    under every condition (retired in trim wave 2) -- and it reported a voice
+    the owner does not use. Meanwhile a config voice that is gone makes `say` exit non-zero on
     EVERY utterance: total silence, green doctor.
 
     Two voice families, two questions. A Kokoro voice is usable iff the neural

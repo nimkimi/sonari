@@ -38,76 +38,14 @@ def test_run_terminates_options_so_leading_hyphen_text_is_spoken(monkeypatch):
     assert calls["cmd"][-2:] == ["--", "--help is a flag"]
 
 
-def test_best_voice_prefers_premium_en(monkeypatch):
-    listing = "Ava (Premium)   en_US  # hi\nDaniel          en_GB  # hi\n"
-    monkeypatch.setattr(mod.subprocess, "check_output", lambda *a, **k: listing)
-    assert MacTtsBackend().best_voice() == "Ava"
-
-
-def test_best_voice_falls_back_when_say_errors(monkeypatch):
-    def boom(*a, **k): raise FileNotFoundError()
-    monkeypatch.setattr(mod.subprocess, "check_output", boom)
-    assert MacTtsBackend().best_voice() == "Samantha"
-
-
-# ---------------------------------------------------------------------------
-# best_voice: no-premium fallback — preference list (Allison > Samantha)
-# ---------------------------------------------------------------------------
-
-def test_best_voice_prefers_allison_over_samantha_when_no_premium(monkeypatch):
-    """Without any Premium/Enhanced voice, Allison must win over Samantha."""
-    listing = (
-        "Allison         en_US  # I sure like being inside this fancy computer\n"
-        "Samantha        en_US  # I sure like being inside this fancy computer\n"
-        "Daniel          en_GB  # I sure like being inside this fancy computer\n"
-    )
-    monkeypatch.setattr(mod.subprocess, "check_output", lambda *a, **k: listing)
-    assert MacTtsBackend().best_voice() == "Allison"
-
-
-def test_best_voice_uses_samantha_fallback_when_allison_absent(monkeypatch):
-    """When neither Premium nor Allison is present, Samantha is the fallback."""
-    listing = (
-        "Samantha        en_US  # I sure like being inside this fancy computer\n"
-        "Fred            en_US  # I sure like being inside this fancy computer\n"
-    )
-    monkeypatch.setattr(mod.subprocess, "check_output", lambda *a, **k: listing)
-    assert MacTtsBackend().best_voice() == "Samantha"
-
-
-def test_best_voice_uses_hardcoded_samantha_when_no_en_voice(monkeypatch):
-    """Only non-English voices available — must return the hard-coded 'Samantha'."""
-    listing = (
-        "Amelie          fr_CA  # Je m'appelle Amelie\n"
-        "Anna            de_DE  # Hallo, ich bin Anna\n"
-    )
-    monkeypatch.setattr(mod.subprocess, "check_output", lambda *a, **k: listing)
-    assert MacTtsBackend().best_voice() == "Samantha"
-
-
-# ---------------------------------------------------------------------------
-# best_voice: Premium voice in non-English locale must be excluded
-# ---------------------------------------------------------------------------
-
-def test_best_voice_excludes_premium_non_english(monkeypatch):
-    """A (Premium) voice in a non-English locale must NOT be chosen."""
-    listing = (
-        "Amelie (Premium)   fr_CA  # Je m'appelle Amelie\n"
-        "Samantha           en_US  # I sure like being inside this fancy computer\n"
-    )
-    monkeypatch.setattr(mod.subprocess, "check_output", lambda *a, **k: listing)
-    # Amelie is Premium but French — must be skipped; Samantha is the best English.
-    assert MacTtsBackend().best_voice() == "Samantha"
-
-
-def test_best_voice_excludes_enhanced_non_english(monkeypatch):
-    """An (Enhanced) voice in a non-English locale must NOT be chosen."""
-    listing = (
-        "Thomas (Enhanced)  fr_FR  # Je m'appelle Thomas\n"
-        "Allison            en_US  # I sure like being inside this fancy computer\n"
-    )
-    monkeypatch.setattr(mod.subprocess, "check_output", lambda *a, **k: listing)
-    assert MacTtsBackend().best_voice() == "Allison"
+def test_tts_backend_has_no_best_voice():
+    """Trim wave 2: best_voice() had no speech-path caller (config voice None ->
+    say without -v -> the macOS system voice); its only caller was install's
+    misleading "Voice:" line. The Protocol member and the impl go together so
+    MacTtsBackend still satisfies TtsBackend (test_platform_base)."""
+    from sonari.platform import contracts
+    assert not hasattr(MacTtsBackend, "best_voice")
+    assert "best_voice" not in dir(contracts.TtsBackend)
 
 
 # ---------------------------------------------------------------------------

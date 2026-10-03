@@ -198,7 +198,7 @@ filesystem paths outside `src/`.
 | `test_hooks_json.py` | 4 | **S** | validates `hooks/hooks.json` shape directly |
 | `test_hooks_async.py`, `test_hook_install_gate.py`, `test_sonari_hook_bin.py` | 26 | **B** | subprocess-drive `bin/sonari-hook` |
 | `test_bin_shims.py`, `test_bin_sonari.py` | 8 | **B** | subprocess-drive `bin/sonari`, `bin/sonari-daemon` |
-| `test_cli_install.py`, `test_cli_install_notes.py`, `test_install_record.py`, `test_install_summary.py` | 22 | D/**B** | `cli/install.py`, `install_record.py` |
+| `test_cli_install.py`, `test_cli_install_notes.py`, `test_install_record.py`, `test_install_summary.py` | 32 | D/**B** | `cli/install.py`, `install_record.py` |
 | `test_cli_uninstall.py`, `test_uninstall_disclosure.py`, `test_uninstall_hook_gate.py`, `test_uninstall_teardown.py`, `test_macos_uninstall_rc.py` | 31 | D/**B** | `cli/teardown.py` |
 
 ## 10. Daemon core, dispatch, protocol, concurrency
@@ -227,7 +227,7 @@ mutmut run against the remainder is still open.
 | `test_keymap.py` | 50 | D/U | `keymap.py` — largest file in the suite; its 3× copy-pasted `mac` fixture was hoisted to `conftest.py` by P4 (28 call sites across this file + `test_cli_control.py` + `test_docs_sync.py`, zero caller-side edits needed) |
 | `test_daemon_hotkeys.py`, `test_hotkeyd_contract.py` | 19 | D | hotkey dispatch → daemon |
 | `test_hotkeyd_swift.py`, `test_raise_swift.py` | 7 | **B** | shell out to `swiftc` to compile `sonari-hotkeyd.swift` / `sonari-raise.swift` |
-| `test_macos_hotkeys.py`, `test_macos_raise.py`, `test_macos_supervisor.py`, `test_macos_tts.py`, `test_macos_tts_kokoro.py`, `test_macos_earcon.py`, `test_macos_helpers.py`, `test_macos_backend.py`, `test_macos_launch_spec.py` | ~77 | U | `platform/macos/*.py` |
+| `test_macos_hotkeys.py`, `test_macos_raise.py`, `test_macos_supervisor.py`, `test_macos_tts.py`, `test_macos_tts_kokoro.py`, `test_macos_earcon.py`, `test_macos_helpers.py`, `test_macos_backend.py`, `test_macos_launch_spec.py` | ~72 | U | `platform/macos/*.py` |
 | `test_platform_base.py` | 5 | **S** | Protocol structural guard — the 4 single-impl backends (`TtsBackend`, `EarconBackend`, `HotkeyBackend`, `SupervisorBackend`) stay `runtime_checkable`; `RaiseBackend` (the one real ABC with 2 impls) is separately exercised |
 | `test_platform_factory.py`, `test_platform_raise_seam.py`, `test_raise_service.py`, `test_transport.py` | 17 | U | `platform/__init__.py`, `raise_service.py`, `platform/transport.py` |
 | `test_pitch_assets.py` | 2 | **B** | reads real `.wav` assets via the `wave` module |
@@ -1151,3 +1151,21 @@ existing owner; no new test file.
   and `make_daemon()` to the `choice`/`plan` earcon and the spoken question/plan; its
   routing half is a characterization pin, green at base, its registration-count half
   red; now 41 functions — the row said 40). Tamper audit: nothing deleted or rewritten.
+- **2c — `best_voice()` removed; install prints the configured voice.** The
+  `TtsBackend` Protocol member and `MacTtsBackend.best_voice` go together
+  (`test_platform_base`'s conformance stays green); `FakeTts.best_voice` goes. Extended:
+  `test_macos_tts.py` (the seven `test_best_voice_*` tests replaced by one absence pin,
+  `test_tts_backend_has_no_best_voice`; file now 10 functions) and `test_cli_install.py`
+  (+1: `test_install_prints_system_default_when_no_voice_is_configured`). Rewritten
+  (tamper audit): `test_install_macos_stdout_locks_hotkeyd_and_speechd_lines` drops its
+  `best_voice` monkeypatch and pins the configured voice (`save_config({"voice": "Zoe
+  (Premium)"})` → `Voice: Zoe (Premium).`), every other line unchanged;
+  `test_install_dispatches_through_platform` keeps `assert "Aria" in out` verbatim but now
+  gets "Aria" from config instead of the fake TTS (missed by the plan's site list);
+  `test_macos_supervisor.py::test_doctor_rows_include_macos_checks` loses a now-raising
+  `best_voice` monkeypatch (it never asserted on it). Deleted as pins of a function with
+  no speech-path caller: the seven `test_best_voice_*`; the shared `say -v ?` parser
+  `_parse_listing` stays pinned by `test_list_voices_returns_all_voice_names`,
+  `test_list_voices_returns_empty_list_when_say_errors` and the other `list_voices` /
+  `_parse_listing` tests in the same file. Rows re-measured: macOS platform ~72, install
+  cluster 32 (both stale before this wave).

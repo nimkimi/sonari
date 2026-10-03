@@ -232,8 +232,7 @@ voice.
 
 ## Voices
 
-Sonari defaults to the best enhanced/neural English voice it can find and falls back to
-**Samantha**.
+Sonari speaks with the macOS system voice until you pin one with `sonari voice`.
 
 ### Enhanced voices (recommended)
 
@@ -243,7 +242,7 @@ Enhanced voices sound dramatically better and are free and offline. To install o
 2. Click **System Voice → Manage Voices…**.
 3. Pick an English voice marked **(Enhanced)** or **(Premium)** — e.g. *Ava (Premium)*,
    *Zoe (Premium)*, or *Allison* — and download it.
-4. Run `sonari doctor` to confirm Sonari picks it up, or pin it explicitly:
+4. Pin it:
 
 ```bash
 sonari voice "Ava (Premium)"
@@ -308,7 +307,7 @@ Run `sonari doctor` first — it reports each check as pass/fail. Common issues:
   daemon starts lazily on the first hook; if the socket is unreachable, run `sonari install`
   to (re)load the daemon (`sonari doctor` tells you whether the socket is reachable), or
   check `~/.sonari/speechd.log`.
-- **Robotic voice.** No enhanced voice is installed; see *Voices* above.
+- **Robotic voice.** No enhanced voice is pinned; see *Voices* above.
 - **Hooks not firing.** Re-enable `sonari` via `/plugin` (or re-launch with
   `claude --plugin-dir /path/to/sonari`), then run `sonari doctor` and confirm the
   `plugin hooks.json` check passes.

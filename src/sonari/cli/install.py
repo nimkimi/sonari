@@ -9,6 +9,7 @@ import time
 
 from sonari import paths
 from sonari import keymap
+from sonari.config import load_config
 from sonari import install_record
 # `_platform` / `_build_raise_helper` are reached function-locally from sonari.cli
 # where needed; `kokoro_provision` is imported locally inside the voices handlers
@@ -127,10 +128,11 @@ def _install_body() -> int:
     except Exception:  # noqa: BLE001 - focus-follow setup must never break install
         pass
 
-    # 7. Voice check (best_voice() is a display-name str on every platform).
+    # 7. Voice: the CONFIGURED voice -- what Speaker passes to the TTS. None
+    #    means no -v, i.e. the system default voice.
     try:
-        voice = _platform().tts.best_voice()
-        print(f"Voice: {voice}." if voice else "Voice: default.")
+        voice = load_config().get("voice")
+        print(f"Voice: {voice}." if voice else "Voice: system default.")
     except Exception:  # noqa: BLE001 - voice check must never break install
         pass
 

@@ -66,9 +66,6 @@ class FakeTts:
     def __init__(self, voice="Aria"):
         self._voice = voice
 
-    def best_voice(self):
-        return self._voice
-
 
 class FakeRaiseBackend:
     """Minimal raise-backend double for cli dispatch tests.

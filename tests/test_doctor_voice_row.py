@@ -7,6 +7,7 @@ bool("Samantha") is True. Measured on the owner's machine: the row reported
 reporting a voice he does not use. Meanwhile a config voice that is GONE makes
 `say` exit non-zero on every utterance: total silence, green doctor.
 Spec: docs/superpowers/specs/2026-08-28-receipts-design.md 6.3.
+(best_voice() itself was deleted in trim wave 2.)
 """
 from unittest import mock
 

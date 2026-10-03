@@ -34,6 +34,9 @@ def test_install_dispatches_through_platform(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr("sonari.cli.install._read_plugin_version", mock.Mock(return_value="0.5.0"))
     monkeypatch.setattr("sonari.keymap.write_default_keymap_if_absent", lambda: None)
     monkeypatch.setattr("sonari.keymap.write_resolved", lambda: None)
+    # The voice line reads the configured voice (trim wave 2), not the TTS fake.
+    from sonari.config import save_config
+    save_config({"voice": "Aria"})
     monkeypatch.setattr("sonari.paths.ensure_sonari_dir", lambda: None)
 
     rc = cli.install.install()
@@ -197,8 +200,6 @@ def test_install_macos_stdout_locks_hotkeyd_and_speechd_lines(tmp_path, monkeypa
     monkeypatch.setattr(ms.shutil, "which", lambda n: "/usr/bin/" + n)  # swiftc present
     monkeypatch.setattr(ms.MacSupervisorBackend, "launchctl", lambda self, a, timeout=None: 0)
     monkeypatch.setattr(mh.MacHotkeyBackend, "build", lambda self: (True, "built"))
-    monkeypatch.setattr("sonari.platform.macos.tts.MacTtsBackend.best_voice",
-                        lambda self: "Ava (Premium)")
     pb = make_backend()
     monkeypatch.setattr(pb.supervisor, "resolve_python", lambda: "/usr/bin/python3")
     monkeypatch.setattr(pb.supervisor, "_probe_python_version", lambda p: (3, 12))
@@ -210,6 +211,10 @@ def test_install_macos_stdout_locks_hotkeyd_and_speechd_lines(tmp_path, monkeypa
     monkeypatch.setattr("sonari.cli.install._read_plugin_version", mock.Mock(return_value="0.5.0"))
     monkeypatch.setattr("sonari.keymap.write_default_keymap_if_absent", lambda: None)
     monkeypatch.setattr("sonari.keymap.write_resolved", lambda: None)
+    # The voice line reports the CONFIGURED voice (what Speaker actually passes
+    # to say), not a probe of installed voices (retired in trim wave 2).
+    from sonari.config import save_config
+    save_config({"voice": "Zoe (Premium)"})
     monkeypatch.setattr("sonari.paths.ensure_sonari_dir", lambda: None)
 
     rc = cli.install.install()
@@ -222,7 +227,26 @@ def test_install_macos_stdout_locks_hotkeyd_and_speechd_lines(tmp_path, monkeypa
     assert "Wrote LaunchAgent: {0}".format(hotkeyd) in out      # regression guard
     assert "Loaded LaunchAgent com.sonari.hotkeyd." in out       # regression guard
     assert "Placed launcher:" in out
-    assert "Voice: Ava (Premium)." in out
+    assert "Voice: Zoe (Premium)." in out
+
+
+def test_install_prints_system_default_when_no_voice_is_configured(tmp_path, monkeypatch, capsys):
+    # No voice in config -> Speaker passes no -v -> say uses the macOS system
+    # voice; install says so instead of naming a voice nothing will speak with.
+    sup = FakeSupervisor(python="/PY/python3")
+    pb = fake_platform(supervisor=sup, hotkey=FakeHotkey(ok=True, detail="ok"),
+                       tts=FakeTts("Aria"))
+    monkeypatch.setattr(cli, "_platform", lambda: pb)
+    monkeypatch.setattr("sonari.cli.install._copy_app", mock.Mock(return_value=str(tmp_path / "app")))
+    monkeypatch.setattr("sonari.install_record.write_install_record", mock.Mock())
+    monkeypatch.setattr("sonari.cli.install._read_plugin_version", mock.Mock(return_value="0.5.0"))
+    monkeypatch.setattr("sonari.keymap.write_default_keymap_if_absent", lambda: None)
+    monkeypatch.setattr("sonari.keymap.write_resolved", lambda: None)
+    monkeypatch.setattr("sonari.paths.ensure_sonari_dir", lambda: None)
+    cli.install.install()
+    out = capsys.readouterr().out
+    assert "Voice: system default." in out
+    assert "Aria" not in out
 
 
 # --- neural-aware daemon interpreter selection (_daemon_python) ---
