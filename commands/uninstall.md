@@ -1,5 +1,6 @@
 ---
 description: Remove Sonari's autostart, hotkey helper, launcher, and app copy
+disable-model-invocation: true
 ---
 
 Run the Sonari uninstall command with the Bash tool:

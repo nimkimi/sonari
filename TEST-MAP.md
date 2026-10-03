@@ -238,7 +238,7 @@ mutmut run against the remainder is still open.
 | File(s) | Tests | Tier | Src module(s) |
 |---|---|---|---|
 | `test_cli_control.py` | 32 | D | `cli/control.py` — every CLI verb (`nav`, `repeat`, `skip`, …) sends the right message |
-| `test_cli_focus_follow.py`, `test_cli_resolve_python.py`, `test_cli_voices.py`, `test_verbosity_confirm.py`, `test_voice_state_submit.py`, `test_submit_ack.py`, `test_commands.py` | ~24 | D | `cli/control.py`, `cli/__init__.py` |
+| `test_cli_focus_follow.py`, `test_cli_resolve_python.py`, `test_cli_voices.py`, `test_verbosity_confirm.py`, `test_voice_state_submit.py`, `test_submit_ack.py`, `test_commands.py` | ~33 | D | `cli/control.py`, `cli/__init__.py` |
 
 ## 13. Config / manifests / client / liveness / misc units
 
@@ -1169,3 +1169,9 @@ existing owner; no new test file.
   `test_list_voices_returns_empty_list_when_say_errors` and the other `list_voices` /
   `_parse_listing` tests in the same file. Rows re-measured: macOS platform ~72, install
   cluster 32 (both stale before this wave).
+- **2d — `/sonari:uninstall` is not model-invocable.** `commands/uninstall.md`'s
+  frontmatter gains `disable-model-invocation: true` (`gen_docs.py` reads only
+  `description:`, so no generated block changes). Extended: `test_commands.py` (+1:
+  `test_uninstall_is_not_model_invocable` — the key is present on uninstall and absent
+  on every other shipped verb, so it cannot silently spread to install/doctor). The
+  seven-file CLI row re-measured at ~33. Tamper audit: nothing deleted or rewritten.

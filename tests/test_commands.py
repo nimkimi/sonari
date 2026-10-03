@@ -52,3 +52,22 @@ def test_status_and_doctor_surface_output_verbatim():
     for verb in ("status", "doctor"):
         txt = _read(verb + ".md")
         assert "verbatim" in txt.lower(), verb
+
+
+def _frontmatter_lines(name):
+    lines = _read(name).splitlines()
+    assert lines[0].strip() == "---", name
+    end = lines.index("---", 1)
+    return [l.strip() for l in lines[1:end]]
+
+
+def test_uninstall_is_not_model_invocable():
+    # Trim wave 2: an agent must not be able to invoke /sonari:uninstall on its
+    # own; the owner's typed /sonari:uninstall still works. The restriction must
+    # not silently spread to /sonari:install, /sonari:doctor or any other verb.
+    assert "disable-model-invocation: true" in _frontmatter_lines("uninstall.md")
+    for verb in COMMANDS:
+        if verb == "uninstall":
+            continue
+        assert not any(l.startswith("disable-model-invocation")
+                       for l in _frontmatter_lines(verb + ".md")), verb
