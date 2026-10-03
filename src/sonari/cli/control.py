@@ -65,13 +65,6 @@ def _cmd_rate(args) -> int:
     return 0
 
 
-def _cmd_minqueue(args) -> int:
-    from sonari.cli import _send
-    _send({"v": PROTOCOL_VERSION, "type": MsgType.SET_MINQUEUE, "minqueue": args.n})
-    print("Min queue set to {0}.".format(args.n))
-    return 0
-
-
 def _cmd_keepalive(args) -> int:
     from sonari.cli import _send
     enabled = args.state == "on"

@@ -27,6 +27,18 @@ def test_a_malformed_minqueue_config_falls_back_to_one():
     assert daemon._minqueue() == 1
 
 
+def test_minqueue_config_is_clamped_to_the_limits():
+    """minqueue is config-only (trim wave 1 retired the verb and its clamping
+    wire handler), so _minqueue()'s clamp is the sole guard against a
+    hand-edited config.json value outside MINQUEUE_MIN..MINQUEUE_MAX."""
+    from sonari.daemon.limits import MINQUEUE_MIN, MINQUEUE_MAX
+    daemon, queue, speaker, *_ = make_daemon(foreground="fg")
+    daemon.config["minqueue"] = 999
+    assert daemon._minqueue() == MINQUEUE_MAX
+    daemon.config["minqueue"] = 0
+    assert daemon._minqueue() == MINQUEUE_MIN
+
+
 def test_prose_held_below_threshold_then_flushes_all_at_once():
     daemon, queue, speaker, *_ = make_daemon(foreground="fg")
     daemon.config["minqueue"] = 3

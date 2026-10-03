@@ -5,7 +5,7 @@ import time
 from sonari.protocol import MsgType
 from sonari.daemon.registry import handler
 from sonari.config import save_config
-from sonari.daemon.limits import RATE_MIN, RATE_MAX, MINQUEUE_MIN, MINQUEUE_MAX
+from sonari.daemon.limits import RATE_MIN, RATE_MAX
 
 # The three known verbosity levels (must match on_cycle_verbosity order).
 VERBOSITY_LEVELS = ("everything", "medium", "quiet")
@@ -275,18 +275,6 @@ def on_set_verbosity(ctx, msg):
     # (direct _enqueue cues bypass the on_prose quiet gate). Idempotent by
     # design: setting the same value re-confirms (readback).
     _readback(ctx.host, "Verbosity {0}.".format(v))
-    return None
-
-
-@handler(MsgType.SET_MINQUEUE)
-def on_set_minqueue(ctx, msg):
-    # Validate/clamp before persisting — a bad value reaches disk and would
-    # wedge prose buffering on every turn (mirrors the SET_RATE guard).
-    n = _clamp_int(msg.get("minqueue"), MINQUEUE_MIN, MINQUEUE_MAX)
-    if n is None:
-        return None
-    ctx.host.config["minqueue"] = n
-    save_config(ctx.host.config)
     return None
 
 

@@ -269,7 +269,6 @@ and, where it makes sense inside a session, as namespaced slash commands.
 | `/sonari:install` | `sonari install` | One-time Sonari setup — autostart, global hotkeys, control CLI |
 | `/sonari:keepalive` | `sonari keepalive` | Toggle the Bluetooth keep-alive (holds the audio device open while sessions are live; fixes clipped speech on Bluetooth headsets) |
 | `/sonari:keymap` | `sonari keymap` | List Sonari hotkey bindings (incl. unbound); '<action> clear' to unbind |
-| `/sonari:minqueue` | `sonari minqueue` | Set how many items Sonari batches before reading (1 = read immediately) |
 | `/sonari:rate` | `sonari rate` | Set Sonari speech rate in words per minute |
 | — | `sonari skip` | skip the current item |
 | `/sonari:status` | `sonari status` | Show Sonari speech daemon status (verbosity, rate, voice, queue) |

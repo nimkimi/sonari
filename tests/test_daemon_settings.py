@@ -63,29 +63,18 @@ def test_set_verbosity_updates_config_and_saves_no_speaker_call():
     save.assert_called_once_with(config)
 
 
-def test_set_minqueue_updates_config_and_saves():
-    daemon, queue, speaker, sessions, config = make_daemon(foreground="fg")
-    with mock.patch("sonari.daemon.features.control.save_config") as save:
-        daemon.handle_message(_msg(MsgType.SET_MINQUEUE, minqueue=3))
-    assert config["minqueue"] == 3
-    save.assert_called_once_with(config)
-
-
-def test_set_minqueue_clamps_out_of_range():
-    daemon, queue, speaker, sessions, config = make_daemon(foreground="fg")
-    with mock.patch("sonari.daemon.features.control.save_config"):
-        daemon.handle_message(_msg(MsgType.SET_MINQUEUE, minqueue=999))
-    assert config["minqueue"] == 10          # clamped to MINQUEUE_MAX
-    with mock.patch("sonari.daemon.features.control.save_config"):
-        daemon.handle_message(_msg(MsgType.SET_MINQUEUE, minqueue=0))
-    assert config["minqueue"] == 1           # clamped to MINQUEUE_MIN
-
-
-def test_set_minqueue_rejects_non_numeric():
+def test_set_minqueue_is_not_a_wire_type():
+    # minqueue is config-only since trim wave 1: the old wire type has no
+    # handler, so a stray "set_minqueue" falls to the registry's _ignore and
+    # neither changes nor persists the config. (The batching it configures is
+    # pinned in test_daemon_minqueue.py.)
+    import sonari.daemon  # noqa: F401 — side-effect: registers every @handler
+    import sonari.daemon.registry as reg
+    assert "set_minqueue" not in reg.HANDLERS
     daemon, queue, speaker, sessions, config = make_daemon(foreground="fg")
     before = config["minqueue"]
     with mock.patch("sonari.daemon.features.control.save_config") as save:
-        daemon.handle_message(_msg(MsgType.SET_MINQUEUE, minqueue="abc"))
+        daemon.handle_message(_msg("set_minqueue", minqueue=3))
     assert config["minqueue"] == before
     save.assert_not_called()
 

@@ -87,11 +87,6 @@ def _build_parser() -> argparse.ArgumentParser:
     sp.set_defaults(func=control._cmd_voice)
 
     sp = sub.add_parser(
-        "minqueue", help="items to batch before reading (1 = read immediately)")
-    sp.add_argument("n", type=int)
-    sp.set_defaults(func=control._cmd_minqueue)
-
-    sp = sub.add_parser(
         "keepalive",
         help="Hold the audio device open while sessions are live (fixes Bluetooth clipping)")
     sp.add_argument("state", choices=["on", "off"])

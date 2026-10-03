@@ -207,7 +207,7 @@ filesystem paths outside `src/`.
 | File(s) | Tests | Tier | Src module(s) |
 |---|---|---|---|
 | `test_daemon_loop.py`, `test_daemon_main.py`, `test_daemon_single_instance.py`, `test_daemon_package.py`, `test_daemon_server.py`, `test_daemon_conn.py`, `test_daemon_dispatch.py`, `test_daemon_context.py`, `test_daemon_registry.py`, `test_daemon_faulthandler.py`, `test_daemon_helpers.py` (harness self-test) | ~65 | D | `daemon/host.py`, `daemon/bootstrap.py`, `daemon/registry.py`, `daemon/server.py`, `daemon/context.py` |
-| `test_daemon_control.py`, `test_daemon_stop.py`, `test_daemon_settings.py`, `test_daemon_minqueue.py` | 56 | D | dispatch of control/settings verbs (rate, minqueue, stop, skip) |
+| `test_daemon_control.py`, `test_daemon_stop.py`, `test_daemon_settings.py`, `test_daemon_minqueue.py` | 55 | D | dispatch of control/settings verbs (rate, stop, skip; minqueue batching (config-only)) |
 | `test_daemon_phase2.py`, `test_daemon_phase21.py`, `test_daemon_setup_health.py` | 67 | D | verbosity/cue-gating integration, session-start health |
 | `test_daemon_prose.py`, `test_daemon_teaching.py`→`test_teaching.py` | 36 | D | `daemon/features/prose.py`, `daemon/features/teaching.py` |
 | `test_daemon_state.py` | 5 | U | `daemon/state.py` |
@@ -238,7 +238,7 @@ mutmut run against the remainder is still open.
 
 | File(s) | Tests | Tier | Src module(s) |
 |---|---|---|---|
-| `test_cli_control.py` | 33 | D | `cli/control.py` — every CLI verb (`nav`, `repeat`, `skip`, …) sends the right message |
+| `test_cli_control.py` | 32 | D | `cli/control.py` — every CLI verb (`nav`, `repeat`, `skip`, …) sends the right message |
 | `test_cli_focus_follow.py`, `test_cli_resolve_python.py`, `test_cli_voices.py`, `test_verbosity_confirm.py`, `test_voice_state_submit.py`, `test_submit_ack.py`, `test_commands.py` | ~24 | D | `cli/control.py`, `cli/__init__.py` |
 
 ## 13. Config / manifests / client / liveness / misc units

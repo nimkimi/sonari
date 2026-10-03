@@ -29,7 +29,6 @@ assert_complete([
     MsgType.SET_RATE,
     MsgType.SET_VERBOSITY,
     MsgType.SET_VOICE,
-    MsgType.SET_MINQUEUE,
     MsgType.STATUS,
     MsgType.PING,
     MsgType.REREAD_OPTIONS,

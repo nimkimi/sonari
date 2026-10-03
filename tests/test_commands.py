@@ -4,12 +4,12 @@ REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CMD = os.path.join(REPO, "commands")
 
 # The shipped slash-commands. Files use colon-free names (a colon is illegal on
-# some filesystems). stop/skip are pure hotkey mirrors, so they alone
-# ship no command file (see DROPPED); everything in COMMANDS — install/uninstall
-# included — ships one.
+# some filesystems). stop/skip are pure hotkey mirrors and minqueue is
+# config-only since trim wave 1, so those three ship no command file (see
+# DROPPED); everything in COMMANDS — install/uninstall included — ships one.
 COMMANDS = ("status", "verbosity", "doctor", "keymap", "voice", "rate", "install", "uninstall")
 ARG_COMMANDS = ("verbosity", "voice", "rate", "keymap")  # forward $ARGUMENTS
-DROPPED = ("stop", "skip")
+DROPPED = ("stop", "skip", "minqueue")
 
 
 def _read(name):
