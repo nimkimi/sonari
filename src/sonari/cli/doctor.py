@@ -464,7 +464,10 @@ def doctor() -> list:
 
     try:
         keymap.resolve_keymap(keymap.load_keymap())
-        results.append(("keymap resolves", True, "ok"))
+        ignored = keymap.ignored_user_actions()
+        detail = ("ok" if not ignored else
+                  "ok; ignoring unknown keymap.json entries: " + ", ".join(ignored))
+        results.append(("keymap resolves", True, detail))
     except Exception as exc:  # noqa: BLE001
         results.append(("keymap resolves", False, f"error: {exc}"))
 

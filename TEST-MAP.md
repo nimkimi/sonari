@@ -154,7 +154,7 @@ Mutation: **scored, PENDING triage** — see §Mutation below.
 
 | File(s) | Tests | Tier | Src module(s) |
 |---|---|---|---|
-| `test_cli_doctor.py`, `test_doctor_fault_log.py`, `test_doctor_restore_health.py`, `test_doctor_speaks.py`, `test_doctor_speech_path.py`, `test_doctor_supervision.py`, `test_doctor_verdict_delivery.py`, `test_doctor_voice_row.py`, `test_macos_supervisor_hotkeyd_row.py` | 114 | D | `cli/doctor.py` |
+| `test_cli_doctor.py`, `test_doctor_fault_log.py`, `test_doctor_restore_health.py`, `test_doctor_speaks.py`, `test_doctor_speech_path.py`, `test_doctor_supervision.py`, `test_doctor_verdict_delivery.py`, `test_doctor_voice_row.py`, `test_macos_supervisor_hotkeyd_row.py` | 115 | D | `cli/doctor.py` |
 | `test_doctor_no_side_effects.py` | 2 | **S** | asserts doctor never calls `ensure_running` — a guard on the diagnostic's own side-effect-free contract |
 | `test_status_diagnostics.py` | 10 | D | `cli/doctor.py`, `daemon/host.py` (speaker_held / wedge rows) |
 
@@ -225,7 +225,7 @@ mutmut run against the remainder is still open.
 
 | File(s) | Tests | Tier | Src module(s) |
 |---|---|---|---|
-| `test_keymap.py` | 49 | D/U | `keymap.py` — largest file in the suite; its 3× copy-pasted `mac` fixture was hoisted to `conftest.py` by P4 (28 call sites across this file + `test_cli_control.py` + `test_docs_sync.py`, zero caller-side edits needed) |
+| `test_keymap.py` | 50 | D/U | `keymap.py` — largest file in the suite; its 3× copy-pasted `mac` fixture was hoisted to `conftest.py` by P4 (28 call sites across this file + `test_cli_control.py` + `test_docs_sync.py`, zero caller-side edits needed) |
 | `test_daemon_hotkeys.py`, `test_hotkeyd_contract.py` | 19 | D | hotkey dispatch → daemon |
 | `test_hotkeyd_swift.py`, `test_raise_swift.py` | 7 | **B** | shell out to `swiftc` to compile `sonari-hotkeyd.swift` / `sonari-raise.swift` |
 | `test_macos_hotkeys.py`, `test_macos_raise.py`, `test_macos_supervisor.py`, `test_macos_tts.py`, `test_macos_tts_kokoro.py`, `test_macos_earcon.py`, `test_macos_helpers.py`, `test_macos_backend.py`, `test_macos_launch_spec.py` | ~77 | U | `platform/macos/*.py` |

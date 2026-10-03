@@ -169,6 +169,23 @@ def test_load_keymap_drops_unknown_actions(monkeypatch, tmp_path):
     keymap.resolve_keymap(loaded)   # must not raise
 
 
+def test_ignored_user_actions_names_the_unknown_entries(monkeypatch, tmp_path):
+    # doctor's keymap row reports these: load_keymap() drops them silently and
+    # unbind_action() refuses unknown names, so keymap.json is otherwise silent.
+    km, _ = _patch_keymap_paths(monkeypatch, tmp_path)
+    assert keymap.ignored_user_actions() == []              # missing file
+    km.write_text("{ not json", encoding="utf-8")
+    assert keymap.ignored_user_actions() == []              # corrupt file
+    km.write_text(json.dumps({"stop_session": {"key": "p", "mods": ["ctrl"]}}),
+                  encoding="utf-8")
+    assert keymap.ignored_user_actions() == []              # clean map
+    km.write_text(json.dumps({"stop": {"key": "s", "mods": ["ctrl"]},
+                              "skip": {"key": "k", "mods": ["ctrl"]},
+                              "stop_session": {"key": "p", "mods": ["ctrl"]}}),
+                  encoding="utf-8")
+    assert keymap.ignored_user_actions() == ["skip", "stop"]
+
+
 def test_load_keymap_tolerates_corrupt_file(monkeypatch, tmp_path):
     km, _ = _patch_keymap_paths(monkeypatch, tmp_path)
     km.write_text("{ not json", encoding="utf-8")

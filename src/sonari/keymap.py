@@ -416,6 +416,13 @@ def _read_user_keymap() -> dict:
     return data if isinstance(data, dict) else {}
 
 
+def ignored_user_actions() -> list:
+    """Names the keymap.json entries load_keymap() drops (actions Sonari no
+    longer defines) - doctor's keymap row reports them, since unbind_action
+    refuses unknown names and the file is otherwise silent."""
+    return sorted(a for a in _read_user_keymap() if a not in ACTION_MESSAGES)
+
+
 def _write_user_keymap(user: dict) -> None:
     """Atomically persist the user's keymap.json overrides."""
     ensure_sonari_dir()

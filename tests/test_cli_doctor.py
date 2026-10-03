@@ -390,6 +390,18 @@ def test_keymap_resolves_row_reports_true_ok_on_success():
     assert d["keymap resolves"] == (True, "ok")
 
 
+def test_keymap_resolves_row_names_ignored_entries():
+    """The row stays green (the keymap DOES resolve) but names the keymap.json
+    entries load_keymap() silently drops, so a stale file is no longer mute."""
+    from sonari import keymap as keymap_mod
+    _, patches = _patches()
+    with mock.patch.object(keymap_mod, "ignored_user_actions",
+                           return_value=["repeat", "skip", "stop"]):
+        d = _as_dict(_run(patches))
+    assert d["keymap resolves"] == (
+        True, "ok; ignoring unknown keymap.json entries: repeat, skip, stop")
+
+
 def test_keymap_resolves_except_branch_reports_unhealthy_under_the_right_name():
     """Same systemic except-branch pattern, for keymap.resolve_keymap()."""
     from sonari import keymap as keymap_mod
