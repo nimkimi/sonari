@@ -266,11 +266,14 @@ class CodexCoordinator:
         with host._state.transaction():
             if not self._valid(job):
                 return False
-            if register and staged.key not in self._attachments:
-                # Hook-only: register once per unregistered session, from the
-                # hook's own validated identity (a placeholder stays inactive, so
-                # gating on `active` would re-register — and re-take the voice —
-                # on every hook). The published status keeps `degraded` visible.
+            existing = self._attachments.get(staged.key)
+            if register and (existing is None or (not existing.active and existing.status is None)):
+                # Hook-only: register once per unregistered session or restored
+                # candidate (inactive, status None), from the hook's own validated
+                # identity. A hook-only attachment is published with 'capture_error',
+                # so later hooks skip this (gating on `active` alone would re-register
+                # — and re-take the voice — on every hook). The published status
+                # keeps `degraded` visible.
                 msg = self._live_message(envelope, MsgType.SESSION_START)
                 normalized = host._normalize_source(msg)
                 staged = replace(staged, key=normalized['session'])

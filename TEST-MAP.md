@@ -1124,6 +1124,12 @@ existing owner; no new test file.
   `test_timed_out_file_path_sessionstart_publishes_no_attachment` owns the file path's
   "a timed-out SessionStart publishes no attachment" (deleting `_step`'s first-transaction
   `_valid` check fails it 4/4). Both are characterization pins of existing behaviour.
+  Review fix (+1 function, file now 94): the hook-only path also registers a RESTORED
+  candidate (inactive, status None) once, so a restored session whose transcript is
+  unreadable on its first post-restart hook still gets its terminal identity and restore
+  line — `test_restored_attachment_registers_once_from_a_hook_only_first_hook` (red at
+  base: no identity; a second stat-less hook keeps SESSION_START at one, and gating on
+  `active` alone fails it and the `foreground == 'other'` pin above).
 - **2a — unreachable navigation code removed** (`navigation.py`'s `first`/`last`
   targets, `history.last_message`/`nth_last_message`, `SessionManager.should_speak` →
   `is_foreground`). Extended: `test_daemon_nav.py` (+1:

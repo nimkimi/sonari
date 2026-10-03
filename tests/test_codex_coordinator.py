@@ -727,6 +727,34 @@ def test_capture_failed_mid_turn_first_hook_registers_once_and_speaks_nothing(da
     assert daemon.codex.status_snapshot() == {'degraded': True, 'attached': 1, 'active': 0}
 
 
+def test_restored_attachment_registers_once_from_a_hook_only_first_hook(daemon, tmp_path, monkeypatch):
+    # After a restart the attachment is a restored candidate (inactive, status None).
+    # If its transcript is unreadable on the first hook, the hook-only path must still
+    # register it once (terminal identity, restore line); later hook-only hooks must not.
+    monkeypatch.setattr(daemon.codex, '_poll_one', lambda: None)
+    p = rollout(tmp_path)
+    assert daemon.codex.submit_hook(hook(p)) == {'ok': True}
+    daemon.codex._attachments = daemon.codex.restore_candidates(
+        daemon.codex.snapshot(), daemon.sessions, daemon.history)
+    assert daemon.sessions.identity(KEY) is None
+    starts = []
+    handle = daemon.handle_message
+    def spy(msg):
+        if msg.get('type') == 'session_start':
+            starts.append(msg['session'])
+        return handle(msg)
+    monkeypatch.setattr(daemon, 'handle_message', spy)
+    p.unlink()
+    stop = hook_without_stat(p, 'Stop', last_assistant_message='Done.')
+    stop['attachment']['tty'] = '/dev/ttys123'
+    assert daemon.codex.submit_hook(stop) == {'ok': False}                  # capture degraded
+    assert daemon.sessions.identity(KEY).tty == '/dev/ttys123'
+    assert starts == [SID]
+    daemon.codex.submit_hook(hook_without_stat(p, 'PreToolUse', tool_name='exec_command',
+                                               tool_use_id='c1', tool_input={'command': 'ls'}))
+    assert starts == [SID]                                                  # registered once
+
+
 def test_degraded_attachment_recovers_turn_state_when_the_file_comes_back(daemon, tmp_path):
     p = rollout(tmp_path)
     submit = hook(p)
