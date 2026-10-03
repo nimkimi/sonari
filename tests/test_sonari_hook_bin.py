@@ -225,6 +225,20 @@ def test_codex_incompatible_daemon_sends_no_typed_event(tmp_path):
     assert not log.exists()
 
 
+def test_claude_hook_sends_without_a_capability_ping(tmp_path):
+    # A Claude hook never asks the daemon for source capabilities: it sends as it
+    # did before 0.13, so a daemon that cannot answer the ping (SONARI_FAKE_OLD)
+    # still receives the Claude event instead of silently losing all speech.
+    log = tmp_path / 'sent'
+    res = _run('Stop', b'{"session_id": "s1"}',
+               {'SONARI_FAKE_SENT_LOG': str(log), 'SONARI_FAKE_OLD': '1'})
+    assert res.returncode == 0, res.stderr.decode()
+    assert log.exists(), 'the Claude hook was gated on the capability ping and sent nothing'
+    lines = [json.loads(x) for x in log.read_text().splitlines() if x.strip()]
+    assert len(lines) == 1
+    assert lines[0]['type'] == 'earcon' and lines[0]['kind'] == 'turn_done'
+
+
 def test_codex_watermark_precedes_daemon_start_and_waits_for_ack(monkeypatch, tmp_path):
     import runpy
     from unittest import mock

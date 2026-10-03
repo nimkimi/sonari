@@ -2,7 +2,8 @@
 """Sonari hook entrypoint.
 
 Claude compatibility: bin/sonari-hook <Event>. Codex: --agent codex <Event>.
-Capture native watermarks before daemon contact, then require source capabilities.
+Codex hooks capture native watermarks before daemon contact, then require source
+capabilities; Claude hooks send directly.
 All failures exit zero; permission failures leave the native terminal prompt.
 """
 import os
@@ -106,7 +107,10 @@ def main() -> None:
     except Exception:
         pass
 
-    if not client.supports_hooks(agent):
+    # Only a native Codex hook needs the typed-source capabilities; a Claude hook
+    # sends as it did before 0.13 — a daemon too old to understand it answers with
+    # its own version-drift cue, which this ping used to silence.
+    if agent == "codex" and not client.supports_hooks(agent):
         return
 
     if event == "PermissionRequest":

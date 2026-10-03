@@ -196,7 +196,7 @@ filesystem paths outside `src/`.
 |---|---|---|---|
 | `test_hooks_entry.py` | 40 | D/**B** | `hooks_entry.py` |
 | `test_hooks_json.py` | 3 | **S** | validates `hooks/hooks.json` shape directly |
-| `test_hooks_async.py`, `test_hook_install_gate.py`, `test_sonari_hook_bin.py` | 19 | **B** | subprocess-drive `bin/sonari-hook` |
+| `test_hooks_async.py`, `test_hook_install_gate.py`, `test_sonari_hook_bin.py` | 26 | **B** | subprocess-drive `bin/sonari-hook` |
 | `test_bin_shims.py`, `test_bin_sonari.py` | 8 | **B** | subprocess-drive `bin/sonari`, `bin/sonari-daemon` |
 | `test_cli_install.py`, `test_cli_install_notes.py`, `test_install_record.py`, `test_install_summary.py` | 22 | D/**B** | `cli/install.py`, `install_record.py` |
 | `test_cli_uninstall.py`, `test_uninstall_disclosure.py`, `test_uninstall_hook_gate.py`, `test_uninstall_teardown.py`, `test_macos_uninstall_rc.py` | 31 | D/**B** | `cli/teardown.py` |
@@ -1064,3 +1064,12 @@ existing owner; no new test file.
   the untimed wait"). The attached-state 25 ms shape is unchanged and its pin
   `test_idle_worker_does_not_spin_when_no_hooks_or_file_changes` is unedited (file now 87
   functions). Tamper audit: nothing deleted or rewritten.
+- **1e — only Codex hooks run the capability ping.** Extended:
+  `test_sonari_hook_bin.py` (+1: `test_claude_hook_sends_without_a_capability_ping` — a
+  Claude `Stop` under `SONARI_FAKE_OLD=1`, where the fake client's `supports_hooks` answers
+  False, still logs exactly one `turn_done` earcon; red at base because the gate returned
+  before any send). The Codex pin `test_codex_incompatible_daemon_sends_no_typed_event`
+  is unedited; `client.supports_hooks` itself stays (install's `wait_for_daemon`,
+  `test_client_send.py`, `test_install_summary.py`). The three-file row above is
+  re-measured at 26 `def test_` (it said 19 before this wave). Tamper audit: nothing
+  deleted or rewritten.
