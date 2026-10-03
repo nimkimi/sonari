@@ -94,58 +94,68 @@ def test_msgtype_has_every_constant_with_exact_values():
         assert getattr(MsgType, name) == value, f"MsgType.{name} != {value!r}"
 
 
+# The SPEC side of the MsgType pin, hand-written on purpose: every wire type,
+# spelled out. protocol.all_msg_types() is the reflective side; the daemon's
+# completeness check and tests/test_daemon_registry.py derive from it, and
+# test_all_msg_types_is_exactly_the_spec ties the two together.
+SPEC = {
+    "PROSE": "prose",
+    "CHOICE": "choice",
+    "PLAN": "plan",
+    "CODEX_HOOK": "codex_hook",
+    "TOOL": "tool_announce",
+    "PERMISSION": "permission",
+    "EARCON": "earcon",
+    "FLUSH": "flush",
+    "SESSION_START": "session_start",
+    "SESSION_END": "session_end",
+    "SET_FOREGROUND": "set_foreground",
+    "STOP": "stop",
+    "SKIP": "skip",
+    "NAV": "nav",
+    "STOP_SESSION": "stop_session",
+    "STOP_ALL": "stop_all",
+    "JUMP_DECISION": "jump_decision",
+    "JUMP_WAITING": "jump_waiting",
+    "SET_RATE": "set_rate",
+    "SET_VERBOSITY": "set_verbosity",
+    "SET_VOICE": "set_voice",
+    "SET_KEEPALIVE": "set_keepalive",
+    "STATUS": "status",
+    "PING": "ping",
+    "REREAD_OPTIONS": "reread_options",
+    "CYCLE_VERBOSITY": "cycle_verbosity",
+    "RELOAD_KEYMAP": "reload_keymap",
+    "OS_FOCUS": "os_focus",
+    "WHERE_AM_I": "where_am_i",
+    "PERMISSION_REQUEST": "permission_request",
+    "ANSWER_PERMISSION": "answer_permission",
+    "CHOOSER_STEP": "chooser_step",
+    "CHOOSER_DIGIT": "chooser_digit",
+    "CHOOSER_COMMIT": "chooser_commit",
+    "CHOOSER_CANCEL": "chooser_cancel",
+    "REPEAT_LAST": "repeat_last",
+    "SKIP_PILE": "skip_pile",
+    "CATCH_UP": "catch_up",
+    "CATCHUP_RESULT": "catchup_result",
+    "LEARN_MODE": "learn_mode",
+    "QUERY_ACTIONS": "query_actions",
+    "WITNESS_PING": "witness_ping",
+    "ANNOUNCE": "announce",
+}
+
+
 def test_msgtype_defines_no_extra_string_constants():
     actual = {
         k: v
         for k, v in vars(MsgType).items()
         if not k.startswith("_") and isinstance(v, str)
     }
-    expected = {
-        "PROSE": "prose",
-        "CHOICE": "choice",
-        "PLAN": "plan",
-        "CODEX_HOOK": "codex_hook",
-        "TOOL": "tool_announce",
-        "PERMISSION": "permission",
-        "EARCON": "earcon",
-        "FLUSH": "flush",
-        "SESSION_START": "session_start",
-        "SESSION_END": "session_end",
-        "SET_FOREGROUND": "set_foreground",
-        "STOP": "stop",
-        "SKIP": "skip",
-        "NAV": "nav",
-        "STOP_SESSION": "stop_session",
-        "STOP_ALL": "stop_all",
-        "JUMP_DECISION": "jump_decision",
-        "JUMP_WAITING": "jump_waiting",
-        "SET_RATE": "set_rate",
-        "SET_VERBOSITY": "set_verbosity",
-        "SET_VOICE": "set_voice",
-        "SET_KEEPALIVE": "set_keepalive",
-        "STATUS": "status",
-        "PING": "ping",
-        "REREAD_OPTIONS": "reread_options",
-        "CYCLE_VERBOSITY": "cycle_verbosity",
-        "RELOAD_KEYMAP": "reload_keymap",
-        "OS_FOCUS": "os_focus",
-        "WHERE_AM_I": "where_am_i",
-        "PERMISSION_REQUEST": "permission_request",
-        "ANSWER_PERMISSION": "answer_permission",
-        "CHOOSER_STEP": "chooser_step",
-        "CHOOSER_DIGIT": "chooser_digit",
-        "CHOOSER_COMMIT": "chooser_commit",
-        "CHOOSER_CANCEL": "chooser_cancel",
-        "REPEAT_LAST": "repeat_last",
-        "SKIP_PILE": "skip_pile",
-        "CATCH_UP": "catch_up",
-        "CATCHUP_RESULT": "catchup_result",
-        "LEARN_MODE": "learn_mode",
-        "QUERY_ACTIONS": "query_actions",
-        "WITNESS_PING": "witness_ping",
-        "ANNOUNCE": "announce",
-    }
-    assert actual == expected
+    assert actual == SPEC
+
+
+def test_all_msg_types_is_exactly_the_spec():
+    assert protocol.all_msg_types() == frozenset(SPEC.values())
 
 
 def test_msgtype_values_are_unique():

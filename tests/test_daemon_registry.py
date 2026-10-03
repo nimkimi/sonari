@@ -1,5 +1,8 @@
 from __future__ import annotations
 
+import ast
+import os
+
 import pytest
 
 
@@ -101,39 +104,63 @@ def test_assert_complete_raises_on_missing_type():
 # NOTE: "pins" here = test fixtures pinned to the protocol, unrelated to the
 # (now-removed) pin_toggle feature.
 
-# Use MsgType attributes directly — the values are opaque strings; spelling them
-# by attribute name ensures the pin tracks protocol changes automatically.
 from sonari.protocol import MsgType as _MsgType
 
-ALL_TYPES = [
-    _MsgType.PROSE, _MsgType.CHOICE, _MsgType.PLAN, _MsgType.PERMISSION,
-    _MsgType.EARCON, _MsgType.FLUSH, _MsgType.TOOL,
-    _MsgType.SESSION_START, _MsgType.SESSION_END, _MsgType.SET_FOREGROUND,
-    _MsgType.STOP, _MsgType.SKIP, _MsgType.NAV, _MsgType.STOP_SESSION,
-    _MsgType.STOP_ALL,
-    _MsgType.JUMP_DECISION, _MsgType.JUMP_WAITING,
-    _MsgType.SET_RATE, _MsgType.SET_VERBOSITY, _MsgType.SET_VOICE,
-    _MsgType.SET_KEEPALIVE, _MsgType.STATUS, _MsgType.PING,
-    _MsgType.REREAD_OPTIONS, _MsgType.CYCLE_VERBOSITY, _MsgType.RELOAD_KEYMAP,
-    _MsgType.OS_FOCUS, _MsgType.WHERE_AM_I,
-    _MsgType.PERMISSION_REQUEST, _MsgType.ANSWER_PERMISSION,
-    _MsgType.CHOOSER_STEP, _MsgType.CHOOSER_DIGIT,
-    _MsgType.CHOOSER_COMMIT, _MsgType.CHOOSER_CANCEL,
-    _MsgType.REPEAT_LAST,
-    _MsgType.SKIP_PILE,
-    _MsgType.CATCH_UP,
-    _MsgType.CATCHUP_RESULT,
-    _MsgType.LEARN_MODE,
-    _MsgType.QUERY_ACTIONS,
-]
+_DAEMON_INIT = os.path.join(
+    os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+    "src", "sonari", "daemon", "__init__.py")
 
 
-def test_all_msgtypes_registered():
-    """Every known MsgType must have a handler after the package is imported."""
+def _routed_types():
+    """The derived completeness set, sorted. Imported inside the call so the
+    package (and its import-time assert) loads in the test, not at collection."""
+    from sonari.daemon import ROUTED_TYPES
+    return sorted(ROUTED_TYPES)
+
+
+def test_completeness_is_derived_not_hand_listed():
+    """daemon/__init__.py checks completeness exactly once, and never over a
+    hand-written list: the set derives from protocol.all_msg_types(), so a hand
+    list (which went stale in three directions before trim wave 1) cannot regrow."""
+    with open(_DAEMON_INIT, encoding="utf-8") as f:
+        tree = ast.parse(f.read())
+    calls = [
+        n for n in ast.walk(tree)
+        if isinstance(n, ast.Call) and (
+            (isinstance(n.func, ast.Name) and n.func.id == "assert_complete")
+            or (isinstance(n.func, ast.Attribute) and n.func.attr == "assert_complete"))
+    ]
+    assert len(calls) == 1, "expected exactly one assert_complete(...) call"
+    literals = [a for a in calls[0].args if isinstance(a, (ast.List, ast.Tuple, ast.Set))]
+    assert literals == [], "assert_complete must take the derived set, not a literal"
+
+
+def test_unrouted_exemption_is_exactly_codex_hook():
+    """The ONLY type the completeness check may skip is CODEX_HOOK (see the
+    comment above UNROUTED in daemon/__init__.py). Widening it is a decision."""
+    from sonari.daemon import UNROUTED
+    assert UNROUTED == frozenset({_MsgType.CODEX_HOOK})
+
+
+def test_every_routed_type_has_a_handler():
+    """Every registry-dispatched MsgType must have a handler after the package
+    is imported. (CODEX_HOOK is exempt and deliberately never asserted either
+    way here: whether its lazily-imported handler is registered depends on
+    whether an earlier test built a SpeechDaemon.)"""
     import sonari.daemon  # noqa: F401 — side-effect: registers all @handler thunks
     import sonari.daemon.registry as reg
-    missing = [t for t in ALL_TYPES if t not in reg.HANDLERS]
+    missing = [t for t in _routed_types() if t not in reg.HANDLERS]
     assert missing == [], "Missing handlers: {0}".format(missing)
+
+
+def test_every_registered_handler_is_a_msgtype():
+    """No orphan @handler for a retired wire type (e.g. a leftover
+    on_set_minqueue after trim wave 1 retired SET_MINQUEUE)."""
+    import sonari.daemon  # noqa: F401
+    import sonari.daemon.registry as reg
+    from sonari import protocol
+    orphans = sorted(set(reg.HANDLERS) - protocol.all_msg_types())
+    assert orphans == [], "Handlers for no MsgType: {0}".format(orphans)
 
 
 def test_permission_request_handler_fn_name():
@@ -160,7 +187,7 @@ def test_negative_assert_complete_names_missing_type():
     popped = reg.HANDLERS.pop("ping")
     try:
         with pytest.raises(AssertionError) as exc_info:
-            reg.assert_complete(ALL_TYPES)
+            reg.assert_complete(_routed_types())
         assert "ping" in str(exc_info.value)
     finally:
         reg.HANDLERS["ping"] = popped

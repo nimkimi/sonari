@@ -52,6 +52,15 @@ class MsgType:
     ANNOUNCE = "announce"   # CLI-originated one-off speech (doctor verdict, install/uninstall): no session, acked so the CLI can fall back
 
 
+def all_msg_types() -> frozenset:
+    """The ONE reflective enumeration of MsgType — daemon completeness and tests
+    derive from this; tests/test_protocol.py's hand-written SPEC is the other side."""
+    return frozenset(
+        v for k, v in vars(MsgType).items()
+        if not k.startswith("_") and isinstance(v, str)
+    )
+
+
 def encode(msg: dict) -> bytes:
     """Serialize a message dict to a newline-terminated UTF-8 byte line."""
     return (json.dumps(msg) + chr(10)).encode("utf-8")
