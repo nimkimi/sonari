@@ -84,7 +84,7 @@ def test_native_voice_stop_fallback_and_manual_history_read(daemon, tmp_path):
     daemon._handle_message_guarded(hook(p, 'Stop', last_assistant_message='Voice fallback.'))
     assert texts(daemon) == ['Voice fallback.']
     assert [i.text for i in daemon._stream(KEY).queue._items] == []
-    daemon.handle_message({'type': 'nav', 'to': 'first', 'session': KEY})
+    daemon.handle_message({'type': 'nav', 'to': 'prev', 'session': KEY})
     assert any('Voice fallback.' in i.text for i in daemon._stream(KEY).queue._items)
 
 

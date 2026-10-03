@@ -209,10 +209,6 @@ class SessionManager:
         W Also-map). Encapsulates the private _sessions dict so handlers don't poke it directly."""
         return list(self._sessions.keys())
 
-    def is_foreground(self, session: str) -> bool:
-        fg = self.foreground()
-        return fg is not None and session == fg
-
     def register(self, session: str, cwd=None) -> None:
         self._record(session, cwd)
 
@@ -246,9 +242,6 @@ class SessionManager:
             self._speaker = None
         if self._os_focused_session == session:
             self._os_focused_session = None
-
-    def should_speak(self, session: str) -> bool:
-        return self.is_foreground(session)
 
     def folder(self, session: str) -> "str | None":
         record = self._sessions.get(session)

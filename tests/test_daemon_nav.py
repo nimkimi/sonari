@@ -1,4 +1,4 @@
-"""Message-cursor navigation (nav next/prev/first/last) over the current turn.
+"""Message-cursor navigation (nav next/prev) over the current turn.
 Each move cuts current speech, clears the queue, and replays the target message;
 next/prev clamp at the ends (no wrap); new content snaps the cursor to latest."""
 from tests.daemon_helpers import make_daemon
@@ -49,7 +49,9 @@ def test_prev_clamps_at_first():
 def test_next_clamps_at_last_no_wrap():
     daemon, queue, *_ = make_daemon(foreground="fg")
     _seed(daemon)
-    _nav(daemon, "first"); _drain(queue)                       # cursor at m0
+    for _ in range(5):
+        _nav(daemon, "prev")
+    _drain(queue)                                              # cursor at m0
     _nav(daemon, "next"); assert [s.text for s in _drain(queue)] == ["m1", "m2"]
     _nav(daemon, "next"); assert [s.text for s in _drain(queue)] == ["m2"]
     _nav(daemon, "next")                                       # at last -> re-read m2
@@ -58,13 +60,21 @@ def test_next_clamps_at_last_no_wrap():
     assert daemon._stream("fg").nav_cursor is None
 
 
-def test_first_and_last_jump():
-    daemon, queue, *_ = make_daemon(foreground="fg")
-    _seed(daemon)
-    _nav(daemon, "first")
-    assert [s.text for s in _drain(queue)] == ["m0a", "m0b", "m1", "m2"]   # whole turn
-    _nav(daemon, "last")
-    assert [s.text for s in _drain(queue)] == ["m2"]
+def test_first_and_last_are_not_nav_targets():
+    # Trim wave 2: no sender ever sent 'first'/'last' (keymap sends only
+    # next/prev/prev_response/next_response), so the targets were deleted. An
+    # unknown target must move nothing: no read, no cursor move, no cut.
+    for to in ("first", "last"):
+        daemon, queue, speaker, *_ = make_daemon(foreground="fg")
+        _seed(daemon)
+        _drain(queue)
+        _nav(daemon, "prev"); _drain(queue)                    # cursor at m1
+        before = daemon._stream("fg").nav_cursor
+        cancels = speaker.cancels
+        _nav(daemon, to)
+        assert _drain(queue) == []
+        assert daemon._stream("fg").nav_cursor == before
+        assert speaker.cancels == cancels
 
 
 def test_streaming_content_does_not_move_the_cursor_but_flush_resets_it():
@@ -143,10 +153,12 @@ def test_nav_steps_by_paragraph_within_one_message():
     assert len(daemon.history.message_ids("fg")) == 3
     _nav(daemon, "prev")                            # latest(para3) -> para2 onward
     assert [s.text for s in _drain(queue)] == ["Para two sentence.", "Para three sentence."]
-    _nav(daemon, "first")                           # -> para1 onward (whole message)
+    _nav(daemon, "prev")                            # -> para1 onward (whole message)
     assert [s.text for s in _drain(queue)] == [
         "Para one sentence.", "Para two sentence.", "Para three sentence."]
-    _nav(daemon, "last")                            # -> para3 only
+    _nav(daemon, "next")                            # -> para2 onward
+    assert [s.text for s in _drain(queue)] == ["Para two sentence.", "Para three sentence."]
+    _nav(daemon, "next")                            # -> para3 only
     assert [s.text for s in _drain(queue)] == ["Para three sentence."]
 
 
@@ -163,7 +175,7 @@ def test_nav_stays_within_current_turn_after_new_prompt():
     daemon.handle_message({"type": "prose", "session": "fg",
                            "delta": "T2 two.", "index": 1, "final": True})
     _drain(queue)                                                    # clear live playback
-    _nav(daemon, "first")                                           # first of CURRENT turn
+    _nav(daemon, "prev")                                            # first of CURRENT turn
     texts = [s.text for s in _drain(queue)]
     assert texts == ["T2 one.", "T2 two."]                          # whole current turn
     assert "T1 alpha." not in texts                                 # never the prior turn
@@ -205,7 +217,8 @@ def test_within_nav_operates_on_anchored_past_turn():
     _drain(queue)
     daemon._stream("fg").nav_turn = 0          # anchor on the PAST turn
     daemon._stream("fg").nav_cursor = None
-    _nav(daemon, "first")
+    for _ in range(5):
+        _nav(daemon, "prev")
     assert [s.text for s in _drain(queue)] == ["T0 a."]   # the anchored turn, not "T1 a."
 
 
@@ -220,7 +233,8 @@ def test_within_nav_falls_back_to_live_when_anchor_turn_evicted():
     _drain(queue)
     daemon._stream("fg").nav_turn = 999        # an anchor that no longer exists
     daemon._stream("fg").nav_cursor = None
-    _nav(daemon, "first")
+    for _ in range(5):
+        _nav(daemon, "prev")
     assert [s.text for s in _drain(queue)] == ["Live one.", "Live two."]   # navigated LIVE
     assert daemon._stream("fg").nav_turn is None                           # anchor cleared
 

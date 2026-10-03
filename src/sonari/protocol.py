@@ -20,7 +20,7 @@ class MsgType:
     SET_FOREGROUND = "set_foreground"
     STOP = "stop"
     SKIP = "skip"
-    NAV = "nav"          # message-cursor navigation: msg["to"] in next|prev|first|last
+    NAV = "nav"          # message-cursor navigation: msg["to"] in next|prev|prev_response|next_response
     STOP_SESSION = "stop_session"   # ⌃⌘S: toggle a per-session stop (resume-from-spot, sticky)
     STOP_ALL = "stop_all"   # ⌃⌘M: stop EVERY session at once (one-way; return per-session via ⌃⌘S)
     JUMP_DECISION = "jump_decision"

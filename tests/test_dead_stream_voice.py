@@ -261,12 +261,13 @@ def test_nav_on_a_dead_workspace_is_voiced(monkeypatch):
     this is the morning-after gesture answered by permanent silence.
 
     Byte-exact against the pre-release measurement at 2bd7c38 (folder cue first,
-    then the seek-and-play transcript)."""
+    then the seek-and-play transcript). (`first` retired in trim wave 2; measured
+    list re-derived for `prev`: from the latest, the cursor lands on hist 1.)"""
     daemon, speaker, sessions = _dead_workspace(monkeypatch)
     _seed_transcript(daemon)
-    daemon.handle_message(_msg("nav", "ws", to="first"))
+    daemon.handle_message(_msg("nav", "ws", to="prev"))
     _drain(daemon, 6)
-    assert [s for s in speaker.spoken if s] == ["web.", "hist 0", "hist 1", "hist 2"]
+    assert [s for s in speaker.spoken if s] == ["web.", "hist 1", "hist 2"]
 
 
 def test_nav_on_a_dead_workspace_cuts_the_live_read_not_the_nav_read(monkeypatch):
@@ -275,7 +276,9 @@ def test_nav_on_a_dead_workspace_cuts_the_live_read_not_the_nav_read(monkeypatch
     the live one and the release dropped the nav one. Base parity is that the
     live read is the one cut (that is what a deliberate jump means) and the nav
     read is delivered; never both-silent. The live session's remaining backlog
-    resumes afterwards via keep-going, so nothing is destroyed either."""
+    resumes afterwards via keep-going, so nothing is destroyed either.
+    (`first` retired in trim wave 2; measured list re-derived for `prev`: from
+    the latest, the cursor lands on hist 1.)"""
     _liveness(monkeypatch, dead={"/dev/ttysW"})
     daemon, queue, speaker, sessions, config = make_daemon(foreground=None)
     sessions.register("ws", cwd="/x/web"); _ident(sessions, "ws", "/dev/ttysW")
@@ -287,10 +290,10 @@ def test_nav_on_a_dead_workspace_cuts_the_live_read_not_the_nav_read(monkeypatch
     daemon._speak_loop_once()
     assert "s-live-1" in speaker.spoken
     _seed_transcript(daemon)
-    daemon.handle_message(_msg("nav", "ws", to="first"))
+    daemon.handle_message(_msg("nav", "ws", to="prev"))
     _drain(daemon, 8)
     assert [s for s in speaker.spoken if s] == [
-        "s-live-1", "web.", "hist 0", "hist 1", "hist 2", "api. s-live-2"]
+        "s-live-1", "web.", "hist 1", "hist 2", "api. s-live-2"]
     assert speaker.cancels == 1                          # _nav cut S; nothing cut the nav read
 
 

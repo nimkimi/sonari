@@ -3,7 +3,7 @@
 PURE: no I/O. Records every narrated sentence per session, grouped by message
 and by TURN (one turn per user prompt). `heard` flips True only when the speak
 loop confirms the utterance COMPLETED, so an interrupted sentence stays unheard.
-Powers within-turn nav (next/prev/first/last) and the persistent cross-turn
+Powers within-turn nav (next/prev) and the persistent cross-turn
 transcript (Stage 4); SESSION_END clears it, a new prompt only opens a new turn.
 """
 from __future__ import annotations
@@ -82,15 +82,6 @@ class SessionHistory:
                                     self._message_serial.get(session, 0)) + 1
         self._group_seq[session] = 0
 
-    def last_message(self, session: str) -> list:
-        """All entries of the most recent message group (the 'whole last
-        message'), oldest first."""
-        d = self._entries.get(session)
-        if not d:
-            return []
-        last_id = d[-1].msg_id
-        return [e for e in d if e.msg_id == last_id]
-
     def message_ids_in_turn(self, session: str, turn_id: int) -> list:
         """Distinct message ids of the given turn, oldest first. Same truncated-head
         exclusion as `message_ids` (#8): a group whose head was evicted by the rolling
@@ -147,23 +138,6 @@ class SessionHistory:
         if not d:
             return []
         return [e for e in d if e.msg_id == msg_id]
-
-    def nth_last_message(self, session: str, n: int) -> list:
-        """Entries of the n-th most recent message group, oldest first.
-        n=0 is the current/most-recent message (== last_message); n=1 is the one
-        before it, and so on. Returns [] if n is out of range. Powers skip-back
-        ('previous item') navigation."""
-        d = self._entries.get(session)
-        if not d or n < 0:
-            return []
-        ordered_ids = []                       # distinct msg_ids, most-recent first
-        for e in reversed(d):
-            if e.msg_id not in ordered_ids:
-                ordered_ids.append(e.msg_id)
-        if n >= len(ordered_ids):
-            return []
-        target = ordered_ids[n]
-        return [e for e in d if e.msg_id == target]
 
     def unheard(self, session: str) -> list:
         """Not-yet-heard entries of the CURRENT turn only, oldest first.

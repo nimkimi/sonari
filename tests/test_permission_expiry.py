@@ -38,7 +38,8 @@ def test_timeout_plays_the_expiry_earcon_and_cleans_the_queue():
     assert speaker.earcons[-1] == "permission_expired"
     assert all(it.id != item_id for it in queue._items)   # dead ask removed
     assert item_id not in daemon._pending_heard            # marker dropped
-    assert daemon.history.last_message("fg")               # history KEPT (archaeology)
+    assert daemon.history.entries_for_message(            # history KEPT (archaeology)
+        "fg", daemon.history.message_ids("fg")[-1])
 
 
 def test_answered_ask_gets_no_expiry_and_no_cleanup():
@@ -92,7 +93,8 @@ def test_stale_timeout_keeps_the_replacements_prompt_and_history(monkeypatch):
     assert not current["event"].is_set()
     assert any(it.id == current["item_id"] for it in queue._items)
     assert current["item_id"] in daemon._pending_heard
-    assert daemon.history.last_message("fg")[0].text == current["text"]
+    latest = daemon.history.entries_for_message("fg", daemon.history.message_ids("fg")[-1])
+    assert latest[0].text == current["text"]
     assert "permission_expired" not in speaker.earcons
 
 

@@ -15,6 +15,14 @@ def _prose(daemon, session, text, index=0, final=True):
                                final=final))
 
 
+def _last(h, s):
+    """Whole-session oracle for the most recent message group (trim wave 2
+    deleted history.last_message; this mirrors it exactly, as test_history.py's
+    _last does). Reads to_state(), NOT the current-turn-only message_ids()."""
+    ents = h.to_state().get(s, {}).get("entries", [])
+    return h.entries_for_message(s, ents[-1]["msg_id"]) if ents else []
+
+
 def _drain_one(daemon, queue, speaker):
     """Pop one queued item and run it through the speak-loop bookkeeping."""
     item = queue.pop_next()
@@ -36,7 +44,7 @@ def test_final_closes_the_message_group():
     daemon, queue, speaker, sessions, config = make_daemon(foreground="fg")
     _prose(daemon, "fg", "First. ")
     _prose(daemon, "fg", "Second. ")
-    assert [e.text for e in daemon.history.last_message("fg")] == ["Second."]
+    assert [e.text for e in _last(daemon.history, "fg")] == ["Second."]
 
 
 # --- heard marking ----------------------------------------------------------
@@ -76,14 +84,14 @@ def test_user_prompt_flush_persists_prior_turn_and_snaps_to_live():
     assert daemon.history.message_ids("fg") == []
     assert daemon.history.unheard("fg") == []
     # but the prior turn PERSISTS (Stage 3 wiped it here; Stage 4 keeps it)
-    assert [e.text for e in daemon.history.last_message("fg")] == ["Old stuff."]
+    assert [e.text for e in _last(daemon.history, "fg")] == ["Old stuff."]
 
 
 def test_session_end_still_clears_history():
     daemon, queue, speaker, sessions, config = make_daemon(foreground="fg")
     _prose(daemon, "fg", "Some text. ")
     daemon.handle_message(_msg(MsgType.SESSION_END, "fg"))
-    assert daemon.history.last_message("fg") == []
+    assert _last(daemon.history, "fg") == []
     assert daemon.history.unheard("fg") == []
     assert daemon.history.message_ids("fg") == []
 

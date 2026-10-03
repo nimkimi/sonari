@@ -13,9 +13,9 @@ def _nav(ctx, session: str, to: str) -> None:
 
     The cursor indexes the anchored turn's messages, oldest..newest; absent == the
     latest. 'next'/'prev' step one message and CLAMP at the ends (no wrap; at the
-    newest, 'next' just re-reads it); 'first'/'last' jump to the start/end. Every
-    move cuts current speech, clears the queue, and reads the target message AND
-    every later one (seek-and-play). Newly streamed prose enqueues after these."""
+    newest, 'next' just re-reads it). Every move cuts current speech, clears the
+    queue, and reads the target message AND every later one (seek-and-play).
+    Newly streamed prose enqueues after these."""
     st = ctx.host._stream(session)
     if st.nav_turn is not None and st.nav_turn not in ctx.host.history.turn_ids(session):
         st.nav_turn = None              # anchored turn evicted -> follow live again
@@ -35,10 +35,6 @@ def _nav(ctx, session: str, to: str) -> None:
         new = min(cur + 1, n - 1)
     elif to == "prev":
         new = max(cur - 1, 0)
-    elif to == "first":
-        new = 0
-    elif to == "last":
-        new = n - 1
     else:
         return
     if new >= n - 1:

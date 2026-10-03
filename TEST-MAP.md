@@ -112,7 +112,7 @@ session must never leak audio outside its own confirmations.
 
 | File(s) | Tests | Tier | Src module(s) |
 |---|---|---|---|
-| `test_daemon_nav.py`, `test_daemon_focus_nav.py`, `test_jump_decision_miss.py`, `test_daemon_spearcon.py`, `test_pointer_collapse.py`, `test_permission_expiry.py`, `test_sp2_divergence.py`, `test_sp2_jump_waiting_cue.py`, `test_sp3_cycle.py`, `test_sp3_hold_entry.py`, `test_sp3_lifts.py`, `test_sp3_voicestate.py`, `test_sp3_sound.py` (nav half), `test_decision_callsign.py`, `test_decisions_answer.py`, `test_daemon_decisions.py` | ~136 | D | `daemon/features/navigation.py`, `daemon/features/decisions.py`, `daemon/features/focus.py` |
+| `test_daemon_nav.py`, `test_daemon_focus_nav.py`, `test_jump_decision_miss.py`, `test_daemon_spearcon.py`, `test_pointer_collapse.py`, `test_permission_expiry.py`, `test_sp2_divergence.py`, `test_sp2_jump_waiting_cue.py`, `test_sp3_cycle.py`, `test_sp3_hold_entry.py`, `test_sp3_lifts.py`, `test_sp3_voicestate.py`, `test_sp3_sound.py` (nav half), `test_decision_callsign.py`, `test_decisions_answer.py`, `test_daemon_decisions.py` | ~153 | D | `daemon/features/navigation.py`, `daemon/features/decisions.py`, `daemon/features/focus.py` |
 | `test_whereami_v2.py` | 16 | D | Grammar-oracle home for the "where am I" clause ordering — received the P4-cull's two moved-in tests from the deleted `test_sp3fix_grammar.py` |
 | `test_daemon_where_am_i.py`, `test_also_map_unheard.py` | 13 | D | same |
 | `test_answerability.py` | 27 | **S/D** | The chokepoint AST guard — "the only `is_decision` enqueue lives in the announce chokepoint" — **widened by P4b** from `decisions.py`-only to every `daemon/features/*.py` module (this is the guard that closed navigation.py real-gaps #48/#58/#105) + the behavioural half: 7 playback sites x 3 consequences (call-sign prelude, cap eviction, jump-to-decision sweep), positive-controlled (trim wave 1) |
@@ -165,10 +165,10 @@ Mutation: **PENDING, not started** — scope resolved (30 files), no mutmut run 
 
 | File(s) | Tests | Tier | Src module(s) |
 |---|---|---|---|
-| `test_sessions.py` | 70 | U | `sessions.py` — terminal/focus semantics plus explicit source binding, legacy adoption and namespace isolation |
+| `test_sessions.py` | 59 | U | `sessions.py` — terminal/focus semantics plus explicit source binding, legacy adoption and namespace isolation |
 | `test_persistence.py` | 54 | D/U | `daemon/persistence.py`, `sessions.py`, `daemon/host.py` — v1 migration, v2 source validation and per-row restore into the injected manager: a bad roster row or attachment drops alone, logged (trim wave 2) |
 | `test_atomicio.py` | 5 | U | `atomicio.py` |
-| `test_history.py` | 31 | U | `history.py` |
+| `test_history.py` | 37 | U | `history.py` |
 | `test_paths.py` | 16 | U | `paths.py` |
 | `test_one_shot_deliverability.py` | 15 | D | receipts one-shot delivery guarantee across `history.py`/`daemon/features/*.py` |
 | `test_daemon_streams.py` | 20 | D | `session_stream.py`, `daemon/host.py` |
@@ -1117,3 +1117,27 @@ existing owner; no new test file.
   `test_guarded_permission_deadline_includes_host_lock_wait[True]`,
   `test_existing_attachment_rejects_invalid_capture_watermark`,
   `test_observed_truncation_degrades_and_rotation_recovers_at_hook_boundary`.
+- **2a — unreachable navigation code removed** (`navigation.py`'s `first`/`last`
+  targets, `history.last_message`/`nth_last_message`, `SessionManager.should_speak` →
+  `is_foreground`). Extended: `test_daemon_nav.py` (+1:
+  `test_first_and_last_are_not_nav_targets` — an unknown target reads nothing, keeps the
+  cursor and cuts nothing), `test_history.py` (+1: no `last_message` accessors),
+  `test_sessions.py` (+1: no `should_speak` chain). Deleted as pins of retired surfaces:
+  `test_first_and_last_jump`, `test_nth_last_message_walks_back_through_groups`,
+  `test_should_speak_true_only_for_foreground`, `test_should_speak_false_when_no_foreground`
+  (`foreground()` stays pinned by `test_set_and_get_foreground` /
+  `test_set_foreground_replaces_previous`). Rewritten (tamper audit): `first` used as setup
+  or action → `prev` (×5 where a clamp to index 0 is needed) in `test_daemon_nav.py`'s
+  clamp, paragraph-step (now `prev`, `next`, `next` — the paragraph subject survives),
+  current-turn and both anchored-turn tests, with identical observables;
+  `test_codex_coordinator.py`'s one-message nav → `prev`; `test_dead_stream_voice.py`'s two
+  dead-workspace nav tests re-derived for ONE `prev` (index 1 of 3: `hist 0` drops out,
+  `cancels == 1` stays; the purpose — nav on a dead workspace is voiced, folder cue first,
+  the live read cut and not the nav read — survives verbatim). `last_message` oracles →
+  a test-local `_last()` built on `to_state()` + `entries_for_message` (whole-session, the
+  last entry's `msg_id` — never `message_ids()`, which is current-turn-only) in
+  `test_history.py` (three tests renamed off `last_message`) and `test_daemon_phase21.py`;
+  `test_permission_expiry.py` uses `entries_for_message(…, message_ids(…)[-1])` (current
+  turn). `is_foreground` asserts → `foreground() ==`/`!=` in `test_sessions.py` and
+  `test_daemon_control.py`. Row counts above re-measured (sessions 59, history 37, nav row
+  ~153 — all three were stale before this wave).

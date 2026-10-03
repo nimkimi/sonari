@@ -1,26 +1,42 @@
 from sonari.history import SessionHistory
 
 
-def test_record_and_last_message_groups_by_message_boundary():
+def _last(h, s):
+    """Whole-session oracle for the most recent message group, built on public
+    API (trim wave 2 deleted last_message). Mirrors it exactly: the LAST entry's
+    msg_id, not the max id, and whole-session, unlike the current-turn-only
+    message_ids()."""
+    ents = h.to_state().get(s, {}).get("entries", [])
+    return h.entries_for_message(s, ents[-1]["msg_id"]) if ents else []
+
+
+def test_history_has_no_last_message_accessors():
+    # Trim wave 2: last_message / nth_last_message had no src caller (nav reads
+    # message_ids + entries_for_message), so they were deleted.
+    assert not hasattr(SessionHistory, "last_message")
+    assert not hasattr(SessionHistory, "nth_last_message")
+
+
+def test_record_groups_by_message_boundary():
     h = SessionHistory()
     h.record("s1", "prose", "First sentence.")
     h.record("s1", "prose", "Second sentence.")
     h.end_message("s1")
     h.record("s1", "prose", "Next message.")
-    assert [e.text for e in h.last_message("s1")] == ["Next message."]
+    assert [e.text for e in _last(h, "s1")] == ["Next message."]
 
 
-def test_last_message_returns_whole_group():
+def test_latest_message_group_is_returned_whole():
     h = SessionHistory()
     h.record("s1", "prose", "A.")
     h.record("s1", "prose", "B.")
     h.end_message("s1")
-    assert [e.text for e in h.last_message("s1")] == ["A.", "B."]
+    assert [e.text for e in _last(h, "s1")] == ["A.", "B."]
 
 
-def test_last_message_empty_session():
+def test_latest_message_group_of_an_empty_session_is_empty():
     h = SessionHistory()
-    assert h.last_message("nope") == []
+    assert _last(h, "nope") == []
 
 
 def test_unheard_until_marked():
@@ -38,7 +54,7 @@ def test_reset_drops_session():
     h = SessionHistory()
     h.record("s1", "prose", "A.")
     h.reset("s1")
-    assert h.last_message("s1") == []
+    assert _last(h, "s1") == []
     assert h.unheard("s1") == []
 
 
@@ -69,23 +85,6 @@ def test_complete_groups_remain_navigable():
     h.record("s", "prose", "a1"); h.end_message("s")
     h.record("s", "prose", "b1"); h.end_message("s")
     assert h.message_ids("s") == [0, 1]
-
-
-def test_nth_last_message_walks_back_through_groups():
-    from sonari.history import SessionHistory
-    h = SessionHistory()
-    # group 0: two prose sentences
-    h.record("s", "prose", "a1"); h.record("s", "prose", "a2"); h.end_message("s")
-    # group 1: one choice
-    h.record("s", "choice", "b1"); h.end_message("s")
-    # group 2: current (open) prose
-    h.record("s", "prose", "c1")
-    assert [e.text for e in h.nth_last_message("s", 0)] == ["c1"]       # current
-    assert [e.text for e in h.nth_last_message("s", 1)] == ["b1"]       # previous
-    assert [e.text for e in h.nth_last_message("s", 2)] == ["a1", "a2"] # two back
-    assert h.nth_last_message("s", 3) == []                            # out of range
-    assert h.nth_last_message("s", -1) == []
-    assert h.nth_last_message("missing", 0) == []
 
 
 def test_message_ids_and_entries_for_message():
@@ -119,16 +118,16 @@ def test_start_turn_starts_a_fresh_message_group():
     e = h.record("s", "prose", "b1")           # first entry of turn 1
     assert e.seq == 0                           # fresh group, did not continue a2's group
     assert e.turn_id == 1
-    assert [x.text for x in h.last_message("s")] == ["b1"]   # its own group
+    assert [x.text for x in _last(h, "s")] == ["b1"]   # its own group
 
 
 def test_start_turn_keeps_prior_entries_unlike_reset():
     h = SessionHistory()
     h.record("s", "prose", "old")
     h.start_turn("s")                          # opens turn 1, KEEPS "old"
-    assert [e.text for e in h.last_message("s")] == ["old"]   # prior turn persists
+    assert [e.text for e in _last(h, "s")] == ["old"]   # prior turn persists
     h.reset("s")                               # SESSION_END semantics: forget everything
-    assert h.last_message("s") == []
+    assert _last(h, "s") == []
     assert h.record("s", "prose", "fresh").turn_id == 0       # reset cleared _turn_id
 
 
@@ -173,7 +172,7 @@ def test_empty_current_turn_has_no_nav_or_unheard_but_persists():
     h.start_turn("s")                                       # turn 1 is empty
     assert h.message_ids("s") == []
     assert h.unheard("s") == []
-    assert [e.text for e in h.last_message("s")] == ["kept"]   # not wiped
+    assert [e.text for e in _last(h, "s")] == ["kept"]   # not wiped
 
 
 def test_cap_spans_whole_session_evicting_oldest_turns():
@@ -368,7 +367,7 @@ def test_complete_legacy_turn_zero_does_not_merge_with_live_message():
     current = h.record('s', 'prose', 'Fresh message.')
     assert old[0].turn_id == current.turn_id == 0
     assert old[0].msg_id < current.msg_id
-    assert h.last_message('s') == [current]
+    assert _last(h, 's') == [current]
 
 
 def test_complete_message_rejects_empty_or_nontext_chunks_without_mutation():
@@ -388,6 +387,6 @@ def test_consecutive_complete_messages_remain_distinct_across_restore():
     first = h.insert_complete('s', 1, 'prose', ['First.'])
     second = h.insert_complete('s', 1, 'prose', ['Second.'])
     assert first[0].msg_id < second[0].msg_id
-    assert h.last_message('s') == second
+    assert _last(h, 's') == second
     restored = SessionHistory(); restored.load_state(h.to_state())
-    assert [(e.text, e.msg_id) for e in restored.last_message('s')] == [('Second.', second[0].msg_id)]
+    assert [(e.text, e.msg_id) for e in _last(restored, 's')] == [('Second.', second[0].msg_id)]
