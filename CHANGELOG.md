@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.14.0 — 2026-10-03
+
+- Remove the `sonari minqueue` command and `/sonari:minqueue`. `minqueue` stays
+  a config-file setting.
+- Doctor reports a missing or off-PATH launcher as one row instead of two, and
+  names keymap.json entries that Sonari ignores.
+- Stop registering the unused `idle_prompt` notification hook.
+- Remove the unused `background_policy` setting. The call-sign speaking rate is
+  now fixed, so the `spearcon_rate` setting is gone.
+- Internal: message-type completeness is derived from the protocol, stale
+  Windows references are gone, and playback cue tests check behaviour instead
+  of source shape.
+
 ## 0.13.2 — 2026-09-11
 
 - Preserve native Codex voice metadata so Sonari keeps assistant replies in
