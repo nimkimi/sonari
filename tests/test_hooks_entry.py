@@ -104,6 +104,33 @@ def test_exit_plan_mode_from_fixture():
     assert all(m["v"] == PROTOCOL_VERSION for m in msgs)
 
 
+def test_question_and_plan_payloads_route_through_the_single_catch_all_to_their_announcements():
+    """Trim wave 2 deleted the AskUserQuestion / ExitPlanMode matcher blocks:
+    the ONE '' PreToolUse registration must carry both payloads all the way to
+    their audible announcement (earcon + spoken question / plan)."""
+    from sonari.hooks_entry import typed_claude_event
+    from tests.daemon_helpers import make_daemon
+    cfg = json.loads((Path(__file__).parents[1] / "hooks" / "hooks.json").read_text())
+    entries = cfg["hooks"]["PreToolUse"]
+    assert len(entries) == 1 and entries[0]["matcher"] == ""
+    (hook,) = entries[0]["hooks"]
+    event = hook["command"].rsplit(" ", 1)[-1]
+    assert event == "PreToolUse"
+    cases = [("PreToolUse-AskUserQuestion.json", "choice", "Which color do you prefer?"),
+             ("PreToolUse-ExitPlanMode.json", "plan", "Add the parser.")]
+    for fixture, earcon, words in cases:
+        payload = _load(fixture)
+        msgs = typed_claude_event(event, payload)
+        daemon, queue, speaker, sessions, _ = make_daemon(foreground=payload["session_id"])
+        for m in msgs:
+            with daemon._state.transaction():
+                daemon.handle_message(m)
+        for _ in range(10):
+            daemon._speak_loop_once()
+        assert earcon in speaker.earcons, (fixture, speaker.earcons)
+        assert any(words in s for s in speaker.spoken), (fixture, speaker.spoken)
+
+
 def test_pre_tool_use_bash_tool_announce():
     payload = {
         "session_id": "sess-1",

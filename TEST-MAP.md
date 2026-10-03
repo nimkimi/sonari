@@ -194,8 +194,8 @@ filesystem paths outside `src/`.
 
 | File(s) | Tests | Tier | Src module(s) |
 |---|---|---|---|
-| `test_hooks_entry.py` | 40 | D/**B** | `hooks_entry.py` |
-| `test_hooks_json.py` | 3 | **S** | validates `hooks/hooks.json` shape directly |
+| `test_hooks_entry.py` | 41 | D/**B** | `hooks_entry.py` |
+| `test_hooks_json.py` | 4 | **S** | validates `hooks/hooks.json` shape directly |
 | `test_hooks_async.py`, `test_hook_install_gate.py`, `test_sonari_hook_bin.py` | 26 | **B** | subprocess-drive `bin/sonari-hook` |
 | `test_bin_shims.py`, `test_bin_sonari.py` | 8 | **B** | subprocess-drive `bin/sonari`, `bin/sonari-daemon` |
 | `test_cli_install.py`, `test_cli_install_notes.py`, `test_install_record.py`, `test_install_summary.py` | 22 | D/**B** | `cli/install.py`, `install_record.py` |
@@ -1141,3 +1141,13 @@ existing owner; no new test file.
   turn). `is_foreground` asserts → `foreground() ==`/`!=` in `test_sessions.py` and
   `test_daemon_control.py`. Row counts above re-measured (sessions 59, history 37, nav row
   ~153 — all three were stale before this wave).
+- **2b — one `PreToolUse` registration.** `hooks/hooks.json` keeps only the `''`
+  catch-all (the `AskUserQuestion` / `ExitPlanMode` blocks spawned a second hook per
+  question/plan). Extended: `test_hooks_json.py` (+1:
+  `test_pretooluse_registers_only_the_catch_all`, now 4 functions) and
+  `test_hooks_entry.py` (+1:
+  `test_question_and_plan_payloads_route_through_the_single_catch_all_to_their_announcements`
+  — drives both fixtures through the single registration's event, `typed_claude_event`
+  and `make_daemon()` to the `choice`/`plan` earcon and the spoken question/plan; its
+  routing half is a characterization pin, green at base, its registration-count half
+  red; now 41 functions — the row said 40). Tamper audit: nothing deleted or rewritten.

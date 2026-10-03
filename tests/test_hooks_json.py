@@ -38,3 +38,16 @@ def test_notification_registers_only_permission_prompt():
     assert [e["matcher"] for e in entries] == ["permission_prompt"]
     cmds = [h["command"] for e in entries for h in e["hooks"]]
     assert len(cmds) == 1 and cmds[0].endswith("sonari-hook Notification")
+
+
+def test_pretooluse_registers_only_the_catch_all():
+    """Matchers are Claude Code's filter, not Sonari's: hooks_entry branches on
+    tool_name itself, so the '' catch-all already produces the question/plan
+    messages. A per-tool block beside it spawned a second hook per question or
+    plan (trim wave 2)."""
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    cfg = json.load(open(os.path.join(root, "hooks", "hooks.json")))
+    entries = cfg["hooks"]["PreToolUse"]
+    assert [e["matcher"] for e in entries] == [""]
+    cmds = [h["command"] for e in entries for h in e["hooks"]]
+    assert len(cmds) == 1 and cmds[0].endswith("sonari-hook PreToolUse")
