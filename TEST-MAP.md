@@ -133,12 +133,11 @@ session must never leak audio outside its own confirmations.
 
 | File(s) | Tests | Tier | Src module(s) |
 |---|---|---|---|
-| `test_catchup_burn.py`, `test_catchup_counts.py`, `test_catchup_press.py`, `test_catchup_render.py`, `test_catchup_sanitizer.py`, `test_catchup_slice.py` | 56 | D | `daemon/features/catchup.py`, `catchup.py` |
+| `test_catchup_burn.py`, `test_catchup_counts.py`, `test_catchup_press.py`, `test_catchup_render.py`, `test_catchup_sanitizer.py`, `test_catchup_slice.py` | 59 | D | `daemon/features/catchup.py`, `catchup.py` |
 | `test_assembler.py` | 14 | U | `assembler.py` |
 | `test_cleaner.py` | 10 | U | `cleaner.py` |
-| `test_summarizer.py` | 21 | U/B | `summarizer.py` (existing Claude owner extended for bounded runner adoption) |
+| `test_summarizer.py` | 27 | U/B | `summarizer.py` (existing Claude owner extended for bounded runner adoption; Codex and unknown sources always take the digest since trim wave 2) |
 | `test_subprocess_runner.py` | 23 cases | U/B | `subprocess_runner.py` (real harmless children: pipe backpressure, lifecycle, cancellation, byte/deadline limits) |
-| `test_codex_summarizer.py` | 49 cases | U | `codex_summarizer.py` (fake-credential isolation, verified build/model preflight, exact target model, whole-slice failure) |
 
 ## 5. Keepalive (Bluetooth)
 
@@ -167,7 +166,7 @@ Mutation: **PENDING, not started** — scope resolved (30 files), no mutmut run 
 | File(s) | Tests | Tier | Src module(s) |
 |---|---|---|---|
 | `test_sessions.py` | 69 | U | `sessions.py` — terminal/focus semantics plus explicit source binding, legacy adoption and namespace isolation |
-| `test_persistence.py` | 53 | D/U | `daemon/persistence.py`, `sessions.py`, `daemon/host.py` — v1 migration, v2 source validation and atomic restore into the injected manager |
+| `test_persistence.py` | 52 | D/U | `daemon/persistence.py`, `sessions.py`, `daemon/host.py` — v1 migration, v2 source validation and atomic restore into the injected manager |
 | `test_atomicio.py` | 5 | U | `atomicio.py` |
 | `test_history.py` | 31 | U | `history.py` |
 | `test_paths.py` | 16 | U | `paths.py` |
@@ -195,7 +194,7 @@ filesystem paths outside `src/`.
 
 | File(s) | Tests | Tier | Src module(s) |
 |---|---|---|---|
-| `test_hooks_entry.py` | 34 | D/**B** | `hooks_entry.py` |
+| `test_hooks_entry.py` | 40 | D/**B** | `hooks_entry.py` |
 | `test_hooks_json.py` | 3 | **S** | validates `hooks/hooks.json` shape directly |
 | `test_hooks_async.py`, `test_hook_install_gate.py`, `test_sonari_hook_bin.py` | 19 | **B** | subprocess-drive `bin/sonari-hook` |
 | `test_bin_shims.py`, `test_bin_sonari.py` | 8 | **B** | subprocess-drive `bin/sonari`, `bin/sonari-daemon` |
@@ -997,3 +996,33 @@ when bounded file metadata differs. Assertions drive prose queueing and permissi
 ownership after restoration. Source is unchanged; these are characterization
 pins for the per-field recovery guard. Final focused selection: 561 passed in
 4.71 s (`tests-mupio9bq`), empty disposable homes and no bytecode.
+
+### Trim wave 2 — 2026-10-03
+
+Plan `docs/superpowers/plans/2026-10-03-sonari-trim-wave-2.md`. Every task extends an
+existing owner; no new test file.
+
+- **1a — Codex catch-up narrator removed.** `codex_summarizer.py` and its owner
+  `test_codex_summarizer.py` (21 functions / 49 cases) deleted together; the
+  `SessionSource.model` provenance, `codex_home` auth-root plumbing and
+  `DEFAULT_CODEX_HOME` (plus its `tests/_isolation.py` repoint) go with it. Extended:
+  `test_summarizer.py` (+2: module absent, Codex source always digests),
+  `test_sessions.py` (+1: no `model` field), `test_hooks_entry.py` (+1: envelope carries
+  no auth root), `test_codex_coordinator.py` (+1: a home-less envelope is accepted).
+  Deleted as pins of retired surfaces: 14 coordinator model/auth-root tests, 5
+  persistence model-provenance tests (10 cases), the narrator selection test, the
+  catch-up auth-root capture test, two hooks_entry auth-home tests and the paths
+  `DEFAULT_CODEX_HOME` test. Tamper audit: "a Codex source never reaches Claude" survives
+  in `test_selector_never_routes_codex_or_unknown_to_claude` + the new digest pin;
+  "the source captured at press is what the selector sees" in the renamed
+  `test_catchup_captures_target_source_before_worker_and_later_focus_change`;
+  "voice-suppressed output still reaches a manual catch-up" in the rewritten
+  `test_native_voice_manual_catchup_digests_unheard_history` (digest instead of
+  narrator); staging-failure atomicity in
+  `test_history_stage_failure_after_one_record_preserves_preexisting_history`; the
+  mapper's retained per-turn `model` key in `test_codex_adapter.py` (untouched).
+  Incidental halves lost with the model pins (no exact survivor): a timed-out
+  SessionStart publishes no attachment (deadline survivors cover PermissionRequest
+  only), and a same-turn file replacement leaves the queue and `current_turn` unchanged
+  (`test_native_voice_replacement_uses_matching_turn_context` still pins that it adds
+  no duplicate history).

@@ -590,7 +590,7 @@ def test_source_v1_migration_preserves_pile_frontier_stop_number_and_unknown_orp
     upgraded = restored._snapshot_state()
     assert upgraded["version"] == 2
     assert upgraded["sessions"][sid]["source"] == {
-        "agent": None, "native_session_id": None, "legacy_history": True, "model": None}
+        "agent": None, "native_session_id": None, "legacy_history": True}
     restored._store.save(upgraded)
     again, *_ = make_daemon(foreground=None)
     again._restore_state()
@@ -608,7 +608,7 @@ def test_source_v2_round_trip_adopts_into_injected_manager_without_terminal_clai
     from tests.daemon_helpers import make_daemon
     src, *_ = make_daemon(foreground=None)
     from sonari.sessions import Identity
-    key = src.sessions.bind_source("codex", SOURCE_NATIVE_ID, model="unsupported-future")
+    key = src.sessions.bind_source("codex", SOURCE_NATIVE_ID)
     src.sessions.set_identity(key, Identity(
         term_program="Apple_Terminal", tty="/dev/fake"))
     src.history.record(key, "prose", "Saved.")
@@ -619,8 +619,8 @@ def test_source_v2_round_trip_adopts_into_injected_manager_without_terminal_clai
     assert injected.foreground() == injected.speaker() == "existing"
     assert injected.mru() == ["existing"]
     source = injected.source(key)
-    assert (source.agent, source.native_session_id, source.legacy_history, source.model) == (
-        "codex", SOURCE_NATIVE_ID, False, "unsupported-future")
+    assert (source.agent, source.native_session_id, source.legacy_history) == (
+        "codex", SOURCE_NATIVE_ID, False)
     assert [e.text for e in dst.history.unheard(key)] == ["Saved."]
     assert injected.identity(key) is None
     assert injected.is_provisional(key)
@@ -632,7 +632,6 @@ def test_source_v2_round_trip_adopts_into_injected_manager_without_terminal_clai
     "bad", {"agent": "codex", "native_session_id": "bad"},
     {"agent": "foreign", "native_session_id": SOURCE_NATIVE_ID},
     {"agent": "codex", "native_session_id": SOURCE_NATIVE_ID, "legacy_history": "yes"},
-    {"agent": "codex", "native_session_id": SOURCE_NATIVE_ID, "model": 42},
     {"agent": "codex", "native_session_id": None},
     {"agent": None, "native_session_id": SOURCE_NATIVE_ID},
     {"agent": None, "legacy_history": False},
@@ -738,7 +737,7 @@ def test_codex_restore_inactive_atomic_cursor_history_and_backlog_activation(tmp
         assert not dst.codex._attachments[KEY].active
         assert dst.sessions.is_provisional(KEY)
         assert texts(dst) == ['Captured.']
-        assert dst.codex.source_context(KEY).transcript_path == str(p)
+        assert dst.codex._attachments[KEY].reader.path == str(p)
         dst.codex._poll_one()
         assert texts(dst) == ['Captured.']
         dst._handle_message_guarded(hook(p, turn=TURN2))
@@ -894,126 +893,6 @@ def test_native_submit_delivers_deferred_restore_line_after_its_queue_clear(tmp_
         assert [e.text for e in daemon.history._entries[KEY]] == ['Preserved unread history.']
     finally:
         daemon.codex.stop(); daemon.codex.join()
-
-
-@pytest.mark.parametrize('turn_context', [False, True])
-def test_native_observed_model_restores_inactive_and_coherent(tmp_path, turn_context):
-    from tests.daemon_helpers import make_daemon
-    from test_codex_coordinator import KEY, hook
-    from test_codex_reader import TURN, rollout, append, line
-    src, *_ = make_daemon(foreground=None)
-    dst, *_ = make_daemon(foreground=None)
-    try:
-        p = rollout(tmp_path)
-        if turn_context:
-            src._handle_message_guarded(hook(p))
-            append(p, line({'type': 'turn_context', 'payload': {'turn_id': TURN, 'model': 'observed-model'}}))
-            src._handle_message_guarded(hook(p, 'Stop'))
-        else:
-            start = hook(p, 'SessionStart', model='observed-model')
-            start['payload'].pop('turn_id')
-            src._handle_message_guarded(start)
-        src.codex.stop(); src.codex.join()
-        src._store.save(src._snapshot_state())
-        dst._restore_state()
-        assert dst.codex._thread is None
-        assert not dst.codex._attachments[KEY].active
-        assert dst.sessions.is_provisional(KEY)
-        assert dst.sessions.source(KEY).model == dst.codex.source_context(KEY).model == 'observed-model'
-        assert dst.sessions.is_provisional(KEY)
-    finally:
-        src.codex.stop(); src.codex.join()
-        dst.codex.stop(); dst.codex.join()
-
-
-@pytest.mark.parametrize('old_snapshot', [False, True])
-def test_pending_session_model_restore_requires_same_attachment_provenance(tmp_path, old_snapshot):
-    from tests.daemon_helpers import make_daemon
-    from test_codex_coordinator import KEY, hook, started
-    from test_codex_reader import TURN, rollout, append, line
-    src, *_ = make_daemon(foreground=None)
-    dst, *_ = make_daemon(foreground=None)
-    try:
-        p = rollout(tmp_path)
-        append(p, line(started()) + line({'type': 'turn_context', 'payload': {
-            'turn_id': TURN, 'model': 'bootstrap-model'}}))
-        message = hook(p, 'SessionStart', model='newer-hook-model'); message['payload'].pop('turn_id')
-        src.codex.submit_hook(message)
-        src.codex.stop(); src.codex.join()
-        state = src._snapshot_state()
-        if old_snapshot:
-            state['codex_attachments'][KEY].pop('session_model_pending', None)
-            state['codex_attachments'][KEY].pop('session_model_turn_id', None)
-        src._store.save(state); dst._restore_state()
-        assert dst.sessions.is_provisional(KEY)
-        assert dst.codex.source_context(KEY).model == 'newer-hook-model'
-        assert dst.codex.submit_hook(hook(p)) == {'ok': True}
-        expected = 'bootstrap-model' if old_snapshot else 'newer-hook-model'
-        assert dst.sessions.source(KEY).model == dst.codex.source_context(KEY).model == expected
-        assert dst.codex.snapshot()[KEY]['session_model_pending'] is False
-        assert dst.codex.snapshot()[KEY]['session_model_turn_id'] is None
-    finally:
-        src.codex.stop(); src.codex.join()
-        dst.codex.stop(); dst.codex.join()
-
-
-@pytest.mark.parametrize('pending,turn', [('true', None), (True, 'invalid'), (False, '22222222-2222-4222-8222-222222222222')])
-def test_invalid_pending_model_provenance_rejects_entire_restore(tmp_path, pending, turn):
-    from tests.daemon_helpers import make_daemon
-    from test_codex_coordinator import KEY, hook
-    from test_codex_reader import rollout
-    src, *_ = make_daemon(foreground=None)
-    dst, *_ = make_daemon(foreground=None)
-    try:
-        p = rollout(tmp_path)
-        src.codex.submit_hook(hook(p, 'SessionStart', model='observed-model'))
-        src.codex.stop(); src.codex.join()
-        state = src._snapshot_state()
-        state['codex_attachments'][KEY].update(session_model_pending=pending, session_model_turn_id=turn)
-        src._store.save(state); dst._restore_state()
-        assert dst.sessions.session_ids() == []
-        assert dst.codex.snapshot() == {}
-    finally:
-        src.codex.stop(); src.codex.join()
-        dst.codex.stop(); dst.codex.join()
-
-
-def test_unknown_turnless_native_model_survives_inactive_restore(tmp_path):
-    from tests.daemon_helpers import make_daemon
-    from test_codex_coordinator import KEY, hook
-    from test_codex_reader import rollout
-    src, *_ = make_daemon(foreground=None); dst, *_ = make_daemon(foreground=None)
-    try:
-        message = hook(rollout(tmp_path), 'SessionStart'); message['payload'].pop('turn_id')
-        assert src.codex.submit_hook(message) == {'ok': True}
-        src.codex.stop(); src.codex.join()
-        src._store.save(src._snapshot_state()); dst._restore_state()
-        assert KEY in dst.sessions.session_ids()
-        assert dst.codex.status_snapshot()['active'] == 0
-        assert dst.sessions.source(KEY).model is None
-        assert dst.codex.source_context(KEY).model is None
-    finally:
-        src.codex.stop(); src.codex.join(); dst.codex.stop(); dst.codex.join()
-
-
-@pytest.mark.parametrize('opened_turn', [False, True])
-def test_restore_rejects_pending_model_without_a_pending_observation(tmp_path, opened_turn):
-    from tests.daemon_helpers import make_daemon
-    from test_codex_coordinator import KEY, hook
-    from test_codex_reader import rollout
-    src, *_ = make_daemon(foreground=None); dst, *_ = make_daemon(foreground=None)
-    try:
-        message = hook(rollout(tmp_path), 'UserPromptSubmit' if opened_turn else 'SessionStart')
-        if opened_turn: message['payload']['model'] = 'known'
-        assert src.codex.submit_hook(message) == {'ok': True}
-        src.codex.stop(); src.codex.join()
-        state = src._snapshot_state()
-        state['codex_attachments'][KEY]['session_model_pending'] = True
-        src._store.save(state); dst._restore_state()
-        assert dst.sessions.session_ids() == []
-        assert dst.codex.snapshot() == {}
-    finally:
-        src.codex.stop(); src.codex.join(); dst.codex.stop(); dst.codex.join()
 
 
 @pytest.mark.parametrize('version, accepted', [

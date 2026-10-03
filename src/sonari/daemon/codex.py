@@ -7,11 +7,10 @@ from __future__ import annotations
 
 from collections import deque
 from dataclasses import dataclass, field, replace
-import os
 import threading
 import time
 
-from sonari.adapters.codex import CodexMapper, _string, _uuid
+from sonari.adapters.codex import CodexMapper, _uuid
 from sonari.assembler import ProseAssembler, PARAGRAPH_BREAK
 from sonari.daemon.codex_reader import RolloutReader, CaptureError
 from sonari.daemon.registry import handler
@@ -27,26 +26,15 @@ EVENTS = {'SessionStart', 'UserPromptSubmit', 'Stop', 'Interrupt', 'PermissionRe
 
 
 @dataclass(frozen=True)
-class SourceContext:
-    native_session_id: str
-    model: str | None
-    codex_home: str
-    transcript_path: str
-
-
-@dataclass(frozen=True)
 class Attachment:
     key: str
     reader: RolloutReader
     mapper: CodexMapper
     bindings: dict
-    codex_home: str
     generation: int = 0
     active: bool = True
     question: str | None = None
     status: str | None = None
-    session_model_pending: bool = False
-    session_model_turn_id: str | None = None
 
 
 @dataclass
@@ -107,9 +95,6 @@ class CodexCoordinator:
                 or any(k in envelope for k in ('session', 'agent'))):
             return fallback
         if envelope['event'] not in ('SessionStart', 'SessionEnd') and not _uuid(payload.get('turn_id')):
-            return fallback
-        home = capture.get('codex_home')
-        if not isinstance(home, str) or not os.path.isabs(home):
             return fallback
         job = HookJob(envelope, deadline, reply=fallback)
         with self._condition:
@@ -207,7 +192,7 @@ class CodexCoordinator:
             if previous and (previous.reader.path, previous.reader.device, previous.reader.inode) == identity:
                 # Re-open/header validation happens off-lock even for a restored attachment.
                 previous.reader.read(limit=previous.reader.scan)
-                attachment = replace(previous, active=True, status=None, codex_home=capture['codex_home'])
+                attachment = replace(previous, active=True, status=None)
                 job.historical = not previous.active
                 if not previous.active:
                     state = previous.mapper.to_state()
@@ -240,7 +225,7 @@ class CodexCoordinator:
                     if record['type'] == 'turn_context' and record['payload']['turn_id'] == mapper.current_turn_id:
                         mapper.record(record)
                 attachment = Attachment('codex:' + native, reader, mapper,
-                    dict(previous.bindings) if previous else {}, capture['codex_home'],
+                    dict(previous.bindings) if previous else {},
                     generation=previous.generation + 1 if previous else 0)
             job.attachment = attachment
             job.activated = True
@@ -271,20 +256,6 @@ class CodexCoordinator:
             # Seed once, AFTER the authoritative native turn opens. A duplicate
             # Submit must not restore older capture-boundary metadata.
             self._seed_metadata(staged, mapper, payload['turn_id'])
-        model = payload.get('model')
-        current = mapper.current_turn_id
-        if not (_string(model) and (
-                current is not None and payload.get('turn_id') == current or
-                event == 'SessionStart' and (current is None or not payload.get('turn_id')))):
-            model = None
-        if model is not None and current is not None:
-            # Hook metadata is observed after its file barrier. Keep it in the
-            # current mapper turn so a later unrelated file read cannot undo it.
-            mapper.record({'type': 'turn_context', 'payload': {
-                'turn_id': current, 'model': model}})
-        if model is not None and current is None:
-            staged = replace(staged, session_model_pending=True,
-                             session_model_turn_id=payload.get('turn_id') if _uuid(payload.get('turn_id')) else None)
         staged = replace(staged, mapper=mapper)
         events = _prepared(events)
         with host._state.transaction():
@@ -297,7 +268,7 @@ class CodexCoordinator:
                     MsgType.SET_FOREGROUND if event == 'UserPromptSubmit' else MsgType.SESSION_START))
             else:
                 host.sessions.clear_quarantine(staged.key)
-            staged = self._commit(staged, events, model=model)
+            staged = self._commit(staged, events)
             if event == 'UserPromptSubmit':
                 from sonari.daemon.features.prose import finish_prompt_reset
                 self._safe(finish_prompt_reset, host, staged.key)
@@ -335,19 +306,9 @@ class CodexCoordinator:
         return msg
 
     def _seed_metadata(self, attachment, mapper, turn):
-        # Pending hook provenance belongs to this exact attachment. Replacement
-        # files start without it; a supplied native turn ID also has to match.
-        with self.host._lock:
-            model = self.host.sessions.source(attachment.key).model
         for record in attachment.reader.metadata:
             if record['payload'].get('turn_id') == turn:
                 mapper.record(record)
-        same_turn = attachment.mapper.current_turn_id == turn
-        pending = (attachment.session_model_pending and
-                   attachment.session_model_turn_id in (None, turn))
-        if (same_turn or pending) and _string(model):
-            mapper.record({'type': 'turn_context', 'payload': {
-                'turn_id': turn, 'model': model}})
 
     def _map_records(self, attachment, records):
         mapper = CodexMapper.from_state(attachment.mapper.to_state())
@@ -415,7 +376,7 @@ class CodexCoordinator:
             pd['event'].set()
             self._safe(self.host._expire_permission, key, pd)
 
-    def _commit(self, attachment, events, *, historical=False, model=None):
+    def _commit(self, attachment, events, *, historical=False):
         """Stage just this session's bounded history, then publish with its cursor.
 
         No external parsing, IO, or callbacks after publication may reject capture.
@@ -490,23 +451,14 @@ class CodexCoordinator:
             elif kind in ('interruption', 'turn_complete') and live:
                 effects.append((kind, None))
         retained = {e.turn_id for e in history._entries.get(key, [])}
-        state = attachment.mapper.to_state()
-        recent = state['turns']
-        current_model = recent.get(state['current_turn_id'], {}).get('model')
-        observed_model = model if _string(model) else current_model
-        record = host.sessions._sessions[key]
-        source = (replace(record.source, model=observed_model)
-                  if _string(observed_model) else record.source)
+        recent = attachment.mapper.to_state()['turns']
         bindings = {native: ordinal for native, ordinal in bindings.items() if native in recent or ordinal in retained}
-        accepted = replace(attachment, bindings=bindings, question=question,
-            session_model_pending=attachment.session_model_pending and state['current_turn_id'] is None,
-            session_model_turn_id=attachment.session_model_turn_id if state['current_turn_id'] is None else None)
+        accepted = replace(attachment, bindings=bindings, question=question)
         # Publication is assignment-only, under the host transaction.
         for name in ('_entries', '_msg_id', '_message_serial', '_group_seq', '_turn_id'):
             target = getattr(host.history, name)
             if key in getattr(history, name):
                 target[key] = getattr(history, name)[key]
-        record.source = source
         self._attachments[key] = accepted
         if accepted.status is None:
             self._capture_errors.pop(accepted.reader.native, None)
@@ -555,14 +507,6 @@ class CodexCoordinator:
                 if cur is not None and cur.session == key:
                     host.speaker.cancel()
 
-    def source_context(self, internal_session):
-        # Caller already holds host lock (catch-up request capture).
-        attachment = self._attachments.get(internal_session)
-        if attachment is None:
-            return None
-        return SourceContext(attachment.reader.native, self.host.sessions.source(internal_session).model,
-                             attachment.codex_home, attachment.reader.path)
-
     def status_snapshot(self):
         return {'degraded': bool(self._capture_errors) or any(a.status is not None for a in self._attachments.values()),
                 'attached': len(self._attachments),
@@ -570,9 +514,7 @@ class CodexCoordinator:
 
     def snapshot(self):
         return {key: dict(reader=a.reader.to_state(), mapper=a.mapper.to_state(),
-                          bindings=dict(a.bindings), codex_home=a.codex_home,
-                          session_model_pending=a.session_model_pending,
-                          session_model_turn_id=a.session_model_turn_id)
+                          bindings=dict(a.bindings))
                 for key, a in self._attachments.items()}
 
     @staticmethod
@@ -589,17 +531,7 @@ class CodexCoordinator:
             bindings = value['bindings']
             if not isinstance(bindings, dict) or any(not _uuid(k) or type(v) is not int or not 1 <= v <= history.current_turn(key) for k, v in bindings.items()):
                 raise ValueError('invalid turn binding')
-            home = value['codex_home']
-            if not isinstance(home, str) or not os.path.isabs(home):
-                raise ValueError('invalid Codex home')
-            pending = value.get('session_model_pending', False)
-            pending_turn = value.get('session_model_turn_id')
-            if (type(pending) is not bool or
-                    pending and (mapper.current_turn_id is not None or not _string(source.model)) or
-                    pending_turn is not None and (not pending or not _uuid(pending_turn))):
-                raise ValueError('invalid pending model provenance')
-            result[key] = Attachment(key, reader, mapper, dict(bindings), home, active=False,
-                                    session_model_pending=pending, session_model_turn_id=pending_turn)
+            result[key] = Attachment(key, reader, mapper, dict(bindings), active=False)
         return result
 
     def remove_session(self, key):

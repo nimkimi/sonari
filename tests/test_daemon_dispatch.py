@@ -79,11 +79,10 @@ NATIVE_ID = "11111111-1111-4111-8111-111111111111"
 def test_source_first_foreground_uses_internal_key_without_changing_wire_message():
     daemon, _, _, sessions, _ = make_daemon(foreground=None)
     wire = {"type": "set_foreground", "agent": "codex", "session": NATIVE_ID,
-            "cwd": "/work/repo", "model": "gpt-6-astra"}
+            "cwd": "/work/repo"}
     daemon._handle_message_guarded(wire)
     assert sessions.foreground() == "codex:" + NATIVE_ID
     assert daemon._ctx.session == "codex:" + NATIVE_ID
-    assert sessions.source("codex:" + NATIVE_ID).model == "gpt-6-astra"
     assert wire["session"] == NATIVE_ID
 
 
@@ -128,7 +127,6 @@ def test_source_adopts_exact_orphan_pile_without_touching_unrelated_history(agen
 @pytest.mark.parametrize("metadata", [
     {"agent": "codex", "session": "bad"},
     {"agent": "other", "session": NATIVE_ID},
-    {"agent": "codex", "session": NATIVE_ID, "model": 42},
     {"agent": None, "session": NATIVE_ID},
 ])
 def test_source_invalid_ingress_does_not_change_context_quarantine_or_state(metadata):

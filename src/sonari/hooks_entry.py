@@ -4,7 +4,7 @@ from __future__ import annotations
 import json
 import os
 
-from sonari import paths, ttyutil
+from sonari import ttyutil
 from sonari.protocol import PROTOCOL_VERSION, MsgType
 
 
@@ -150,8 +150,6 @@ def typed_claude_event(event: str, payload: dict) -> list[dict]:
     for message in messages:
         message["agent"] = "claude"
         message["native_session_id"] = payload.get("session_id", "")
-        if isinstance(payload.get("model"), str) and payload["model"]:
-            message["model"] = payload["model"]
     return messages
 
 
@@ -165,8 +163,6 @@ def codex_envelope(event: str, payload: dict):
     if event not in CODEX_EVENTS or not isinstance(payload, dict):
         return None
     attachment = {
-        "codex_home": os.path.abspath(os.environ.get("CODEX_HOME") or
-                                      paths.DEFAULT_CODEX_HOME),
         "term_program": os.environ.get("TERM_PROGRAM", ""),
         "iterm_session_id": os.environ.get("ITERM_SESSION_ID", ""),
         "tty": ttyutil.controlling_tty(),

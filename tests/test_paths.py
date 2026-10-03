@@ -129,25 +129,3 @@ def test_claude_settings_path_is_claude_code_settings_under_home(monkeypatch, tm
     ~/.claude/settings.json."""
     paths = _fresh_paths(monkeypatch, tmp_path)
     assert paths.CLAUDE_SETTINGS_PATH == tmp_path / ".claude" / "settings.json"
-
-
-def test_default_codex_home_is_under_home(tmp_path):
-    import subprocess
-    import sys
-    import tempfile
-    # A new interpreter avoids isolate_paths inventing missing base attributes.
-    with tempfile.TemporaryDirectory(dir=tmp_path) as scratch:
-        home, codex = Path(scratch) / "home", Path(scratch) / "codex"
-        home.mkdir()
-        codex.mkdir()
-        env = dict(os.environ, HOME=str(home), CODEX_HOME=str(codex),
-                   PYTHONDONTWRITEBYTECODE="1",
-                   PYTHONPATH=str(Path(__file__).resolve().parents[1] / "src"))
-        result = subprocess.run(
-            [sys.executable, "-B", "-c",
-             "from sonari.paths import DEFAULT_CODEX_HOME; print(DEFAULT_CODEX_HOME)"],
-            env=env, capture_output=True, text=True, timeout=5)
-        assert list(home.rglob("*")) == []
-        assert list(codex.rglob("*")) == []
-        assert result.returncode == 0, result.stderr
-        assert result.stdout.strip() == str(home / ".codex")

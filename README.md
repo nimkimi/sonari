@@ -12,14 +12,15 @@ off.
 - **Per-decision earcons** — a distinct sound the moment a question, plan, permission, or error appears.
 - **Selection by number** — answer prompts with the option's number; no key injection.
 - **Global hotkeys** — stop, repeat, jump between sessions, jump-to-decision, where-am-I, re-read options, verbosity, rate — all work mid-speech. Catch-up and skip-the-pile ship unbound, ready to bind.
-  - **Catch-up** summarizes a session via your own logged-in coding-agent CLI (no separate API key). It draws from that subscription's usage and falls back to a plain last-line digest when the summary is unavailable.
+  - **Catch-up** summarizes a Claude Code session via your own logged-in `claude` CLI (no separate API key) and falls back to a plain last-line digest when the summary is unavailable; Codex sessions always get the digest.
 - **Self-contained core** — the speech engine runs on the macOS system Python; no pip, no third-party packages. (The optional Kokoro neural voice is a separate ~316 MB add-on — see Voices.)
 
 ## Privacy
 
 Sonari stores and speaks session output on your own Mac, with no Sonari servers,
-telemetry, or analytics. Optional catch-up sends the selected session slice through
-that session's coding-agent CLI using your existing subscription login.
+telemetry, or analytics. Optional catch-up on a Claude Code session sends the selected
+session slice through your own `claude` CLI using your existing subscription login;
+Codex sessions use a local digest.
 
 Sonari stores session text locally in ~/.sonari/state.json so unheard speech survives
 restarts. Ordinary narration stays local. Uninstall preserves this file — delete ~/.sonari to
@@ -33,8 +34,6 @@ remove everything. See [PRIVACY.md](PRIVACY.md).
 - Xcode Command Line Tools for global hotkeys — `xcode-select --install`. (Speech
   works without them; only the hotkeys need `swiftc`.)
 - Claude Code 2.1.162 or newer, or Codex CLI with native hooks and plugins.
-  The Codex narrator is verified against Codex 0.153.4;
-  unsupported builds use the local digest.
 
 ## Install
 
@@ -91,12 +90,9 @@ Use Sonari's allow/deny hotkeys for Codex tool permissions. Answer questions and
 choose what to do with plans in Codex's own terminal controls. Sonari's re-read
 options shortcut reads those questions and plans again.
 
-Catch-up pins the selected session's observed model and Codex auth root together.
-Its isolated narrator uses a verified CLI build, bundled model validation, subscription
-credentials, and a profile with tools, hooks and plugins disabled. Missing attachment,
-model or safe narrator support falls back to a local last-line digest. Setting
-`summarizer` to `off` preserves that digest-only behavior; `summary_model` continues
-to configure Claude summaries only. Codex desktop and generic headless stream capture are not covered.
+Catch-up on a Codex session speaks the local last-line digest; no Codex CLI is
+invoked and no Codex credentials are read. `summarizer` and `summary_model` configure
+Claude summaries only. Codex desktop and generic headless stream capture are not covered.
 
 Interrupting Codex with Escape also stops that session's current and queued
 Sonari speech. History remains available to reread, and other sessions continue.

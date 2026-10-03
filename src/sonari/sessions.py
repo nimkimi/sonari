@@ -12,7 +12,6 @@ class SessionSource:
     agent: str | None = None
     native_session_id: str | None = None
     legacy_history: bool = True
-    model: str | None = None
 
 
 _SOURCE_NAMES = {"claude": "Claude", "codex": "Codex"}
@@ -24,14 +23,12 @@ class SessionRecord:
     source: SessionSource = field(default_factory=SessionSource)
 
 
-def _validate_source(agent, native_session_id, model) -> None:
+def _validate_source(agent, native_session_id) -> None:
     if agent not in ("claude", "codex"):
         raise ValueError("unrecognized session agent")
     if not isinstance(native_session_id, str):
         raise ValueError("native session id must be a UUID string")
     UUID(native_session_id)
-    if model is not None and not isinstance(model, str):
-        raise ValueError("session model must be a string or null")
 
 
 @dataclass
@@ -113,7 +110,7 @@ class SessionManager:
             self._sessions[session].folder = folder
         self._assign_number(session)
 
-    def bind_source(self, agent, native_session_id, *, cwd=None, model=None,
+    def bind_source(self, agent, native_session_id, *, cwd=None,
                     legacy_exists=False) -> str:
         """Resolve an explicit native UUID without taking voice or terminal focus.
 
@@ -121,7 +118,7 @@ class SessionManager:
         a rejected namespace collision must not rename or register a legacy pile.
         The daemon holds its transaction lock across resolution and dispatch.
         """
-        _validate_source(agent, native_session_id, model)
+        _validate_source(agent, native_session_id)
         namespace = agent + ":" + native_session_id
         named = self._sessions.get(namespace)
         raw = self._sessions.get(native_session_id)
@@ -142,7 +139,6 @@ class SessionManager:
             agent=agent, native_session_id=native_session_id,
             legacy_history=(previous.source.legacy_history if previous is not None
                             else bool(legacy_exists and key == native_session_id)),
-            model=model or (previous.source.model if previous is not None else None),
         )
         self._record(key, cwd)
         self._sessions[key].source = source
@@ -459,16 +455,14 @@ class SessionManager:
                 raise ValueError("invalid session source")
             source = SessionSource(
                 agent=value.get("agent"), native_session_id=value.get("native_session_id"),
-                legacy_history=value.get("legacy_history", True), model=value.get("model"))
+                legacy_history=value.get("legacy_history", True))
             if type(source.legacy_history) is not bool:
                 raise ValueError("legacy_history must be boolean")
-            if source.model is not None and not isinstance(source.model, str):
-                raise ValueError("session model must be a string or null")
             if source.agent is None:
                 if source.native_session_id is not None or not source.legacy_history:
                     raise ValueError("unknown source has contradictory provenance")
             else:
-                _validate_source(source.agent, source.native_session_id, source.model)
+                _validate_source(source.agent, source.native_session_id)
                 if key not in (source.native_session_id,
                                source.agent + ":" + source.native_session_id):
                     raise ValueError("source binding does not match session key")

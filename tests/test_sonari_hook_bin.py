@@ -195,7 +195,7 @@ def test_codex_explicit_route_preserves_payload_and_capture(tmp_path):
                       'extra': {'unchanged': True}}).encode()
     res = _run(['--agent', 'codex', 'UserPromptSubmit'], raw,
                {'SONARI_FAKE_SENT_LOG': str(log), 'SONARI_CAPTURE': str(cap),
-                'CLAUDE_CODE': '1', 'CODEX_HOME': str(tmp_path / 'codex')})
+                'CLAUDE_CODE': '1'})
     assert res.returncode == 0 and not res.stdout
     msg = json.loads(log.read_text().splitlines()[0])
     assert msg['type'] == 'codex_hook' and msg['event'] == 'UserPromptSubmit'
@@ -204,7 +204,6 @@ def test_codex_explicit_route_preserves_payload_and_capture(tmp_path):
     assert msg['attachment']['size'] == stat.st_size
     assert msg['attachment']['inode'] == stat.st_ino
     assert msg['attachment']['device'] == stat.st_dev
-    assert msg['attachment']['codex_home'] == str(tmp_path / 'codex')
     assert next(cap.glob('UserPromptSubmit-*.json')).read_bytes() == raw
 
 

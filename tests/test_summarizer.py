@@ -237,7 +237,7 @@ def test_select_summarizer_auto_uses_fallback_resolution(tmp_path, monkeypatch):
 
 
 def test_selector_never_routes_codex_or_unknown_to_claude():
-    for source in (None, SessionSource(), SessionSource(agent="codex", model="gpt-6-astra")):
+    for source in (None, SessionSource(), SessionSource(agent="codex")):
         for mode in ("auto", "claude", "off"):
             fake = _FakePopen(_ok())
             assert select_summarizer({"summarizer": mode}, source=source,
@@ -246,7 +246,7 @@ def test_selector_never_routes_codex_or_unknown_to_claude():
 
 
 def test_explicit_claude_uses_summary_model_and_preserves_off():
-    source = SessionSource(agent="claude", model="opus")
+    source = SessionSource(agent="claude")
     assert select_summarizer({"summarizer": "off"}, source=source,
                              which=lambda n: "/c") is None
     fake = _FakePopen(_ok())
@@ -255,6 +255,21 @@ def test_explicit_claude_uses_summary_model_and_preserves_off():
     assert summary.summarize("hello").is_ok
     argv = fake.calls[0]["argv"]
     assert argv[argv.index("--model") + 1] == "haiku"
+
+
+def test_codex_narrator_module_is_gone():
+    import importlib
+    import pytest
+    with pytest.raises(ImportError):
+        importlib.import_module("sonari.codex_summarizer")
+
+
+def test_codex_source_always_takes_the_digest_path():
+    import inspect
+    assert select_summarizer({"summarizer": "claude", "summary_model": "haiku"},
+                             source=SessionSource(agent="codex"),
+                             which=lambda n: "/c") is None
+    assert "codex_context" not in inspect.signature(select_summarizer).parameters
 
 
 def test_claude_drains_large_stream_before_exit_and_reaps(tmp_path):
@@ -306,23 +321,6 @@ def test_daemon_preserves_captured_unknown_provenance_after_live_source_adoption
     # A later live identity must not authorize an earlier unknown-source slice.
     assert daemon._summarizer(native, source=captured) is None
     assert isinstance(daemon._summarizer(native), ClaudeCliSummarizer)
-
-
-def test_codex_selection_requires_matching_attached_source(tmp_path):
-    from types import SimpleNamespace
-    from sonari.summarizer import select_summarizer
-    from sonari.sessions import SessionSource
-    from sonari.codex_summarizer import CodexCliSummarizer
-    source = SessionSource('codex', 'native', model='gpt-6-astra')
-    context = SimpleNamespace(native_session_id='native', model='gpt-6-astra',
-                              codex_home=str(tmp_path), transcript_path='/exact/session')
-    adapter = select_summarizer({'summarizer': 'claude'}, source=source, codex_context=context)
-    assert isinstance(adapter, CodexCliSummarizer)
-    assert adapter._model == source.model and adapter._codex_home == str(tmp_path)
-    assert select_summarizer({'summarizer': 'off'}, source=source, codex_context=context) is None
-    assert select_summarizer({}, source=source) is None
-    context.model = 'other'
-    assert select_summarizer({}, source=source, codex_context=context) is None
 
 
 def test_claude_accepts_exact_input_and_final_byte_limits():

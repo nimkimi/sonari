@@ -1005,7 +1005,7 @@ class SpeechDaemon:
                 and (namespace in self.history._entries or namespace in self._streams)):
             raise ValueError("session namespace contains an unbound legacy pile")
         key = self.sessions.bind_source(
-            msg["agent"], native, cwd=msg.get("cwd"), model=msg.get("model"),
+            msg["agent"], native, cwd=msg.get("cwd"),
             legacy_exists=(native in self.history._entries or native in self._streams))
         return dict(msg, session=key)
 
@@ -1075,9 +1075,7 @@ class SpeechDaemon:
             return self._summarizer_override
         from sonari.summarizer import select_summarizer
         source = source if source is not None else self.sessions.source(session)
-        coordinator = getattr(self, "codex", None)
-        context = coordinator.source_context(session) if coordinator is not None else None
-        return select_summarizer(self.config, source=source, codex_context=context)
+        return select_summarizer(self.config, source=source)
 
     def _installed_voices(self) -> list:
         """The say voices, best-effort. Overridable via _voices_provider so tests

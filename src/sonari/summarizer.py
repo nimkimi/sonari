@@ -150,27 +150,15 @@ class ClaudeCliSummarizer:
             shutil.rmtree(cwd, ignore_errors=True)
 
 
-def select_summarizer(config, *, source=None, codex_context=None, which=_default_which, popen=subprocess.Popen):
-    """Select only the caught-up source's adapter; unknown sources use the digest.
+def select_summarizer(config, *, source=None, which=_default_which, popen=subprocess.Popen):
+    """Select only the caught-up source's adapter; unknown and Codex sources use the digest.
 
     A global Claude preference never authorizes sending another harness's
-    transcript to Claude. Codex connects here when its isolated adapter exists.
+    transcript to Claude.
     """
     mode = config.get("summarizer", "auto")
     if mode == "off" or source is None:
         return None
-    if source.agent == "codex":
-        context = codex_context
-        if (context is None or not source.model
-                or context.native_session_id != source.native_session_id
-                or context.model != source.model
-                or not isinstance(context.codex_home, str)
-                or not os.path.isabs(context.codex_home)
-                or not isinstance(context.transcript_path, str)
-                or not os.path.isabs(context.transcript_path)):
-            return None
-        from .codex_summarizer import CodexCliSummarizer
-        return CodexCliSummarizer(model=source.model, codex_home=context.codex_home)
     if source.agent != "claude":
         return None
     if mode == "claude" or (mode == "auto" and which("claude")):

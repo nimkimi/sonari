@@ -459,13 +459,20 @@ def test_source_new_binding_records_without_claiming_voice_or_terminal(agent, ke
     sm.set_foreground("active")
     sm.set_identity("active", Identity(term_program="Apple_Terminal", tty="/dev/test"))
     sm.set_os_focus(term_program="Apple_Terminal", tty="/dev/test")
-    assert sm.bind_source(agent, NATIVE_ID, cwd="/work/repo", model="first") == key
+    assert sm.bind_source(agent, NATIVE_ID, cwd="/work/repo") == key
     assert sm.folder(key) == "repo"
     assert sm.source(key).legacy_history is False
-    assert sm.source(key).model == "first"
     assert (sm.foreground(), sm.speaker(), sm.focused_session(), sm.mru()) == (
         "active", "active", "active", ["active"])
     assert sm.identity(key) is None
+
+
+def test_session_source_carries_no_model():
+    from dataclasses import asdict
+    from sonari.sessions import SessionSource
+    assert "model" not in asdict(SessionSource())
+    with pytest.raises(TypeError):
+        SessionManager().bind_source("codex", NATIVE_ID, model="x")
 
 
 def test_source_unknown_is_unknown_and_returned_values_cannot_mutate_binding():
@@ -474,17 +481,12 @@ def test_source_unknown_is_unknown_and_returned_values_cannot_mutate_binding():
     sm.register("legacy")
     for key in ("missing", "legacy"):
         value = sm.source(key)
-        assert (value.agent, value.native_session_id, value.legacy_history, value.model) == (
-            None, None, True, None)
-    key = sm.bind_source("codex", NATIVE_ID, model="supported")
+        assert (value.agent, value.native_session_id, value.legacy_history) == (
+            None, None, True)
+    key = sm.bind_source("codex", NATIVE_ID)
     before = sm.source(key)
     with pytest.raises(FrozenInstanceError):
         before.agent = "claude"
-    sm.bind_source("codex", NATIVE_ID, model="")
-    assert sm.source(key) == before
-    sm.bind_source("codex", NATIVE_ID, model="future-unsupported")
-    assert sm.source(key).model == "future-unsupported"
-    assert before.model == "supported"
 
 
 @pytest.mark.parametrize("agent", ["claude", "codex"])
@@ -494,17 +496,17 @@ def test_source_orphan_history_adoption_keeps_raw_key(agent):
     assert sm.source(NATIVE_ID).legacy_history is True
 
 
-@pytest.mark.parametrize("agent,native,model", [
-    ("other", NATIVE_ID, None), (None, NATIVE_ID, None),
-    ("codex", "not-a-uuid", None), ("codex", None, None),
-    ("codex", 123, None), ("codex", NATIVE_ID, 42),
+@pytest.mark.parametrize("agent,native", [
+    ("other", NATIVE_ID), (None, NATIVE_ID),
+    ("codex", "not-a-uuid"), ("codex", None),
+    ("codex", 123),
 ])
-def test_source_rejects_bad_metadata_before_any_roster_mutation(agent, native, model):
+def test_source_rejects_bad_metadata_before_any_roster_mutation(agent, native):
     sm = SessionManager()
     sm.register(NATIVE_ID, cwd="/work/keep")
     before = sm.to_state()
     with pytest.raises(ValueError):
-        sm.bind_source(agent, native, cwd="/work/changed", model=model)
+        sm.bind_source(agent, native, cwd="/work/changed")
     assert sm.to_state() == before
 
 

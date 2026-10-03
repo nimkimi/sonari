@@ -18,8 +18,7 @@ def rollout(tmp_path):
 
 def capture(path):
     st = path.stat()
-    return dict(transcript_path=str(path), size=st.st_size, device=st.st_dev, inode=st.st_ino,
-                codex_home=str(path.parent))
+    return dict(transcript_path=str(path), size=st.st_size, device=st.st_dev, inode=st.st_ino)
 
 
 def reader(path, **kw):

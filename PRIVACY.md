@@ -11,13 +11,12 @@ does — and does not do — with your data.
 **Ordinary narration and saved history stay on your Mac.** Sonari has no servers,
 telemetry, analytics, or crash reporting.
 
-Optional catch-up sends the selected session slice through that session's coding-agent
-CLI using your subscription login. The coding-agent provider processes that request
-under its own terms and privacy policy. Codex catch-up pins the observed model and
-attached Codex auth root; an isolated temporary profile contains the subscription
-credentials needed for that request and is removed afterward. Unsupported profiles,
-missing credentials, or an explicit `summarizer: off` use a local digest instead.
-Sonari does not use separate metered API keys for catch-up.
+Optional catch-up on a Claude Code session sends the selected session slice through
+your own `claude` CLI using your subscription login; Anthropic processes that request
+under its own terms and privacy policy. Codex sessions use a local digest: no Codex CLI
+is invoked and no Codex credentials are read. An explicit `summarizer: off` uses the
+local digest for every session. Sonari does not use separate metered API keys for
+catch-up.
 
 `sonari voices install` downloads the neural-voice runtime and model: Python packages
 from PyPI and a voice model from GitHub. Setup and doctor also invoke the installed
@@ -66,8 +65,8 @@ Sonari keeps a few small local files under `~/.sonari/` (and LaunchAgent files u
   form. `sonari uninstall` does **not** remove this folder; delete
   `~/.sonari/spearcons/` yourself, or the whole `~/.sonari` folder.
 
-The saved files themselves remain local. Optional catch-up sends selected session text,
-not the saved history file, to the coding-agent provider.
+The saved files themselves remain local. Optional catch-up on a Claude Code session sends
+selected session text, not the saved history file, through your `claude` CLI.
 
 ## Optional diagnostic capture (off by default)
 
@@ -81,8 +80,8 @@ captured files.
 ## No personal data, no tracking
 
 Sonari does not collect personal information, does not use cookies or identifiers, does not
-profile or track usage, and contains no analytics. Optional catch-up uses the
-coding-agent provider as described above.
+profile or track usage, and contains no analytics. Optional catch-up on a Claude Code
+session uses your `claude` CLI as described above.
 
 ## Removing your data
 

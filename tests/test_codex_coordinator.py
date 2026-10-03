@@ -232,9 +232,6 @@ def test_sessionstart_adopts_preboundary_turn_metadata_only(daemon, tmp_path):
     wait_for(lambda: 'Fresh included.' in texts(daemon))
     assert texts(daemon) == ['Fresh included.']
     assert daemon.history.current_turn(KEY) == 1
-    context = daemon.codex.source_context(KEY)
-    assert context.model == 'gpt-6'
-    assert context.codex_home == str(p.parent)
 
 
 def test_wrong_header_does_not_register_or_unquarantine(daemon, tmp_path):
@@ -315,7 +312,7 @@ def test_session_end_ack_removes_attachment_and_never_resurrects(daemon, tmp_pat
     assert daemon._handle_message_guarded(hook(p, 'SessionEnd')) == {'ok': True}
     append(p, line(text_record('Must stay gone.')))
     daemon.codex._poll_one()
-    assert daemon.codex.source_context(KEY) is None
+    assert KEY not in daemon.codex._attachments
     assert texts(daemon) == []
 
 
@@ -391,7 +388,7 @@ def test_external_session_end_invalidates_inflight_capture(daemon, tmp_path, mon
     release.set()
     daemon.codex.stop(); daemon.codex.join()
     assert texts(daemon) == []
-    assert daemon.codex.source_context(KEY) is None
+    assert KEY not in daemon.codex._attachments
 
 
 def test_permission_deadline_remains_bounded_during_slow_announcement(daemon, tmp_path, monkeypatch):
@@ -547,7 +544,7 @@ def test_session_end_removes_existing_attachment_even_when_capture_file_disappea
     p.unlink()
     assert daemon._handle_message_guarded(end) == {'ok': True}
     assert KEY not in daemon.sessions.session_ids()
-    assert daemon.codex.source_context(KEY) is None
+    assert KEY not in daemon.codex._attachments
 
 
 def test_observed_truncation_degrades_and_rotation_recovers_at_hook_boundary(daemon, tmp_path):
@@ -690,179 +687,7 @@ def test_session_end_publishes_ack_after_its_own_lifecycle_finishes(daemon, tmp_
     release.set(); thread.join(2)
     assert early == [], 'SessionEnd completed its waiter before lifecycle returned'
     assert replies == [{'ok': True}]
-    assert daemon.codex.source_context(KEY) is None
-
-
-def test_native_hook_models_populate_both_contexts_without_inventing_a_turn(daemon, tmp_path):
-    p = rollout(tmp_path)
-    start = hook(p, 'SessionStart', model='gpt-6-astra')
-    start['payload'].pop('turn_id')
-    assert daemon._handle_message_guarded(start) == {'ok': True}
-    assert daemon.history.current_turn(KEY) == 0
-    assert daemon.sessions.source(KEY).model == 'gpt-6-astra'
-    assert daemon.codex.source_context(KEY).model == 'gpt-6-astra'
-    assert daemon._handle_message_guarded(hook(p, model='gpt-6-astra')) == {'ok': True}
-    assert daemon.sessions.source(KEY).model == daemon.codex.source_context(KEY).model == 'gpt-6-astra'
-    daemon._handle_message_guarded(hook(p, 'Stop', model='future-unsupported-model'))
-    assert daemon.sessions.source(KEY).model == daemon.codex.source_context(KEY).model == 'future-unsupported-model'
-
-
-def test_current_turn_model_metadata_updates_both_contexts_and_old_turns_cannot_revert(daemon, tmp_path):
-    p = rollout(tmp_path)
-    append(p, line(started()) + line({'type': 'turn_context', 'payload': {
-        'turn_id': TURN, 'model': 'gpt-6-astra'}}))
-    daemon._handle_message_guarded(hook(p))
-    assert daemon.sessions.source(KEY).model == daemon.codex.source_context(KEY).model == 'gpt-6-astra'
-    daemon._handle_message_guarded(hook(p, turn=TURN2, model='current-model'))
-    daemon._handle_message_guarded(hook(p, 'Stop', model='old-hook-model'))
-    append(p, line({'type': 'turn_context', 'payload': {'turn_id': TURN, 'model': 'old-file-model'}}))
-    daemon._handle_message_guarded(hook(p, 'SessionStart', turn=TURN2))
-    assert daemon.sessions.source(KEY).model == daemon.codex.source_context(KEY).model == 'current-model'
-    append(p, line({'type': 'turn_context', 'payload': {'turn_id': TURN2, 'model': 'new-file-model'}}))
-    wait_for(lambda: daemon.sessions.source(KEY).model == 'new-file-model')
-    assert daemon.codex.source_context(KEY).model == 'new-file-model'
-    for empty in ('', '   ', None, '\ud800'):
-        daemon._handle_message_guarded(hook(p, turn=TURN2, model=empty))
-        assert daemon.sessions.source(KEY).model == daemon.codex.source_context(KEY).model == 'new-file-model'
-
-
-def test_duplicate_submit_does_not_reseed_stale_bootstrap_model(daemon, tmp_path):
-    p = rollout(tmp_path)
-    append(p, line(started()) + line({'type': 'turn_context', 'payload': {
-        'turn_id': TURN, 'model': 'bootstrap-model'}}))
-    daemon._handle_message_guarded(hook(p))
-    daemon._handle_message_guarded(hook(p, 'SessionStart', model='new-hook-model'))
-    append(p, line(text_record('Keep the latest model.')))
-    daemon._handle_message_guarded(hook(p, model=''))
-    assert daemon.sessions.source(KEY).model == daemon.codex.source_context(KEY).model == 'new-hook-model'
-    assert texts(daemon) == ['Keep the latest model.']
-
-
-def test_no_observed_model_keeps_both_contexts_unknown(daemon, tmp_path):
-    # red-probe: characterization — unknown sources already fail closed.
-    p = rollout(tmp_path)
-    daemon._handle_message_guarded(hook(p))
-    assert daemon.sessions.source(KEY).model is None
-    assert daemon.codex.source_context(KEY).model is None
-
-
-def test_session_start_model_survives_older_bootstrap_metadata(daemon, tmp_path):
-    p = rollout(tmp_path)
-    append(p, line(started()) + line({'type': 'turn_context', 'payload': {
-        'turn_id': TURN, 'model': 'older-file-model'}}))
-    start = hook(p, 'SessionStart', model='newer-hook-model')
-    start['payload'].pop('turn_id')
-    daemon._handle_message_guarded(start)
-    daemon._handle_message_guarded(hook(p))
-    assert daemon.sessions.source(KEY).model == daemon.codex.source_context(KEY).model == 'newer-hook-model'
-
-
-def test_model_and_capture_publish_together_after_history_staging(daemon, tmp_path, monkeypatch):
-    from sonari.history import SessionHistory
-    monkeypatch.setattr(daemon.codex, '_poll_one', lambda: None)
-    p = rollout(tmp_path)
-    daemon._handle_message_guarded(hook(p, model='accepted-model'))
-    captured_source = daemon.sessions.source(KEY)
-    captured_context = daemon.codex.source_context(KEY)
-    cursor = daemon.codex.snapshot()[KEY]['reader']['cursor']
-    append(p, line({'type': 'turn_context', 'payload': {
-        'turn_id': TURN, 'model': 'file-model'}}) + line(text_record('Commit with the model.')))
-    original = SessionHistory.record
-    def fail(*args, **kwargs):
-        raise ValueError('history staging rejected')
-    monkeypatch.setattr(SessionHistory, 'record', fail)
-    assert daemon._handle_message_guarded(hook(p, 'Stop', model='hook-model')) == {'ok': False}
-    assert daemon.sessions.source(KEY).model == daemon.codex.source_context(KEY).model == 'accepted-model'
-    assert daemon.codex.snapshot()[KEY]['reader']['cursor'] == cursor
-    assert texts(daemon) == []
-    monkeypatch.setattr(SessionHistory, 'record', original)
-    assert daemon._handle_message_guarded(hook(p, 'Stop', model='hook-model')) == {'ok': True}
-    assert daemon.sessions.source(KEY).model == daemon.codex.source_context(KEY).model == 'hook-model'
-    assert texts(daemon) == ['Commit with the model.']
-    assert captured_source.model == captured_context.model == 'accepted-model'
-
-
-def test_new_attachment_bootstrap_model_replaces_previous_turn_model(daemon, tmp_path):
-    p = rollout(tmp_path)
-    assert daemon.codex.submit_hook(hook(p, model='previous-turn-model')) == {'ok': True}
-    folder = tmp_path / 'replacement'; folder.mkdir()
-    replacement = rollout(folder)
-    append(replacement, line(started(TURN2)) + line({'type': 'turn_context', 'payload': {
-        'turn_id': TURN2, 'model': 'current-turn-model'}}))
-    replacement.replace(p)
-    assert daemon.codex.submit_hook(hook(p, turn=TURN2)) == {'ok': True}
-    assert daemon.sessions.source(KEY).model == daemon.codex.source_context(KEY).model == 'current-turn-model'
-
-
-@pytest.mark.parametrize('previous_turn', [False, True])
-@pytest.mark.parametrize('replacement', [False, True])
-@pytest.mark.parametrize('hook_model', [None, 'latest-hook-model'])
-def test_model_precedence_tracks_attachment_and_turn_provenance(daemon, tmp_path, previous_turn, replacement, hook_model):
-    p = rollout(tmp_path)
-    message = hook(p, 'UserPromptSubmit' if previous_turn else 'SessionStart', model='previous-model')
-    if not previous_turn:
-        message['payload'].pop('turn_id')
-    assert daemon.codex.submit_hook(message) == {'ok': True}
-    if replacement:
-        folder = tmp_path / 'replacement'; folder.mkdir()
-        fresh = rollout(folder)
-    else:
-        fresh = p
-    append(fresh, line(started(TURN2)) + line({'type': 'turn_context', 'payload': {
-        'turn_id': TURN2, 'model': 'new-turn-model'}}))
-    if replacement:
-        fresh.replace(p)
-    assert daemon.codex.submit_hook(hook(p, turn=TURN2, model=hook_model)) == {'ok': True}
-    assert daemon.sessions.source(KEY).model == daemon.codex.source_context(KEY).model == (hook_model or 'new-turn-model')
-
-
-def test_pending_sessionstart_model_is_bound_to_its_supplied_turn(daemon, tmp_path):
-    p = rollout(tmp_path)
-    append(p, line(started(TURN2)) + line({'type': 'turn_context', 'payload': {
-        'turn_id': TURN2, 'model': 'new-turn-model'}}))
-    assert daemon.codex.submit_hook(hook(p, 'SessionStart', model='other-turn-model')) == {'ok': True}
-    assert daemon.codex.submit_hook(hook(p, turn=TURN2)) == {'ok': True}
-    assert daemon.sessions.source(KEY).model == daemon.codex.source_context(KEY).model == 'new-turn-model'
-
-
-def test_timed_out_sessionstart_cannot_publish_pending_model_provenance(daemon, tmp_path, monkeypatch):
-    from sonari.daemon.codex_reader import RolloutReader
-    p = rollout(tmp_path)
-    entered, release = threading.Event(), threading.Event()
-    original = RolloutReader.read
-    def paused(self, limit=None):
-        entered.set(); release.wait(2)
-        return original(self, limit)
-    monkeypatch.setattr(RolloutReader, 'read', paused)
-    replies = []
-    message = hook(p, 'SessionStart', model='late-model'); message['payload'].pop('turn_id')
-    waiter = threading.Thread(target=lambda: replies.append(daemon.codex.submit_hook(message, timeout_s=.05)))
-    waiter.start(); assert entered.wait(1)
-    waiter.join(.3)
-    release.set(); waiter.join(2)
-    daemon.codex.stop(); daemon.codex.join()
-    assert replies == [{'ok': False}]
-    assert daemon.codex.snapshot() == {}
-    assert daemon.sessions.source(KEY).model is None
-
-
-@pytest.mark.parametrize('hook_model', [None, 'hook-model'])
-def test_same_turn_replacement_refreshes_model_without_repeating_submit(daemon, tmp_path, hook_model):
-    p = rollout(tmp_path)
-    assert daemon.codex.submit_hook(hook(p, model='previous-model')) == {'ok': True}
-    append(p, line(text_record('Already arrived.')))
-    assert daemon.codex.submit_hook(hook(p, 'SessionStart')) == {'ok': True}
-    queued = list(daemon._stream(KEY).queue._items)
-    folder = tmp_path / 'replacement'; folder.mkdir()
-    fresh = rollout(folder)
-    append(fresh, line(started()) + line({'type': 'turn_context', 'payload': {
-        'turn_id': TURN, 'model': 'replacement-model'}}))
-    fresh.replace(p)
-    assert daemon.codex.submit_hook(hook(p, model=hook_model)) == {'ok': True}
-    assert daemon.sessions.source(KEY).model == daemon.codex.source_context(KEY).model == (hook_model or 'replacement-model')
-    assert texts(daemon) == ['Already arrived.']
-    assert daemon.history.current_turn(KEY) == 1
-    assert list(daemon._stream(KEY).queue._items) == queued
+    assert KEY not in daemon.codex._attachments
 
 
 @pytest.mark.parametrize('field,value', [('agent', 'codex'), ('session', SID), ('event', 'Unknown')])
@@ -873,11 +698,15 @@ def test_ambiguous_or_unknown_native_envelope_never_registers(daemon, tmp_path, 
     assert daemon.sessions.session_ids() == []
 
 
-def test_native_lifecycle_without_turn_and_relative_auth_root_rejection(daemon, tmp_path):
+def test_submit_hook_accepts_an_envelope_without_an_auth_root(daemon, tmp_path):
+    message = hook(rollout(tmp_path))
+    message['attachment'].pop('codex_home', None)
+    assert 'codex_home' not in message['attachment']
+    assert daemon._handle_message_guarded(message) == {'ok': True}
+
+
+def test_native_lifecycle_without_turn(daemon, tmp_path):
     p = rollout(tmp_path)
-    message = hook(p)
-    message['attachment']['codex_home'] = 'relative-auth'
-    assert daemon.codex.submit_hook(message) == {'ok': False}
     message = hook(p, 'SessionStart'); message['payload'].pop('turn_id')
     assert daemon.codex.submit_hook(message) == {'ok': True}
     message = hook(p, 'SessionEnd'); message['payload'].pop('turn_id')
@@ -972,11 +801,9 @@ def test_native_submit_ack_is_opt_in_and_does_not_repeat_for_duplicates(daemon, 
     assert daemon.speaker.earcons.count('submit_ack') == 1
 
 
-def test_coordinator_context_and_attachment_snapshots_are_immutable(daemon, tmp_path):
+def test_coordinator_attachment_snapshots_are_immutable(daemon, tmp_path):
     from dataclasses import FrozenInstanceError
     p = rollout(tmp_path); daemon.codex.submit_hook(hook(p))
-    with pytest.raises(FrozenInstanceError):
-        daemon.codex.source_context(KEY).codex_home = '/foreign'
     with pytest.raises(FrozenInstanceError):
         daemon.codex._attachments[KEY].active = False
 
@@ -1024,7 +851,7 @@ def test_coordinator_stop_terminates_worker_and_retains_inactive_context(daemon,
     daemon.codex.stop(); daemon.codex.join(.2)
     assert not daemon.codex._thread.is_alive()
     assert daemon.codex.status_snapshot()['active'] == 0
-    assert daemon.codex.source_context(KEY) is not None
+    assert KEY in daemon.codex._attachments
     assert daemon.codex.submit_hook(hook(p)) == {'ok': False}
 
 
@@ -1105,7 +932,7 @@ def test_external_end_cancels_current_hook_before_file_barrier_returns(daemon, t
     daemon.codex.stop(); daemon.codex.join()
     assert timely and replies == [{'ok': False}]
     assert KEY not in daemon.sessions.session_ids()
-    assert daemon.codex.source_context(KEY) is None
+    assert KEY not in daemon.codex._attachments
 
 
 def test_constructor_interrupt_audio_policy_controls_native_speech(daemon, tmp_path):
@@ -1323,31 +1150,6 @@ def test_preboundary_turn_bootstrap_preserves_arrived_control_cue(daemon, tmp_pa
     assert daemon.speaker.cancels == before
 
 
-def test_attachment_restore_rejects_relative_auth_root(daemon, tmp_path):
-    p = rollout(tmp_path); daemon.codex.submit_hook(hook(p))
-    state = daemon.codex.snapshot(); state[KEY]['codex_home'] = 'relative'
-    with pytest.raises(ValueError):
-        daemon.codex.restore_candidates(state, daemon.sessions, daemon.history)
-
-
-def test_sessionstart_matching_turn_model_precedes_older_bootstrap(daemon, tmp_path):
-    p = rollout(tmp_path)
-    append(p, line(started()) + line({'type': 'turn_context', 'payload': {'turn_id': TURN, 'model': 'older'}}))
-    assert daemon.codex.submit_hook(hook(p, 'SessionStart', model='newer')) == {'ok': True}
-    assert daemon.codex.submit_hook(hook(p)) == {'ok': True}
-    assert daemon.sessions.source(KEY).model == daemon.codex.source_context(KEY).model == 'newer'
-
-
-def test_sessionstart_model_rejects_old_turn_and_accepts_current_session_observation(daemon, tmp_path):
-    p = rollout(tmp_path); daemon.codex.submit_hook(hook(p, model='first'))
-    daemon.codex.submit_hook(hook(p, turn=TURN2, model='current'))
-    daemon.codex.submit_hook(hook(p, 'SessionStart', model='late-old'))
-    assert daemon.sessions.source(KEY).model == daemon.codex.source_context(KEY).model == 'current'
-    message = hook(p, 'SessionStart', model='newest'); message['payload'].pop('turn_id')
-    daemon.codex.submit_hook(message)
-    assert daemon.sessions.source(KEY).model == daemon.codex.source_context(KEY).model == 'newest'
-
-
 @pytest.mark.parametrize('event,expected', [('PermissionRequest', {'decision': None}), ('SessionStart', {'ok': False})])
 def test_guarded_native_coordinator_failure_returns_event_specific_fallback(daemon, tmp_path, monkeypatch, event, expected):
     def fail(*args, **kwargs):
@@ -1368,7 +1170,7 @@ def test_zero_capture_watermark_before_valid_header_is_observed(daemon, tmp_path
     message = hook(p, 'SessionStart')
     append(p, line({'type': 'session_meta', 'payload': {'id': SID}}))
     assert daemon._handle_message_guarded(message) == {'ok': True}
-    assert daemon.codex.source_context(KEY).native_session_id == SID
+    assert daemon.codex._attachments[KEY].reader.native == SID
 
 
 def test_restored_backlog_stays_silent_across_multiple_capture_batches(daemon, tmp_path, monkeypatch):
@@ -1414,7 +1216,7 @@ def test_idle_read_returning_after_external_end_cannot_degrade_or_resurrect(daem
     finally:
         release.set(); thread.join(2)
     assert not daemon.codex.status_snapshot()['degraded']
-    assert daemon.codex.source_context(KEY) is None
+    assert KEY not in daemon.codex._attachments
     assert texts(daemon) == []
 
 

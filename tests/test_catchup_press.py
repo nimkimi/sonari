@@ -23,29 +23,26 @@ def test_empty_pile_says_nothing_to_catch_up_and_no_worker():
     assert daemon._catchup is None
 
 
-def test_native_voice_manual_catchup_uses_unheard_history(tmp_path, monkeypatch):
+def test_native_voice_manual_catchup_digests_unheard_history(tmp_path):
     from test_codex_coordinator import KEY, hook, native_response, voice_context, started
     from test_codex_reader import rollout, append, line
-    import sonari.codex_summarizer as module
-    captured = []
-    def summarize(self, text, **kwargs):
-        captured.append(text)
-        return SummarizeResult.ok('Manually requested voice summary.')
-    monkeypatch.setattr(module.CodexCliSummarizer, 'summarize', summarize)
-    daemon, *_ = make_daemon(foreground=None)
+    daemon, _, speaker, _, _ = make_daemon(foreground=None)
+    # A global Claude preference must not route a Codex session to Claude.
     daemon.config['summarizer'] = 'claude'
     try:
         p = rollout(tmp_path)
         append(p, line(started()) + line(voice_context()))
-        daemon._handle_message_guarded(hook(p, model='gpt-6-astra'))
+        daemon._handle_message_guarded(hook(p))
         append(p, line(native_response('The voice history is available.')))
         daemon._handle_message_guarded(hook(p, 'Stop'))
         assert not daemon._stream(KEY).queue._items
         daemon.handle_message(_catch_up(KEY))
         posted = daemon._catchup_inbox.get(timeout=2)
-        assert posted['ok'] is True
-        assert posted['text'] == 'Manually requested voice summary.'
-        assert 'assistant: The voice history is available.' in captured[0]
+        assert posted['ok'] is False and posted['reason'] == 'unavailable'
+        daemon.handle_message(posted)
+        for _ in range(4):
+            daemon._speak_loop_once()
+        assert any('Last: The voice history is available.' in line for line in speaker.spoken)
     finally:
         daemon.codex.stop(); daemon.codex.join()
 
@@ -224,8 +221,8 @@ def test_codex_target_uses_digest_even_when_claude_speaks_and_is_globally_select
     import sonari.summarizer as module
     daemon, _, speaker, sessions, config = make_daemon(foreground=None)
     sid = "11111111-1111-4111-8111-111111111111"
-    claude = sessions.bind_source("claude", sid, cwd="/x/repo", model="opus")
-    codex = sessions.bind_source("codex", sid, cwd="/x/repo", model="gpt-6-astra")
+    claude = sessions.bind_source("claude", sid, cwd="/x/repo")
+    codex = sessions.bind_source("codex", sid, cwd="/x/repo")
     sessions.focus(codex)
     sessions.set_speaker(claude)
     config["summarizer"] = "claude"
@@ -244,13 +241,13 @@ def test_codex_target_uses_digest_even_when_claude_speaks_and_is_globally_select
                                   "Codex repo. Summary unavailable. Last: Codex finished."]
 
 
-def test_catchup_captures_target_source_model_before_worker_and_later_focus_change(monkeypatch):
+def test_catchup_captures_target_source_before_worker_and_later_focus_change(monkeypatch):
     import sonari.summarizer as module
     import sonari.daemon.features.catchup as catchup
     daemon, _, _, sessions, config = make_daemon(foreground=None)
     sid = "11111111-1111-4111-8111-111111111111"
-    claude = sessions.bind_source("claude", sid, cwd="/x/repo", model="opus")
-    codex = sessions.bind_source("codex", sid, cwd="/x/repo", model="gpt-6-astra")
+    claude = sessions.bind_source("claude", sid, cwd="/x/repo")
+    codex = sessions.bind_source("codex", sid, cwd="/x/repo")
     sessions.focus(claude)
     daemon.history.record(claude, "prose", "Original slice.")
     calls, workers = [], []
@@ -267,44 +264,11 @@ def test_catchup_captures_target_source_model_before_worker_and_later_focus_chan
     monkeypatch.setattr(catchup.threading, "Thread", DeferredThread)
     daemon.handle_message(_catch_up())
     captured = sessions.source(claude)
-    sessions.bind_source("claude", sid, model="sonnet")
+    sessions.bind_source("claude", sid)
     sessions.focus(codex)
     daemon.history.record(claude, "prose", "Later content.")
     assert calls == [captured]
     assert daemon._catchup["source"] is captured
     workers[0]()
-    assert calls == [captured] and calls[0].model == "opus"
+    assert calls == [captured]
     assert "Original slice." in fake.calls[0] and "Later content." not in fake.calls[0]
-
-
-def test_codex_catchup_captures_attachment_model_and_auth_root_before_worker(monkeypatch, tmp_path):
-    from types import SimpleNamespace
-    import sonari.codex_summarizer as module
-    import sonari.daemon.features.catchup as catchup
-    daemon, _, _, sessions, config = make_daemon(foreground=None)
-    sid = '11111111-1111-4111-8111-111111111111'
-    claude = sessions.bind_source('claude', sid, cwd='/x/repo', model='opus')
-    codex = sessions.bind_source('codex', sid, cwd='/x/repo', model='gpt-6-astra')
-    sessions.focus(codex)
-    sessions.set_speaker(claude)
-    config['summarizer'] = 'claude'
-    context = SimpleNamespace(native_session_id=sid, model='gpt-6-astra',
-                              codex_home=str(tmp_path), transcript_path='/exact/native')
-    daemon.codex = SimpleNamespace(source_context=lambda session: context if session == codex else None)
-    workers, captured = [], []
-    class DeferredThread:
-        def __init__(self, target, daemon): self.target = target
-        def start(self): workers.append(self.target)
-    monkeypatch.setattr(catchup.threading,'Thread',DeferredThread)
-    def summarize(self, text, **kwargs):
-        captured.append((self._model,self._codex_home,text))
-        return SummarizeResult.ok('Correct session.')
-    monkeypatch.setattr(module.CodexCliSummarizer,'summarize',summarize)
-    daemon.history.record(codex,'prose','Original slice.')
-    daemon.handle_message(_catch_up(claude))
-    context.model = 'other'
-    context.codex_home = '/wrong'
-    sessions.focus(claude)
-    workers[0]()
-    assert captured[0][:2] == ('gpt-6-astra', str(tmp_path))
-    assert 'Original slice.' in captured[0][2]
