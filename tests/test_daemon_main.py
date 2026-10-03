@@ -26,7 +26,7 @@ def test_ensure_running_spawns_detached_when_socket_absent():
 
 def test_main_builds_components_and_runs():
     fake_cfg = {"voice": None, "rate": 200, "verbosity": "everything",
-                "background_policy": "earcon_only", "earcons": {}}
+                "earcons": {}}
     # bootstrap.main() builds a real SpearconCache, whose __init__ shells out to
     # `say -v ?` to decide whether the configured voice exists. Constraint 3
     # forbids this suite touching `say` at all, and the answer is irrelevant
@@ -48,7 +48,7 @@ def test_main_builds_the_spearcon_cache_with_the_main_voice():
     persisted spearcon_voice (his real config.json still carries "Samantha")
     must not leak through and re-introduce the mismatched-voice bug."""
     fake_cfg = {"voice": "Voice 1", "rate": 200, "verbosity": "everything",
-                "background_policy": "earcon_only", "earcons": {},
+                "earcons": {},
                 "spearcon_voice": "Samantha", "spearcon_rate": 525}
     recorded = {}
 

@@ -543,3 +543,8 @@ def test_source_invalid_roster_rows_reject_without_partial_adoption(key, row):
         sm.load_state({"otherwise-valid": {"folder": "new", "number": 2}, key: row})
     assert sm.to_state() == before
     assert not sm.is_provisional("otherwise-valid")
+
+
+def test_session_manager_carries_no_background_policy():
+    # background_policy was assign-only config (nothing read it); retired in trim wave 1.
+    assert not hasattr(SessionManager(), "background_policy")

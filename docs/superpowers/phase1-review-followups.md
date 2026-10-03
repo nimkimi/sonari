@@ -11,7 +11,7 @@ Suite after the fix pass: **242 passed, 0 warnings.**
 ## Deferred — real but lower priority (next pass / Phase 1.x)
 
 - [ ] Stop-hook transcript reconciliation (spec §5.2 safety net for a dropped final delta).
-- [ ] `background_policy` is dead config (should_speak ignores it) — wire it or remove it.
+- [x] `background_policy` is dead config (should_speak ignores it) — wire it or remove it. (removed, trim wave 1)
 - [ ] STOP vs CATCH_UP are currently identical — differentiate (catch-up = jump to newest) or document.
 - [ ] SET_RATE range validation; Unix socket mode 0600; LaunchAgent plist XML-escaping + ThrottleInterval;
   install verifies the daemon shim is executable; unbounded per-connection recv buffer.

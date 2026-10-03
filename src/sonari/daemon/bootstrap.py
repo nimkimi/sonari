@@ -134,7 +134,7 @@ def main() -> None:
         earcon_player=_backend.earcon.play,
         earcons=cfg.get("earcons"),
     )
-    sessions = SessionManager(background_policy=cfg.get("background_policy", "earcon_only"))
+    sessions = SessionManager()
     from sonari.spearcon import SpearconCache
     from sonari.paths import SONARI_DIR
     spearcons = SpearconCache(

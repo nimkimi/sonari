@@ -63,8 +63,7 @@ def _bare_iterm_guid(s: str) -> str:
 
 
 class SessionManager:
-    def __init__(self, background_policy: str = "earcon_only") -> None:
-        self.background_policy = background_policy
+    def __init__(self) -> None:
         # internal session key -> record. Insertion-ordered (dict) so a future
         # list/cycle is stable; membership/`in`/len behave like the old set.
         self._sessions: dict[str, SessionRecord] = {}

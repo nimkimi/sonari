@@ -10,7 +10,6 @@ DEFAULTS = {
     "voice": None,
     "rate": 200,
     "verbosity": "everything",
-    "background_policy": "earcon_only",
     "history_cap": 200,
     "backlog_cap": 200,
     "minqueue": 1,

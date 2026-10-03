@@ -7,7 +7,6 @@ def test_defaults_has_documented_top_level_keys():
         "voice",
         "rate",
         "verbosity",
-        "background_policy",
         "history_cap",
         "backlog_cap",
         "minqueue",

@@ -1960,7 +1960,7 @@ class SpeechDaemon:
                 st.load_state(sd)                      # may raise: sd isn't a dict
                 new_streams[sid] = st
 
-            new_sessions = SessionManager(background_policy=self.sessions.background_policy)
+            new_sessions = SessionManager()
             new_sessions.load_state(roster)            # all roster/source validation is Phase 1
 
             new_codex = self.codex.restore_candidates(codex_data, new_sessions, new_history)

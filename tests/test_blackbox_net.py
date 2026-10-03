@@ -79,12 +79,11 @@ class FakeSpeaker:
         self.rate = r
 
 
-def make_net(verbosity="everything", foreground="fg",
-             background_policy="earcon_only"):
+def make_net(verbosity="everything", foreground="fg"):
     """A real SpeechDaemon wired to the recording FakeSpeaker. Returns
     (daemon, speaker, log, sessions, config)."""
     log = []
-    sessions = SessionManager(background_policy=background_policy)
+    sessions = SessionManager()
     if foreground is not None:
         sessions.set_foreground(foreground)
     config = {k: (dict(v) if isinstance(v, dict) else v)

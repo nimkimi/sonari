@@ -112,7 +112,7 @@ def drain_queue(daemon, speaker):
 
 def make_daemon():
     log = []
-    sessions = SessionManager(background_policy="earcon_only")
+    sessions = SessionManager()
     cfg = {k: (dict(v) if isinstance(v, dict) else v) for k, v in DEFAULTS.items()}
     cfg["verbosity"] = "everything"
     speaker = FakeSpeaker(log, earcons=cfg["earcons"])

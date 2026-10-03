@@ -614,10 +614,8 @@ def test_source_v2_round_trip_adopts_into_injected_manager_without_terminal_clai
     src.history.record(key, "prose", "Saved.")
     src._store.save(src._snapshot_state())
     dst, _, speaker, injected, _ = make_daemon(foreground="existing")
-    injected.background_policy = "keep-config"
     dst._restore_state()
     assert dst.sessions is injected
-    assert injected.background_policy == "keep-config"
     assert injected.foreground() == injected.speaker() == "existing"
     assert injected.mru() == ["existing"]
     source = injected.source(key)
