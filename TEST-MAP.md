@@ -115,7 +115,7 @@ session must never leak audio outside its own confirmations.
 | `test_daemon_nav.py`, `test_daemon_focus_nav.py`, `test_jump_decision_miss.py`, `test_daemon_spearcon.py`, `test_pointer_collapse.py`, `test_permission_expiry.py`, `test_sp2_divergence.py`, `test_sp2_jump_waiting_cue.py`, `test_sp3_cycle.py`, `test_sp3_hold_entry.py`, `test_sp3_lifts.py`, `test_sp3_voicestate.py`, `test_sp3_sound.py` (nav half), `test_decision_callsign.py`, `test_decisions_answer.py`, `test_daemon_decisions.py` | ~136 | D | `daemon/features/navigation.py`, `daemon/features/decisions.py`, `daemon/features/focus.py` |
 | `test_whereami_v2.py` | 16 | D | Grammar-oracle home for the "where am I" clause ordering — received the P4-cull's two moved-in tests from the deleted `test_sp3fix_grammar.py` |
 | `test_daemon_where_am_i.py`, `test_also_map_unheard.py` | 13 | D | same |
-| `test_answerability.py` | 6 | **S** | The chokepoint AST guard — "the only `is_decision` enqueue lives in the announce chokepoint" — **widened by P4b** from `decisions.py`-only to every `daemon/features/*.py` module (this is the guard that closed navigation.py real-gaps #48/#58/#105) |
+| `test_answerability.py` | 27 | **S/D** | The chokepoint AST guard — "the only `is_decision` enqueue lives in the announce chokepoint" — **widened by P4b** from `decisions.py`-only to every `daemon/features/*.py` module (this is the guard that closed navigation.py real-gaps #48/#58/#105) + the behavioural half: 7 playback sites x 3 consequences (call-sign prelude, cap eviction, jump-to-decision sweep), positive-controlled (trim wave 1) |
 | `test_session_numbers_mru.py` | 12 | D | `sessions.py` (spoken session-number pool) |
 
 ## 3. Chooser / session-switching / frontier
@@ -288,7 +288,7 @@ Scoring source: `/Users/Nima.Hakimi/projects/private/sonari-audit/scratchpad/tes
 | `session_stream.py` | 39 | 35 | 4 | 3 | **PENDING TRIAGE** — true survivors ids 4/7/26 identified but never classified |
 | `daemon/keepalive.py` | 149 | 128 | 21 | — | **PENDING** — full raw mutmut run complete, but the reclassification/true-survivor pass that separates flakes from real gaps never ran |
 | `daemon/host.py` | ~716+ | 467 killed / 136 survived (census lane, 2026-08-30) | 72 | 72 pinned by `audit/p4c-pins` | **CLOSED for the triaged set** — all 72 wave-2 real-gap survivors pinned; the census lane's other survivors are untriaged pre-existing code |
-| `daemon/features/playback.py` | 232 | 90 of 232 run | 27 | 20 pinned + 7 killed by `test_answerability.py`'s enqueue-shape guard | **CLOSED for the triaged set** — but the 7 rest on a SOURCE-SHAPE guard that matches only a literal `True` in the 4th positional slot, so the runtime behaviour behind them (spearcon chirp, queue-cap exemption, jump-to-decision sweep) is still unpinned (hollow-pin audit F1, 2026-08-30) |
+| `daemon/features/playback.py` | 232 | 90 of 232 run | 27 | 20 pinned + 7 killed by `test_answerability.py`'s enqueue-shape guard | **CLOSED for the triaged set** — the 7 shape-guarded ids are now behaviourally pinned (trim wave 1): `test_answerability.py` asserts the spearcon prelude, queue-cap exemption and jump-to-decision sweep per site (hollow-pin audit F1 closed) |
 | `sessions.py` | 161 | 10 of 161 run | 10 | 9 pinned + 1 already closed by the fix wave's BUG-15 test | **CLOSED for the triaged set** — only 10 of 161 mutants were ever generated, so the untriaged remainder is unknown, not clean |
 | `cli/doctor.py` | — | — | — | — | **PENDING, NOT STARTED** — test scope resolved (30 owning files), no mutmut run |
 
