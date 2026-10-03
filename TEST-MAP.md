@@ -711,7 +711,7 @@ cover fair fixed barriers with queued same-session successors, exact permission
 registration publication, cancellation during a stalled announcement, question
 call ownership, native Plan/null Stop chimes, external SessionEnd invalidation,
 observed truncation/verified rotation, inactive restart/backlog capture, parse and
-speech failures, retained bindings past the mapper window, total partial-buffer
+speech failures, hook-only speech on capture failure (trim wave 2), retained bindings past the mapper window, total partial-buffer
 pressure, idle persistence, and shutdown release. Reader bootstrap metadata is
 sanitized, durable, and measured in UTF-8 bytes on restore.
 
@@ -1093,3 +1093,27 @@ existing owner; no new test file.
   `test_codex_invalid_attachment_drops_only_that_attachment` (no attachment adopted,
   the row kept). History-entry/stream/`next_id` shape faults stay all-or-nothing,
   `test_restore_fails_open_to_empty_on_malformed_inner_shape` unedited.
+- **1g — hook-carried Codex events still speak when rollout capture fails.** Extended:
+  `test_codex_coordinator.py` (+4 functions / +6 cases, file now 91 functions):
+  `test_hook_carried_permission_speaks_and_answers_when_capture_fails` and
+  `test_hook_carried_tool_and_stop_final_speak_when_capture_fails` (rows `missing` — a
+  stale stat of a vanished file, then stat-less hooks — and `header` — the file names
+  another session), `test_capture_failed_mid_turn_first_hook_registers_once_and_speaks_nothing`
+  and `test_degraded_attachment_recovers_turn_state_when_the_file_comes_back`. Real
+  `RolloutReader`, nothing mocked on the mapper; the permission is answered through
+  `answer_permission` and the socket waiter gets `{'decision': 'allow'}`; the tool test
+  also pins that later hook-only hooks do not re-take the workspace. Rewritten (tamper
+  audit): `test_wrong_header_does_not_register_or_unquarantine` →
+  `test_wrong_header_registers_from_the_hook_but_attaches_nothing` (the session is
+  registered from the hook's validated `session_id`; nothing is read from the foreign
+  file; the outer-key quarantine claim stays owned, unedited, by
+  `test_unvalidated_outer_session_cannot_clear_restore_quarantine`);
+  `test_initial_capture_failure_is_visible_and_successful_retry_clears_it` (`attached:
+  0` → `1`: the degraded placeholder is an attachment; the retry assertions unchanged);
+  `test_existing_attachment_missing_capture_size_does_not_read_moving_eof` →
+  `…_announces_from_the_hook_without_reading_moving_eof` (retired claim: "a size-less
+  permission is silently dropped" — precisely what 1g reverses; the no-read-past-the-
+  watermark half is kept as an unchanged-cursor assertion). Unedited and green:
+  `test_guarded_permission_deadline_includes_host_lock_wait[True]`,
+  `test_existing_attachment_rejects_invalid_capture_watermark`,
+  `test_observed_truncation_degrades_and_rotation_recovers_at_hook_boundary`.

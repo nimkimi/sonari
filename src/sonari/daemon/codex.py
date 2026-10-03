@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from collections import deque
 from dataclasses import dataclass, field, replace
+import os
 import threading
 import time
 
@@ -165,11 +166,8 @@ class CodexCoordinator:
 
     def _step(self, job):
         envelope, host = job.envelope, self.host
-        payload, capture, event = envelope['payload'], envelope['attachment'], envelope['event']
+        payload, event = envelope['payload'], envelope['event']
         native = payload['session_id']
-        if event != 'SessionEnd' and any(
-                type(capture.get(k)) is not int or capture[k] < 0 for k in ('size', 'device', 'inode')):
-            raise CaptureError('capture_stat')
         if event == 'SessionEnd':
             # A validated, already attached native session can depart after its file
             # disappears. SessionEnd follows the existing retention policy, not IO.
@@ -182,6 +180,54 @@ class CodexCoordinator:
                 host.handle_message({'type': MsgType.SESSION_END, 'agent': 'codex', 'session': native})
                 job.reply = {'ok': True}
             return True
+        try:
+            attachment, batch, mapper, events = self._capture(job)
+        except (OSError, CaptureError) as exc:
+            # Capture failure must not silence what the hook itself carried. Three
+            # shapes reach here: (i) a stale stat of a file that has since vanished
+            # (os.open -> FileNotFoundError, an OSError); (ii) no watermark because
+            # the file was already missing when the hook stat'ed it
+            # (CaptureError('capture_stat')); (iii) a header naming another session,
+            # a changed identity or a truncation (CaptureError).
+            return self._hook_only(job, exc)
+        staged = replace(attachment, reader=batch.reader, mapper=mapper,
+                         status=batch.diagnostics[-1] if batch.diagnostics else attachment.status)
+        prepared = _prepared(events)
+        with host._state.transaction():
+            if not self._valid(job):
+                return True
+            # Register (or re-activate) from the hook's own validated identity — the
+            # header check guards only the FILE. File ingestion below bypasses this
+            # live-activity chokepoint altogether.
+            if attachment.key not in self._attachments or not self._attachments[attachment.key].active:
+                msg = self._live_message(envelope, MsgType.SESSION_START)
+                normalized = host._normalize_source(msg)
+                staged = replace(staged, key=normalized['session'])
+                self._safe(host.handle_message, msg)
+            staged = self._commit(staged, prepared, historical=job.historical)
+            job.attachment = staged
+        if not batch.reached:
+            return False
+        mapper = CodexMapper.from_state(staged.mapper.to_state())
+        events = mapper.hook(event, payload)
+        if event == 'UserPromptSubmit' and any(e['kind'] == 'turn_start' for e in events):
+            # Seed once, AFTER the authoritative native turn opens. A duplicate
+            # Submit must not restore older capture-boundary metadata.
+            self._seed_metadata(staged, mapper, payload['turn_id'])
+        staged = replace(staged, mapper=mapper)
+        if not self._apply_hook(job, staged, _prepared(events)):
+            return True
+        if event != 'PermissionRequest':
+            job.reply = {'ok': True}
+        return True
+
+    def _capture(self, job):
+        """Validate the hook's watermark, (re)open the rollout, read to it, map."""
+        envelope, host = job.envelope, self.host
+        payload, capture = envelope['payload'], envelope['attachment']
+        native = payload['session_id']
+        if any(type(capture.get(k)) is not int or capture[k] < 0 for k in ('size', 'device', 'inode')):
+            raise CaptureError('capture_stat')
         if not job.activated:
             with host._lock:
                 previous = self._find(native)
@@ -211,34 +257,24 @@ class CodexCoordinator:
         # Every ordering-sensitive hook has the capture-time fixed watermark.
         batch = attachment.reader.read(limit=capture.get('size'))
         mapper, events = self._map_records(attachment, batch.records)
-        staged = replace(attachment, reader=batch.reader, mapper=mapper,
-                         status=batch.diagnostics[-1] if batch.diagnostics else attachment.status)
-        prepared = _prepared(events)
+        return attachment, batch, mapper, events
+
+    def _apply_hook(self, job, staged, events, *, register=False):
+        """Publish one hook's mapped events. Shared by the file and hook-only paths.
+        False when the job expired first: it then registers and publishes nothing."""
+        envelope, host, event = job.envelope, self.host, job.envelope['event']
         with host._state.transaction():
             if not self._valid(job):
-                return True
-            # Register only after the exact opened header validated. File ingestion
-            # below bypasses this live-activity chokepoint altogether.
-            if attachment.key not in self._attachments or not self._attachments[attachment.key].active:
+                return False
+            if register and staged.key not in self._attachments:
+                # Hook-only: register once per unregistered session, from the
+                # hook's own validated identity (a placeholder stays inactive, so
+                # gating on `active` would re-register — and re-take the voice —
+                # on every hook). The published status keeps `degraded` visible.
                 msg = self._live_message(envelope, MsgType.SESSION_START)
                 normalized = host._normalize_source(msg)
                 staged = replace(staged, key=normalized['session'])
                 self._safe(host.handle_message, msg)
-            staged = self._commit(staged, prepared, historical=job.historical)
-            job.attachment = staged
-        if not batch.reached:
-            return False
-        mapper = CodexMapper.from_state(staged.mapper.to_state())
-        events = mapper.hook(event, payload)
-        if event == 'UserPromptSubmit' and any(e['kind'] == 'turn_start' for e in events):
-            # Seed once, AFTER the authoritative native turn opens. A duplicate
-            # Submit must not restore older capture-boundary metadata.
-            self._seed_metadata(staged, mapper, payload['turn_id'])
-        staged = replace(staged, mapper=mapper)
-        events = _prepared(events)
-        with host._state.transaction():
-            if not self._valid(job):
-                return True
             # The worker does not await a decision; this exact sentinel belongs
             # to the socket waiter. Cancellation and registration serialize here.
             if event in ('UserPromptSubmit', 'SessionStart'):
@@ -258,8 +294,44 @@ class CodexCoordinator:
                 host._ctx.bind(msg)
                 job.reply = on_permission_request(host._ctx, msg,
                     register=lambda pending: self._register_permission(job, staged.key, pending))
-        if event != 'PermissionRequest':
-            job.reply = {'ok': True}
+        return True
+
+    def _hook_only(self, job, exc):
+        """The rollout cannot be captured: speak what the hook itself carried.
+
+        Finals (Stop), tool and permission announcements come from the payload;
+        only rollout-only content (commentary, plans, questions) waits for the
+        transcript. The degraded attachment is PUBLISHED (inactive) so the
+        mapper's turn state survives from Submit to PermissionRequest/Stop, and a
+        later readable hook recovers through the normal activation branches. The
+        reply for a non-permission hook stays the fallback ("capture degraded")."""
+        envelope, host = job.envelope, self.host
+        payload, capture, event = envelope['payload'], envelope['attachment'], envelope['event']
+        native = payload['session_id']
+        with host._lock:
+            previous = self._find(native)
+        if previous:
+            attachment = replace(previous, reader=RolloutReader.from_state(previous.reader.to_state()),
+                                 status='capture_error', active=False)
+        else:
+            path = capture.get('transcript_path')
+            if not isinstance(path, str) or not os.path.isabs(path):
+                raise exc  # Nothing to anchor a placeholder to: degrade as before.
+            size, device, inode = (capture[k] if type(capture.get(k)) is int and capture[k] >= 0 else 0
+                                   for k in ('size', 'device', 'inode'))
+            # A placeholder that opens nothing; a real file never has inode 0, so
+            # zeros always take the fresh-attach branch once the file is readable.
+            reader = RolloutReader(native, path, device, inode, size, size, size)
+            attachment = Attachment('codex:' + native, reader, CodexMapper(native), {},
+                                    status='capture_error', active=False)
+        mapper = CodexMapper.from_state(attachment.mapper.to_state())
+        events = mapper.hook(event, payload)
+        if event == 'UserPromptSubmit' and any(e['kind'] == 'turn_start' for e in events):
+            self._seed_metadata(attachment, mapper, payload['turn_id'])
+        # Load-bearing: _commit publishes attachment.mapper as-is, so the Submit's
+        # turn-open must ride on it for the next PermissionRequest to find.
+        attachment = replace(attachment, mapper=mapper)
+        self._apply_hook(job, attachment, _prepared(events), register=True)
         return True
 
     def _register_permission(self, job, key, pending):

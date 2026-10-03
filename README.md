@@ -84,6 +84,8 @@ to each session. Native questions, plans, tool announcements and permission prom
 join the same session queue. Shared speech controls, session navigation and catch-up
 work across both harnesses; mixed sessions announce their harness name. A missing or
 unreadable transcript is capture degradation, not evidence that the terminal died.
+Finals, tool and permission announcements still come from the hook itself; only
+transcript-only content (commentary, plans, questions) waits for the transcript.
 A permission-hook failure leaves Codex's native prompt available and never auto-allows.
 
 Use Sonari's allow/deny hotkeys for Codex tool permissions. Answer questions and

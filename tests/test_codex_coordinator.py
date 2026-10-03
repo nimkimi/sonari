@@ -234,12 +234,15 @@ def test_sessionstart_adopts_preboundary_turn_metadata_only(daemon, tmp_path):
     assert daemon.history.current_turn(KEY) == 1
 
 
-def test_wrong_header_does_not_register_or_unquarantine(daemon, tmp_path):
+def test_wrong_header_registers_from_the_hook_but_attaches_nothing(daemon, tmp_path):
+    # Trim wave 2 (1g): the session's identity is the hook's validated session_id;
+    # the header guards only the FILE, so nothing is read from it.
     p = rollout(tmp_path)
     p.write_bytes(line(dict(type='session_meta', payload=dict(id=TURN))))
     assert daemon._handle_message_guarded(hook(p)) == {'ok': False}
-    assert daemon.sessions.source(KEY).agent is None
+    assert KEY in daemon.sessions.session_ids()
     assert texts(daemon) == []
+    assert daemon.codex.status_snapshot()['active'] == 0
 
 
 def test_cancelled_permission_barrier_never_registers_ghost(daemon, tmp_path, monkeypatch):
@@ -316,13 +319,19 @@ def test_session_end_ack_removes_attachment_and_never_resurrects(daemon, tmp_pat
     assert texts(daemon) == []
 
 
-def test_existing_attachment_missing_capture_size_does_not_read_moving_eof(daemon, tmp_path):
+def test_existing_attachment_missing_capture_size_announces_from_the_hook_without_reading_moving_eof(daemon, tmp_path, monkeypatch):
     p = rollout(tmp_path)
     daemon._handle_message_guarded(hook(p))
+    monkeypatch.setattr(daemon.codex, '_poll_one', lambda: None)
+    cursor = daemon.codex.snapshot()[KEY]['reader']['cursor']
+    append(p, line(text_record('Past the watermark.')))
     bad = hook(p, 'PermissionRequest', tool_name='exec_command', tool_input={})
     bad['attachment'].pop('size')
-    assert daemon.codex.submit_hook(bad) == {'decision': None}
-    assert KEY not in daemon._pending_decisions
+    reply = daemon.codex.submit_hook(bad)
+    assert reply.get('__await_decision__') is True
+    assert KEY in daemon._pending_decisions
+    assert 'Past the watermark.' not in texts(daemon)
+    assert daemon.codex.snapshot()[KEY]['reader']['cursor'] == cursor
 
 
 def test_barrier_is_fair_even_with_same_session_successor_queued(daemon, tmp_path, monkeypatch):
@@ -596,10 +605,91 @@ def test_initial_capture_failure_is_visible_and_successful_retry_clears_it(daemo
     p = rollout(tmp_path)
     p.write_bytes(line({'type': 'session_meta', 'payload': {'id': TURN2}}))
     assert daemon._handle_message_guarded(hook(p)) == {'ok': False}
-    assert daemon.codex.status_snapshot() == {'degraded': True, 'attached': 0, 'active': 0}
+    assert daemon.codex.status_snapshot() == {'degraded': True, 'attached': 1, 'active': 0}
     p.write_bytes(line({'type': 'session_meta', 'payload': {'id': SID}}))
     assert daemon._handle_message_guarded(hook(p)) == {'ok': True}
     assert daemon.codex.status_snapshot() == {'degraded': False, 'attached': 1, 'active': 1}
+
+
+def hook_without_stat(path, event='UserPromptSubmit', turn=TURN, **payload):
+    """The envelope codex_envelope emits when its own stat of the transcript fails."""
+    return dict(type='codex_hook', event=event,
+                payload=dict(session_id=SID, turn_id=turn, cwd='/work/project', **payload),
+                attachment=dict(transcript_path=str(path)))
+
+
+def _break_capture(p, failure):
+    """'missing': the hook's stale stat points at a vanished file (OSError inside RolloutReader);
+    'header': the file names another session (CaptureError('session_header'))."""
+    if failure == 'missing':
+        p.unlink()
+    else:
+        p.write_bytes(line({'type': 'session_meta', 'payload': {'id': TURN2}}))
+
+
+@pytest.mark.parametrize('failure', ['missing', 'header'])
+def test_hook_carried_permission_speaks_and_answers_when_capture_fails(daemon, tmp_path, failure):
+    p = rollout(tmp_path)
+    submit = hook(p)                                   # the capture stats the VALID file ...
+    _break_capture(p, failure)                         # ... then capture fails inside the real reader
+    assert daemon._handle_message_guarded(submit) == {'ok': False}          # capture degraded: reply unchanged
+    assert KEY in daemon.sessions.session_ids()                              # registered from the hook
+    assert daemon.codex.status_snapshot() == {'degraded': True, 'attached': 1, 'active': 0}
+    later = hook_without_stat if failure == 'missing' else hook               # a vanished file yields no watermark: CaptureError('capture_stat')
+    replies = []
+    t = threading.Thread(target=lambda: replies.append(daemon._handle_message_guarded(
+        later(p, 'PermissionRequest', tool_name='exec_command', tool_input={'command': 'ls'}))))
+    t.start()
+    wait_for(lambda: KEY in daemon._pending_decisions)                       # the announcement is enqueued
+    assert any(i.is_decision for i in daemon._stream(KEY).queue._items)
+    daemon.sessions.focus(KEY)
+    daemon.handle_message({'type': 'answer_permission', 'session': KEY, 'behavior': 'allow'})   # the native reply path
+    t.join(2)
+    assert replies == [{'decision': 'allow'}]
+
+
+@pytest.mark.parametrize('failure', ['missing', 'header'])
+def test_hook_carried_tool_and_stop_final_speak_when_capture_fails(daemon, tmp_path, failure):
+    daemon.config['verbosity'] = 'everything'
+    p = rollout(tmp_path)
+    submit = hook(p)
+    _break_capture(p, failure)
+    daemon._handle_message_guarded(submit)
+    daemon.sessions.focus('other')                     # the owner moves on; later hooks must not pull him back
+    later = hook_without_stat if failure == 'missing' else hook
+    daemon._handle_message_guarded(later(p, 'PreToolUse', tool_name='exec_command', tool_use_id='c1',
+                                         tool_input={'command': 'git status'}))
+    daemon._handle_message_guarded(later(p, 'Stop', last_assistant_message='Done.'))
+    assert texts(daemon) == ['Run command', 'Done.']                         # hook payload, no transcript
+    assert [i.text for i in daemon._stream(KEY).queue._items] == ['Run command', 'Done.']
+    assert daemon.speaker.earcons.count('turn_done') == 1
+    assert daemon.sessions.foreground() == 'other'     # registered once, not re-registered per hook
+
+
+def test_capture_failed_mid_turn_first_hook_registers_once_and_speaks_nothing(daemon, tmp_path):
+    # A daemon that never saw this session's Submit (e.g. restarted mid-turn) gets
+    # a tool hook whose transcript is gone: the session joins the roster from the
+    # hook's own identity, but no turn exists in the mapper, so nothing is spoken.
+    p = rollout(tmp_path)
+    _break_capture(p, 'missing')
+    assert daemon._handle_message_guarded(hook_without_stat(
+        p, 'PreToolUse', tool_name='exec_command', tool_use_id='c1', tool_input={'command': 'ls'})) == {'ok': False}
+    assert KEY in daemon.sessions.session_ids()
+    assert texts(daemon) == []
+    assert daemon.codex.status_snapshot() == {'degraded': True, 'attached': 1, 'active': 0}
+
+
+def test_degraded_attachment_recovers_turn_state_when_the_file_comes_back(daemon, tmp_path):
+    p = rollout(tmp_path)
+    submit = hook(p)
+    _break_capture(p, 'missing')
+    assert daemon._handle_message_guarded(submit) == {'ok': False}
+    daemon._handle_message_guarded(hook_without_stat(p, 'Stop', last_assistant_message='Done.'))
+    assert daemon.history.current_turn(KEY) == 1
+    rollout(tmp_path)                                  # the file comes back (new inode, right header)
+    assert daemon._handle_message_guarded(hook(p, 'SessionStart')) == {'ok': True}
+    assert daemon.codex.status_snapshot()['active'] == 1
+    assert daemon.history.current_turn(KEY) == 1       # the hook-only turn was retained, not re-allocated
 
 
 def test_total_partial_buffer_pressure_degrades_without_advancing_cursor(daemon, tmp_path):
