@@ -447,7 +447,6 @@ def test_unknown_native_event_is_not_emitted():
 def test_native_attachment_preserves_terminal_context(tmp_path,monkeypatch,present):
     from sonari.hooks_entry import codex_envelope
     monkeypatch.setenv('HOME',str(tmp_path))
-    monkeypatch.delenv('CODEX_HOME',raising=False)
     for name,value in [('TERM_PROGRAM','iTerm.app'),('ITERM_SESSION_ID','terminal-session')]:
         if present: monkeypatch.setenv(name,value)
         else: monkeypatch.delenv(name,raising=False)

@@ -661,6 +661,7 @@ def test_source_duplicate_v2_binding_drops_the_later_row(capsys):
     from tests.daemon_helpers import make_daemon
     daemon, *_ = make_daemon(foreground=None)
     sid = SOURCE_NATIVE_ID
+    # The retired "legacy_history"/"model" keys are intentional: old snapshots still load.
     source = {"agent": "codex", "native_session_id": sid, "legacy_history": True, "model": None}
     daemon._store.save({"version": 2, "sessions": {
         sid: {"folder": "one", "number": 1, "source": source},
