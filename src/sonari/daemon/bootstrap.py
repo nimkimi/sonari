@@ -10,6 +10,10 @@ from sonari.platform import transport
 from sonari.daemon.host import (SpeechDaemon, _mark_speak_failure,
                                 _clear_speak_failure_memo)
 
+# wpm for the time-compressed folder call-signs; was config "spearcon_rate" --
+# single reader, never moved, retired trim wave 1.
+SPEARCON_RATE = 525
+
 # Holds the single-instance flock for this process's lifetime (see main()).
 _SINGLETON = None
 
@@ -140,7 +144,7 @@ def main() -> None:
     spearcons = SpearconCache(
         SONARI_DIR / "spearcons",
         voice=cfg.get("voice"),               # one voice for everything (2026-08-30)
-        rate=cfg.get("spearcon_rate", 525),
+        rate=SPEARCON_RATE,
     )
     spearcons.cleanup()                       # prune stale cache files at daemon start
     daemon = SpeechDaemon(speaker, sessions, cfg, spearcons=spearcons)

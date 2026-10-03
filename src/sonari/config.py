@@ -15,8 +15,8 @@ DEFAULTS = {
     "minqueue": 1,
     "focus_follow": True,
     # spearcon_voice retired 2026-08-30 (one voice for everything): the spearcon
-    # cache now follows "voice" directly (see spearcon.py, daemon/bootstrap.py).
-    "spearcon_rate": 525,
+    # cache now follows "voice" directly (see spearcon.py, daemon/bootstrap.py);
+    # spearcon_rate retired in trim wave 1 (now bootstrap.SPEARCON_RATE).
     "summarizer": "auto",        # SP5 host-LLM catch-up: auto|claude|off
     "summary_voice": "auto",     # LLM-body voice; auto=main voice (D2: one voice for everything)
     "summary_model": "haiku",    # claude -p --model for the summary (owner override)

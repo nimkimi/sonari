@@ -49,7 +49,7 @@ def test_main_builds_the_spearcon_cache_with_the_main_voice():
     must not leak through and re-introduce the mismatched-voice bug."""
     fake_cfg = {"voice": "Voice 1", "rate": 200, "verbosity": "everything",
                 "earcons": {},
-                "spearcon_voice": "Samantha", "spearcon_rate": 525}
+                "spearcon_voice": "Samantha", "spearcon_rate": 999}
     recorded = {}
 
     class _RecordingCache:
@@ -66,4 +66,6 @@ def test_main_builds_the_spearcon_cache_with_the_main_voice():
          mock.patch("sonari.daemon.SpeechDaemon.run", autospec=True):
         daemon_mod.main()
     assert recorded["voice"] == "Voice 1"
+    # the constant wins over a persisted (now-orphan) spearcon_rate key
     assert recorded["rate"] == 525
+    assert daemon_mod.SPEARCON_RATE == 525
