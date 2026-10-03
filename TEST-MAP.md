@@ -1052,3 +1052,15 @@ existing owner; no new test file.
   `handle_message` never routes a codex hook to the coordinator). `UNROUTED` stays exactly
   `{CODEX_HOOK}`; its comment and the routed-type test's docstring are reworded to the new
   fact. Tamper audit: no pre-existing test deleted or weakened.
+- **1d — the Codex worker sleeps while no attachment is active.** Extended:
+  `test_codex_coordinator.py` (+1 function / +2 cases:
+  `test_worker_sleeps_without_an_active_attachment_wakes_on_a_hook_and_stops_promptly`,
+  rows `session_end` and `degraded`). It drives the real worker: after the only attachment
+  departs (SessionEnd) or degrades (header mismatch), `_poll_one` is never called again
+  (red at base: 6 polls in 200 ms); a later hook wakes it and is answered `{'ok': True}`;
+  a second SessionEnd returns it to sleep, and `stop(); join(.5)` from inside that untimed
+  wait terminates the thread — this last phase is the shutdown-cannot-hang pin (verified
+  by hand: dropping `notify_all()` from `stop()` fails both rows on "stop() did not wake
+  the untimed wait"). The attached-state 25 ms shape is unchanged and its pin
+  `test_idle_worker_does_not_spin_when_no_hooks_or_file_changes` is unedited (file now 87
+  functions). Tamper audit: nothing deleted or rewritten.

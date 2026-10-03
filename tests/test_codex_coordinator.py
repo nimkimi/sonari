@@ -1044,6 +1044,35 @@ def test_idle_worker_does_not_spin_when_no_hooks_or_file_changes(daemon, tmp_pat
     assert len(calls) < 20, 'idle worker repeatedly polls without yielding'
 
 
+@pytest.mark.parametrize('how', ['session_end', 'degraded'])
+def test_worker_sleeps_without_an_active_attachment_wakes_on_a_hook_and_stops_promptly(daemon, tmp_path, monkeypatch, how):
+    calls = []
+    poll = daemon.codex._poll_one
+    monkeypatch.setattr(daemon.codex, '_poll_one', lambda: calls.append(time.monotonic()) or poll())
+    p = rollout(tmp_path)
+    assert daemon._handle_message_guarded(hook(p)) == {'ok': True}
+    if how == 'session_end':
+        assert daemon._handle_message_guarded(hook(p, 'SessionEnd')) == {'ok': True}
+    else:
+        p.write_bytes(line({'type': 'session_meta', 'payload': {'id': TURN2}}))  # header mismatch -> inactive
+        assert daemon._handle_message_guarded(hook(p, 'SessionStart')) == {'ok': False}
+    time.sleep(.05); calls.clear()  # the reply lands BEFORE the post-job poll: let that one tick settle
+    time.sleep(.2)
+    assert calls == [], 'the worker polled with nothing attached'
+    if how == 'degraded':
+        p.write_bytes(line({'type': 'session_meta', 'payload': {'id': SID}}))
+    assert daemon._handle_message_guarded(hook(p, turn=TURN2)) == {'ok': True}  # a hook wakes it (an unwoken worker times out at 2 s -> {'ok': False})
+    wait_for(lambda: calls)  # the reply lands before the post-job poll: never a bare assert here
+    # Back to the SLEEPING state, then stop from inside the UNTIMED wait: this is the
+    # phase that dies (join times out) if stop() ever stops notifying under _condition.
+    assert daemon._handle_message_guarded(hook(p, 'SessionEnd', turn=TURN2)) == {'ok': True}
+    time.sleep(.05); calls.clear()
+    time.sleep(.1)
+    assert calls == [], 'the worker did not return to its untimed sleep'
+    daemon.codex.stop(); daemon.codex.join(.5)
+    assert not daemon.codex._thread.is_alive(), 'stop() did not wake the untimed wait'
+
+
 def test_queued_submit_waits_for_earlier_same_session_capture_without_per_batch_delay(daemon, tmp_path, monkeypatch):
     from dataclasses import replace
     from sonari.daemon.codex_reader import RolloutReader

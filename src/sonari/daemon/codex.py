@@ -2,6 +2,7 @@
 
 The condition protects scheduling/cancellation only. The host lock protects durable
 attachments together with history. File reads and pure mapping never hold that lock.
+The worker waits untimed while no attachment is active; submit_hook and stop notify it.
 """
 from __future__ import annotations
 
@@ -144,9 +145,13 @@ class CodexCoordinator:
             with self._condition:
                 self._current_job = None
             self._poll_one()
+            with self.host._lock:
+                attached = any(a.active for a in self._attachments.values())
             with self._condition:
                 if not self._jobs and not self._stopping:
-                    self._condition.wait(POLL_INTERVAL)
+                    # Nothing attached: sleep until a hook or stop() notifies.
+                    # Attached: the 25 ms poll (shape unchanged — an open owner question).
+                    self._condition.wait(POLL_INTERVAL if attached else None)
 
     def _degrade(self, native, status):
         with self.host._lock:
