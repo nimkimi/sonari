@@ -49,7 +49,8 @@ export SONARI_CAPTURE=/tmp/sonari-capture
    - **Notification · idle_prompt**: leave the session idle until Claude emits the idle
      notification.
      (No longer registered in `hooks/hooks.json` since trim wave 1 — `hooks_entry` answers it
-     with silence; the fixture stays as that regression pin.)
+     with silence; the fixture stays as that regression pin. Skip this step on a fresh capture
+     and keep the existing `Notification-idle_prompt.json`.)
 
 4. Inspect and copy the captured payloads into stable fixture names:
 

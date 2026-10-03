@@ -3,7 +3,8 @@ backend. The ONLY sys.platform branch in the whole codebase lives in
 platform/__init__.py's get_platform() factory.
 
 keymap.py is intentionally NOT in CORE: it re-exports KEY_CODES/MOD_MASKS from
-platform.macos.keytables (a concrete-backend import). keymap.py is a documented macOS-coupled module.
+platform.macos.keytables (a concrete-backend import). keymap.py is a documented
+macOS-coupled module.
 """
 import pathlib
 import re

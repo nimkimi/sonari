@@ -166,7 +166,7 @@ Mutation: **PENDING, not started** — scope resolved (30 files), no mutmut run 
 
 | File(s) | Tests | Tier | Src module(s) |
 |---|---|---|---|
-| `test_sessions.py` | 65 | U | `sessions.py` — terminal/focus semantics plus explicit source binding, legacy adoption and namespace isolation |
+| `test_sessions.py` | 69 | U | `sessions.py` — terminal/focus semantics plus explicit source binding, legacy adoption and namespace isolation |
 | `test_persistence.py` | 53 | D/U | `daemon/persistence.py`, `sessions.py`, `daemon/host.py` — v1 migration, v2 source validation and atomic restore into the injected manager |
 | `test_atomicio.py` | 5 | U | `atomicio.py` |
 | `test_history.py` | 31 | U | `history.py` |

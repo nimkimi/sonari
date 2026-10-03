@@ -101,8 +101,8 @@ class _AfplayHandle:
 def _play_wav_bytes(data: bytes):
     """Write WAV *data* to a temp file, spawn ``afplay`` on it, and return an
     _AfplayHandle. If afplay can't be spawned, unlink the temp WAV before
-    re-raising so a failed utterance never leaks one (the #26 sweep). Never returns None — the Speaker
-    dereferences the handle."""
+    re-raising so a failed utterance never leaks one (the #26 sweep). Never returns
+    None — the Speaker dereferences the handle."""
     fd, path = tempfile.mkstemp(suffix=".wav", prefix=_TMP_PREFIX)
     try:
         try:
