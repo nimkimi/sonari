@@ -3,8 +3,8 @@ import os
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CMD = os.path.join(REPO, "commands")
 
-# The shipped slash-commands. Files use NTFS-safe names (no colon) so they check
-# out and work on Windows too. stop/skip are pure hotkey mirrors, so they alone
+# The shipped slash-commands. Files use colon-free names (a colon is illegal on
+# some filesystems). stop/skip are pure hotkey mirrors, so they alone
 # ship no command file (see DROPPED); everything in COMMANDS — install/uninstall
 # included — ships one.
 COMMANDS = ("status", "verbosity", "doctor", "keymap", "voice", "rate", "install", "uninstall")
@@ -23,9 +23,9 @@ def test_all_command_files_exist():
 
 
 def test_no_colon_named_or_dropped_command_files():
-    # Colons are illegal on NTFS: every command file was renamed off the colon
-    # form, and the hotkey-mirror / CLI-only verbs ship no file at all. This locks
-    # in the Windows-safe rename so a regression can't reintroduce colon names.
+    # Colons are illegal on some filesystems: every command file was renamed off the
+    # colon form, and the hotkey-mirror / CLI-only verbs ship no file at all. This
+    # locks in the colon-free rename so a regression can't reintroduce colon names.
     for verb in COMMANDS + DROPPED:
         assert not os.path.exists(os.path.join(CMD, "sonari:" + verb + ".md")), verb
     for verb in DROPPED:

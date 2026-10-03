@@ -31,7 +31,7 @@ _FAULT_FILE = None
 
 def _arm_faulthandler() -> None:
     """Dump every thread's Python stack to SONARI_DIR/faulthandler.log on a NATIVE
-    crash (access violation / segfault in WinRT, ctypes, or winsound) — the only
+    crash (access violation / segfault in a C extension, e.g. ctypes) — the only
     way to see otherwise-silent C-level daemon deaths. On-demand thread dump via
     'kill -USR1 <pid>'. Never raises."""
     global _FAULT_FILE

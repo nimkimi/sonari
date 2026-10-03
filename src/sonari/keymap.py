@@ -298,7 +298,7 @@ def action_for_message(msg) -> "str | None":
 
 
 # Shared action -> default key. The chord modifiers are platform-defaulted (macOS:
-# Ctrl+Cmd; Windows: Ctrl+Shift+Alt) via the active backend's default_mods().
+# Ctrl+Cmd) via the active backend's default_mods().
 # Per-platform extras (chooser, response-nav) are NOT listed here — they live in
 # extra_default_bindings(), which is what frees ⌃⌘↑/↓ for response-nav.
 _DEFAULT_KEYS = {
@@ -323,8 +323,7 @@ def default_keymap() -> dict:
 
     The `_DEFAULT_KEYS` actions all share the platform's `default_mods()` chord.
     `extra_default_bindings()` adds any per-platform binding that the uniform chord
-    can't express (on macOS's Ctrl+Cmd: response-nav = ↑/↓ and the chooser = Tab/⇧Tab; on
-    Windows the base chord already spends Shift, so response-nav gets distinct keys)."""
+    can't express (on macOS's Ctrl+Cmd: response-nav = ↑/↓ and the chooser = Tab/⇧Tab)."""
     from sonari.platform import get_platform
     hk = get_platform().hotkey
     mods = hk.default_mods()

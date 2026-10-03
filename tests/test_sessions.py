@@ -153,7 +153,7 @@ def test_register_cwd_with_no_path_separator_does_not_crash():
     assert sm.folder("s1") is None
 
 
-def test_set_foreground_records_cwd_basename_windows_path():
+def test_set_foreground_records_cwd_basename_backslash_path():
     sm = SessionManager()
     sm.set_foreground("s1", cwd="C:\\Users\\me\\proj")
     assert sm.folder("s1") == "proj"      # portable: handles backslashes on any host

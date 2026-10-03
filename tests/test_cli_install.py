@@ -183,7 +183,7 @@ def test_copy_app_raises_oserror_when_source_missing(tmp_path):
 def test_install_macos_stdout_locks_hotkeyd_and_speechd_lines(tmp_path, monkeypatch, capsys):
     # Guard the macOS install stdout against drift: force the REAL macOS backend
     # (mechanics patched) and assert the LaunchAgent/launcher/voice lines survive
-    # the seam refactor. This is the macOS-fidelity net the Windows test box can
+    # the seam refactor. This is the macOS-fidelity net any box without launchd can
     # still run (the mac backend is pure Python under patched OS calls).
     import sonari.platform.macos.supervisor as ms
     import sonari.platform.macos.hotkeys as mh

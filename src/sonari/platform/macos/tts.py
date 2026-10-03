@@ -5,14 +5,7 @@ A Kokoro voice (af_heart, af_nicole, ...) is synthesized by the shared
 ``sonari.kokoro`` engine to WAV bytes and played by spawning ``afplay`` on a
 temp file; everything else goes to the native ``say`` command. Both paths return
 a proc-like handle (.wait/.terminate/.poll/.returncode) so the Speaker's
-cancel/interrupt, earcon mixing, and temp-file cleanup behave identically. This
-mirrors the Windows backend post-#42 (issue #41) — additive, no Windows change.
-
-NOTE: ``_TMP_PREFIX`` / ``_sweep_stale_wavs`` deliberately duplicate the Windows
-backend's (windows/tts.py) rather than cross-importing a sibling platform module;
-the prefix is byte-identical so either backend's startup sweep reclaims the
-other's crash-leaked WAVs. A shared helper would touch the Windows file (out of
-scope for this macOS-only change).
+cancel/interrupt, earcon mixing, and temp-file cleanup behave identically.
 """
 from __future__ import annotations
 
@@ -51,9 +44,8 @@ class _AfplayHandle:
 
     Delegates .wait()/.terminate()/.poll()/.returncode to the afplay child and
     unlinks the temp WAV exactly once, when playback ends (normal completion,
-    an observed exit via poll(), or terminate()). Unlike the Windows handle there
-    is no completion timer — afplay is a real process, so wait() blocks on it
-    directly (winsound's async playback is what forced the timer there).
+    an observed exit via poll(), or terminate()). wait() blocks on the afplay
+    child directly.
 
     returncode delegates to the child: 0 == completed; a terminate() leaves the
     real signal code (≈ -15), which the Speaker reads as "not completed" (replay).
@@ -109,8 +101,7 @@ class _AfplayHandle:
 def _play_wav_bytes(data: bytes):
     """Write WAV *data* to a temp file, spawn ``afplay`` on it, and return an
     _AfplayHandle. If afplay can't be spawned, unlink the temp WAV before
-    re-raising so a failed utterance never leaks one (parity with the Windows
-    _play_wav_bytes / the #26 sweep). Never returns None — the Speaker
+    re-raising so a failed utterance never leaks one (the #26 sweep). Never returns None — the Speaker
     dereferences the handle."""
     fd, path = tempfile.mkstemp(suffix=".wav", prefix=_TMP_PREFIX)
     try:

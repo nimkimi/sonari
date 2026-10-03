@@ -92,8 +92,8 @@ def test_one_bad_hotkey_does_not_raise(monkeypatch):
 
 
 def test_reload_keymap_delegates_to_backend_reload(monkeypatch):
-    # RELOAD_KEYMAP delegates to the platform backend's reload() seam (Windows:
-    # thread-joined stop+start; macOS: rewrite resolved + reload hotkeyd). The
+    # RELOAD_KEYMAP delegates to the platform backend's reload() seam (macOS:
+    # rewrite resolved + reload hotkeyd). The
     # daemon passes its dispatch callback through.
     pb = _FakePlatform()
     monkeypatch.setattr("sonari.platform.get_platform", lambda: pb)

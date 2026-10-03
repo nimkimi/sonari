@@ -1117,9 +1117,8 @@ class SpeechDaemon:
         self._server.stop()
 
     def _start_hotkeys(self) -> None:
-        """Start the platform's global-hotkey listener. On Windows this spawns an
-        in-process RegisterHotKey thread; on macOS it is a no-op (the hotkeyd is a
-        separate process)."""
+        """Start the platform's global-hotkey listener. A no-op on macOS (hotkeyd is
+        a separate process)."""
         # Kill-switch: a ~/.sonari/no_hotkeys file (or SONARI_DISABLE_HOTKEYS=1)
         # runs speech-only (no in-process hotkey thread). A FILE flag is honoured
         # by EVERY daemon however it is spawned (hooks inherit their own env, not
@@ -1145,8 +1144,8 @@ class SpeechDaemon:
         (see the RELOAD_KEYMAP handler) and is serialized by _reload_lock so two
         rapid reloads can't interleave their stop/start cycles. Honors the
         no_hotkeys kill switch, then delegates to the platform backend's reload()
-        seam: Windows does a (thread-joined) stop+start; macOS rewrites the resolved
-        keymap and reloads the separate hotkeyd process."""
+        seam: macOS rewrites the resolved keymap and reloads the separate hotkeyd
+        process."""
         with self._reload_lock:
             flag = os.path.join(os.path.expanduser("~"), ".sonari", "no_hotkeys")
             if os.environ.get("SONARI_DISABLE_HOTKEYS") or os.path.exists(flag):

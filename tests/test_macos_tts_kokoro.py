@@ -150,8 +150,8 @@ def test_run_routes_kokoro_voice_variants_to_engine(monkeypatch, voice):
 
 
 def test_run_kokoro_voice_without_extra_raises_actionable(monkeypatch):
-    # A Kokoro voice reaching run() without the extra (e.g. via config-sync from
-    # Windows) must raise an actionable error, NOT silently fall back to `say`.
+    # A Kokoro voice reaching run() without the extra (e.g. a copied
+    # config.json) must raise an actionable error, NOT silently fall back to `say`.
     b = _bare_backend()
     monkeypatch.setattr(kokoro, "is_installed", lambda: False)
     monkeypatch.setattr(b, "_get_kokoro",

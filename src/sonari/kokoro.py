@@ -3,7 +3,7 @@
 A portable wrapper around the `kokoro-onnx` package: one ~310 MB ONNX model plus a
 ~6 MB voices file (`voices-v1.0.bin`) provide ALL 28 voices. This module only
 synthesizes to audio / WAV bytes; playback is the platform TTS backend's job (it
-plays the WAV through its existing path — winsound on Windows).
+plays the WAV through its existing path — afplay on macOS).
 
 Voices are selected by bare name (`af_heart`) or the engine-prefixed form
 (`kokoro:af_heart`). A voice not in VOICES is not ours — the caller routes it to
@@ -97,7 +97,7 @@ def is_installed() -> bool:
 def require_installed() -> None:
     """Raise an actionable RuntimeError if the [kokoro] extra is absent — instead of
     the raw ModuleNotFoundError that the daemon's speak loop would swallow into
-    silent no-speech. Mirrors the WinRT backend's _require_winrt() (#7)."""
+    silent no-speech."""
     if not is_installed():
         raise RuntimeError(_INSTALL_HINT)
 

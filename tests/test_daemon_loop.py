@@ -26,7 +26,7 @@ def test_speak_loop_speaks_queued_item_then_stops():
 
 
 def test_speak_loop_survives_a_speaker_exception():
-    # A single utterance that throws (e.g. the WinRT synth chokes on a chunk)
+    # A single utterance that throws (e.g. the synth chokes on a chunk)
     # must NOT kill the speak thread; later items must still be spoken.
     daemon, queue, speaker, sessions, config = make_daemon(foreground="fg")
     spoken = []
@@ -224,7 +224,7 @@ def test_handle_conn_rejects_wrong_token():
             try:
                 data = client.recv(4096)
             except (ConnectionResetError, ConnectionAbortedError):
-                # Windows may abort (WinError 10053) rather than reset when the
+                # A peer may see abort rather than reset when the
                 # daemon drops the unauthenticated peer; both mean "rejected".
                 data = b""
             client.close()

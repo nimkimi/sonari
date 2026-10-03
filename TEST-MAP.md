@@ -265,7 +265,7 @@ never touch the real `~/.sonari`).
 |---|---|---|---|
 | `test_hermetic_refusal.py` | 4 | **S** | real-HOME is computed from the password database, not env — closes the class of bug that let a hand-rolled mkdtemp bind by value and destroy the real install |
 | `test_real_home_canary.py` | 7 | **S**/**B** | session-scoped canary; stays quiet when nothing outside the sandbox moved (receipts-born, `test_fake_speaker_receipt.py`'s docstring-sibling) |
-| `test_no_independent_home_derivation.py`, `test_no_os_branch_in_core.py`, `test_py39_compat.py` | 8 | **S** | source-text scans for banned patterns / Python-3.9-compatible shebang |
+| `test_no_independent_home_derivation.py`, `test_no_os_branch_in_core.py`, `test_py39_compat.py` | 9 | **S** | source-text scans for banned patterns / Python-3.9-compatible shebang |
 | `test_paths_conftest_isolation.py` | 3 | **B** | isolation.py / conftest repoint itself |
 | `test_repoint.py` | 8 | D | the repoint mechanism — historically the exact file whose assertion went silent on the owner's real install for five weeks (see `test_fake_speaker_receipt.py`'s docstring) |
 | `test_isolation_helper.py` | 8 | U | `tests/_isolation.py` helper itself |

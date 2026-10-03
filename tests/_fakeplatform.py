@@ -4,7 +4,7 @@ After the seam refactor, cli.install/uninstall/doctor delegate every OS-specific
 step to get_platform(). These fakes let the cli tests assert the *dispatch
 contract* (what cli calls, in what order) independently of any real OS backend.
 The OS mechanics themselves are tested against the real backends in
-test_macos_supervisor / test_win_supervisor / test_macos_hotkeys.
+test_macos_supervisor / test_macos_hotkeys.
 """
 import types
 

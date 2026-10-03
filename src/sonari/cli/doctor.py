@@ -240,9 +240,9 @@ def doctor() -> list:
     codex_enabled = codex_state == "enabled"
 
     # Platform-specific rows supplied by the OS backend (macOS: say/afplay/
-    # swiftc/LaunchAgents/...; Windows: schtasks/Task/pythonw/neural voice/...).
+    # swiftc/LaunchAgents/...).
     results.extend(_platform().supervisor.doctor_rows())
-    # Hotkey diagnostics (Windows: collisions + UIPI/elevation; macOS: none here).
+    # Hotkey diagnostics (macOS: none here).
     results.extend(_platform().hotkey.doctor_rows())
     results.extend(_platform().raise_backend.doctor_rows())
 

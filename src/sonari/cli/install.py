@@ -69,7 +69,7 @@ def _install_body() -> int:
     """Do the actual machine-mutating install: resolve python, copy the
     runtime, write the install record, then delegate OS-specific autostart +
     hooks + launcher + hotkeys to the platform backend (macOS: LaunchAgents +
-    hotkeyd; Windows: Task Scheduler + settings.json hooks + sonari.cmd).
+    hotkeyd).
 
     Split out from `install()` as a seam: `install()`'s eared summary calls
     the real `doctor()`, and a test exercising that summary must not also
@@ -114,7 +114,7 @@ def _install_body() -> int:
     sup.install(python, app_dir)
 
     # 6. Global hotkeys. Each backend prints its own outcome (macOS: build +
-    #    load hotkeyd; Windows: deferred to M3, announced in post_install_notes).
+    #    load hotkeyd).
     hk_log = os.path.join(os.path.dirname(str(paths.LOG_PATH)), "hotkeyd.log")
     launchctl_fn = getattr(sup, "launchctl", None) or (lambda a: 0)
     _platform().hotkey.install(
