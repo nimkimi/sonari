@@ -196,7 +196,7 @@ filesystem paths outside `src/`.
 | File(s) | Tests | Tier | Src module(s) |
 |---|---|---|---|
 | `test_hooks_entry.py` | 34 | D/**B** | `hooks_entry.py` |
-| `test_hooks_json.py` | 1 | **S** | validates `hooks/hooks.json` shape directly |
+| `test_hooks_json.py` | 3 | **S** | validates `hooks/hooks.json` shape directly |
 | `test_hooks_async.py`, `test_hook_install_gate.py`, `test_sonari_hook_bin.py` | 19 | **B** | subprocess-drive `bin/sonari-hook` |
 | `test_bin_shims.py`, `test_bin_sonari.py` | 8 | **B** | subprocess-drive `bin/sonari`, `bin/sonari-daemon` |
 | `test_cli_install.py`, `test_cli_install_notes.py`, `test_install_record.py`, `test_install_summary.py` | 22 | D/**B** | `cli/install.py`, `install_record.py` |

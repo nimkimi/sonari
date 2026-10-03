@@ -28,3 +28,13 @@ def test_codex_manifest_overrides_default_and_registers_once():
         assert hook['timeout'] == {'PermissionRequest': 135, 'Interrupt': 3,
                                    'SessionEnd': 3}.get(event, 10)
     assert {p.stem for p in (root / 'commands').glob('*.md')} >= {'install', 'doctor', 'status', 'uninstall'}
+
+
+def test_notification_registers_only_permission_prompt():
+    """idle_prompt is answered with silence by hooks_entry; registering it only spawns Python for nothing."""
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    cfg = json.load(open(os.path.join(root, "hooks", "hooks.json")))
+    entries = cfg["hooks"]["Notification"]
+    assert [e["matcher"] for e in entries] == ["permission_prompt"]
+    cmds = [h["command"] for e in entries for h in e["hooks"]]
+    assert len(cmds) == 1 and cmds[0].endswith("sonari-hook Notification")

@@ -48,6 +48,8 @@ export SONARI_CAPTURE=/tmp/sonari-capture
      Bash tool-use above.
    - **Notification · idle_prompt**: leave the session idle until Claude emits the idle
      notification.
+     (No longer registered in `hooks/hooks.json` since trim wave 1 — `hooks_entry` answers it
+     with silence; the fixture stays as that regression pin.)
 
 4. Inspect and copy the captured payloads into stable fixture names:
 

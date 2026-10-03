@@ -54,16 +54,6 @@
             "async": true
           }
         ]
-      },
-      {
-        "matcher": "idle_prompt",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "${CLAUDE_PLUGIN_ROOT}/bin/sonari-hook Notification",
-            "async": true
-          }
-        ]
       }
     ],
     "Stop": [
