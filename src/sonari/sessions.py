@@ -8,10 +8,9 @@ from sonari import ttyutil
 
 @dataclass(frozen=True)
 class SessionSource:
-    """Explicit harness binding; legacy_history describes earlier unknown provenance."""
+    """Explicit harness binding."""
     agent: str | None = None
     native_session_id: str | None = None
-    legacy_history: bool = True
 
 
 _SOURCE_NAMES = {"claude": "Claude", "codex": "Codex"}
@@ -134,12 +133,7 @@ class SessionManager:
             key = namespace
         else:
             key = native_session_id
-        previous = self._sessions.get(key)
-        source = SessionSource(
-            agent=agent, native_session_id=native_session_id,
-            legacy_history=(previous.source.legacy_history if previous is not None
-                            else bool(legacy_exists and key == native_session_id)),
-        )
+        source = SessionSource(agent=agent, native_session_id=native_session_id)
         self._record(key, cwd)
         self._sessions[key].source = source
         return key
@@ -453,13 +447,10 @@ class SessionManager:
             value = row.get("source", {})
             if not isinstance(value, dict):
                 raise ValueError("invalid session source")
-            source = SessionSource(
-                agent=value.get("agent"), native_session_id=value.get("native_session_id"),
-                legacy_history=value.get("legacy_history", True))
-            if type(source.legacy_history) is not bool:
-                raise ValueError("legacy_history must be boolean")
+            source = SessionSource(agent=value.get("agent"),
+                                   native_session_id=value.get("native_session_id"))
             if source.agent is None:
-                if source.native_session_id is not None or not source.legacy_history:
+                if source.native_session_id is not None:
                     raise ValueError("unknown source has contradictory provenance")
             else:
                 _validate_source(source.agent, source.native_session_id)

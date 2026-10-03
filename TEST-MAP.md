@@ -19,7 +19,7 @@ validated 256 KiB window ending at the saved scan, without resetting the reader 
 replaying history. Older state whose context lies outside that window remains
 unknown and preserves normal speech. This limit is explicitly tested; the live
 0.13.1 upgrade requires the controller's separately reviewed exact-context backfill
-for its long current turn. No runtime whole-transcript scan or window inflation.
+for its long current turn. No runtime whole-transcript scan or window inflation. (Recovery of 0.13.0/0.13.1 snapshots retired in trim wave 2; the `legacy` rows are gone.)
 
 Final source-only base `d1e0c1c` with the new tests: **16 failed, 27 passed**
 (`/private/tmp/sonari-voice-test.PG3UVU`); compatibility cases intentionally pass
@@ -165,7 +165,7 @@ Mutation: **PENDING, not started** — scope resolved (30 files), no mutmut run 
 
 | File(s) | Tests | Tier | Src module(s) |
 |---|---|---|---|
-| `test_sessions.py` | 69 | U | `sessions.py` — terminal/focus semantics plus explicit source binding, legacy adoption and namespace isolation |
+| `test_sessions.py` | 70 | U | `sessions.py` — terminal/focus semantics plus explicit source binding, legacy adoption and namespace isolation |
 | `test_persistence.py` | 52 | D/U | `daemon/persistence.py`, `sessions.py`, `daemon/host.py` — v1 migration, v2 source validation and atomic restore into the injected manager |
 | `test_atomicio.py` | 5 | U | `atomicio.py` |
 | `test_history.py` | 31 | U | `history.py` |
@@ -970,7 +970,7 @@ allow/deny, invalid/absent/other-turn policy, file replacement and delayed resto
 No pre-existing tests or assertions change. The native mapper persists the optional
 reviewer field per turn without a schema bump; old snapshots default to unknown.
 Unknown voice/reviewer metadata recovers independently at the saved reader scan,
-retaining the reviewed delayed-hook correction in `18adfce`.
+retaining the reviewed delayed-hook correction in `18adfce`. (Recovery of 0.13.0/0.13.1 snapshots retired in trim wave 2; the `legacy` rows are gone.)
 
 The installed Codex 0.153.4 probe proves that PermissionRequest hooks run before
 native automatic review: an intentionally held hook prevents the reviewer request;
@@ -995,7 +995,7 @@ and recovering unknown voice cannot change a known auto/manual reviewer, even
 when bounded file metadata differs. Assertions drive prose queueing and permission
 ownership after restoration. Source is unchanged; these are characterization
 pins for the per-field recovery guard. Final focused selection: 561 passed in
-4.71 s (`tests-mupio9bq`), empty disposable homes and no bytecode.
+4.71 s (`tests-mupio9bq`), empty disposable homes and no bytecode. (Recovery of 0.13.0/0.13.1 snapshots retired in trim wave 2; the `legacy` rows are gone.)
 
 ### Trim wave 2 — 2026-10-03
 
@@ -1026,3 +1026,21 @@ existing owner; no new test file.
   only), and a same-turn file replacement leaves the queue and `current_turn` unchanged
   (`test_native_voice_replacement_uses_matching_turn_context` still pins that it adds
   no duplicate history).
+- **1b — 0.13.0/0.13.1 snapshot recovery and `legacy_history` removed.** Extended:
+  `test_persistence.py` (+1: `test_legacy_snapshot_flags_stay_unknown_after_activation`
+  — a flag-less snapshot activates with both flags unknown, so fresh prose is queued and
+  a permission registers a pending decision), `test_sessions.py` (+1: no
+  `legacy_history` field; a stray key is ignored on load). Deleted:
+  `test_native_restore_recovers_one_unknown_field_without_overwriting_other_known_policy`
+  (4 cases — its whole subject was per-field recovery). Rewritten: the voice-restore test
+  loses its `outside_window` axis and is renamed
+  `…_keeps_persisted_voice_flag_and_never_recovers_legacy_flags` (legacy rows now expect
+  normal speech; its file-wide red-probe marker comment is reworded as plain prose); the
+  delayed-watermark, reviewer-inactive (renamed `…_keeps_persisted_reviewer_policy`) and
+  reviewer-saved-scan tests lose their `legacy` rows, the `legacy=False` rows kept
+  verbatim; two malformed-v2 params that only the `legacy_history` field made invalid are
+  removed; `legacy_history` round-trip asserts leave `test_sessions.py`,
+  `test_persistence.py` and `test_daemon_dispatch.py`. Tamper audit: the `legacy=True`
+  rows pinned recovery of flags 0.13.0/0.13.1 did not persist — replaced by the explicit
+  "stays unknown" pin; `legacy_history` was never read in `src/`, so only round-trip pins
+  were lost.

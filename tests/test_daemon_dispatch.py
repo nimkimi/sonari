@@ -119,7 +119,6 @@ def test_source_adopts_exact_orphan_pile_without_touching_unrelated_history(agen
     daemon._handle_message_guarded({"type": "prose", "agent": agent,
                                    "session": NATIVE_ID, "delta": "Resumed history.", "final": True})
     assert "Resumed history." in [e.text for e in daemon.history.unheard(NATIVE_ID)]
-    assert daemon.sessions.source(NATIVE_ID).legacy_history is True
     assert [e.text for e in daemon.history.unheard("unrelated")] == ["Keep unrelated."]
     assert "unrelated" not in daemon.sessions.session_ids()
 

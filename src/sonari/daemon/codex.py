@@ -194,25 +194,6 @@ class CodexCoordinator:
                 previous.reader.read(limit=previous.reader.scan)
                 attachment = replace(previous, active=True, status=None)
                 job.historical = not previous.active
-                if not previous.active:
-                    state = previous.mapper.to_state()
-                    current = state['turns'].get(state['current_turn_id'])
-                    unknown = [k for k in ('realtime_active', 'approvals_reviewer')
-                               if current is not None and current.get(k) is None]
-                    if unknown:
-                        # Older snapshots consumed turn_context without retaining
-                        # these flags. Recover only unknown metadata at the saved
-                        # scan; a delayed hook's older watermark cannot roll it back.
-                        recovered = RolloutReader.attach(native, dict(capture,
-                            size=previous.reader.scan))
-                        mapper = CodexMapper.from_state(state)
-                        for record in recovered.metadata:
-                            if (record['type'] == 'turn_context' and
-                                    record['payload']['turn_id'] == mapper.current_turn_id):
-                                mapper.record({'type': 'turn_context', 'payload': {
-                                    'turn_id': mapper.current_turn_id,
-                                    **{k: record['payload'][k] for k in unknown if k in record['payload']}}})
-                        attachment = replace(attachment, mapper=mapper)
             else:
                 reader = RolloutReader.attach(native, capture)
                 mapper = CodexMapper.from_state(previous.mapper.to_state()) if previous else CodexMapper(native)

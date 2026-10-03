@@ -440,12 +440,10 @@ def test_source_exact_legacy_adoption_is_symmetric_and_collision_isolated(agent,
     number = sm.number(NATIVE_ID)
     assert sm.bind_source(agent, NATIVE_ID) == NATIVE_ID
     adopted = sm.source(NATIVE_ID)
-    assert (adopted.agent, adopted.native_session_id, adopted.legacy_history) == (
-        agent, NATIVE_ID, True)
+    assert (adopted.agent, adopted.native_session_id) == (agent, NATIVE_ID)
     collision = sm.bind_source(other, NATIVE_ID, cwd="/work/other")
     assert collision == other + ":" + NATIVE_ID
     assert sm.source(collision).agent == other
-    assert sm.source(collision).legacy_history is False
     assert sm.number(NATIVE_ID) == number
     assert sm.number(collision) != number
     assert sm.folder(NATIVE_ID) == "original"
@@ -461,7 +459,6 @@ def test_source_new_binding_records_without_claiming_voice_or_terminal(agent, ke
     sm.set_os_focus(term_program="Apple_Terminal", tty="/dev/test")
     assert sm.bind_source(agent, NATIVE_ID, cwd="/work/repo") == key
     assert sm.folder(key) == "repo"
-    assert sm.source(key).legacy_history is False
     assert (sm.foreground(), sm.speaker(), sm.focused_session(), sm.mru()) == (
         "active", "active", "active", ["active"])
     assert sm.identity(key) is None
@@ -475,14 +472,21 @@ def test_session_source_carries_no_model():
         SessionManager().bind_source("codex", NATIVE_ID, model="x")
 
 
+def test_session_source_carries_no_legacy_history():
+    from dataclasses import asdict
+    from sonari.sessions import SessionSource
+    assert "legacy_history" not in asdict(SessionSource())
+    SessionManager().load_state({NATIVE_ID: {"folder": "x", "number": 1, "source": {
+        "agent": None, "native_session_id": None, "legacy_history": "yes"}}})
+
+
 def test_source_unknown_is_unknown_and_returned_values_cannot_mutate_binding():
     from dataclasses import FrozenInstanceError
     sm = SessionManager()
     sm.register("legacy")
     for key in ("missing", "legacy"):
         value = sm.source(key)
-        assert (value.agent, value.native_session_id, value.legacy_history) == (
-            None, None, True)
+        assert (value.agent, value.native_session_id) == (None, None)
     key = sm.bind_source("codex", NATIVE_ID)
     before = sm.source(key)
     with pytest.raises(FrozenInstanceError):
@@ -493,7 +497,6 @@ def test_source_unknown_is_unknown_and_returned_values_cannot_mutate_binding():
 def test_source_orphan_history_adoption_keeps_raw_key(agent):
     sm = SessionManager()
     assert sm.bind_source(agent, NATIVE_ID, legacy_exists=True) == NATIVE_ID
-    assert sm.source(NATIVE_ID).legacy_history is True
 
 
 @pytest.mark.parametrize("agent,native", [

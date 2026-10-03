@@ -590,7 +590,7 @@ def test_source_v1_migration_preserves_pile_frontier_stop_number_and_unknown_orp
     upgraded = restored._snapshot_state()
     assert upgraded["version"] == 2
     assert upgraded["sessions"][sid]["source"] == {
-        "agent": None, "native_session_id": None, "legacy_history": True}
+        "agent": None, "native_session_id": None}
     restored._store.save(upgraded)
     again, *_ = make_daemon(foreground=None)
     again._restore_state()
@@ -619,8 +619,7 @@ def test_source_v2_round_trip_adopts_into_injected_manager_without_terminal_clai
     assert injected.foreground() == injected.speaker() == "existing"
     assert injected.mru() == ["existing"]
     source = injected.source(key)
-    assert (source.agent, source.native_session_id, source.legacy_history) == (
-        "codex", SOURCE_NATIVE_ID, False)
+    assert (source.agent, source.native_session_id) == ("codex", SOURCE_NATIVE_ID)
     assert [e.text for e in dst.history.unheard(key)] == ["Saved."]
     assert injected.identity(key) is None
     assert injected.is_provisional(key)
@@ -631,10 +630,8 @@ def test_source_v2_round_trip_adopts_into_injected_manager_without_terminal_clai
 @pytest.mark.parametrize("source", [
     "bad", {"agent": "codex", "native_session_id": "bad"},
     {"agent": "foreign", "native_session_id": SOURCE_NATIVE_ID},
-    {"agent": "codex", "native_session_id": SOURCE_NATIVE_ID, "legacy_history": "yes"},
     {"agent": "codex", "native_session_id": None},
     {"agent": None, "native_session_id": SOURCE_NATIVE_ID},
-    {"agent": None, "legacy_history": False},
     {"agent": "codex", "native_session_id": "22222222-2222-4222-8222-222222222222"},
 ])
 def test_source_malformed_v2_restores_none_of_candidate_state(source):
@@ -751,12 +748,10 @@ def test_codex_restore_inactive_atomic_cursor_history_and_backlog_activation(tmp
 
 
 @pytest.mark.parametrize('legacy', [False, True])
-@pytest.mark.parametrize('outside_window', [False, True])
-def test_native_voice_inactive_restore_recovers_current_context_without_replay(tmp_path, monkeypatch, legacy, outside_window):
+def test_native_voice_inactive_restore_keeps_persisted_voice_flag_and_never_recovers_legacy_flags(tmp_path, monkeypatch, legacy):
     from tests.daemon_helpers import make_daemon
     from test_codex_coordinator import KEY, TURN2, hook, native_response, voice_context, texts
     from test_codex_reader import rollout, append, line
-    from sonari.daemon.codex_reader import METADATA_CAP
     src, *_ = make_daemon(foreground=None)
     dst, *_ = make_daemon(foreground=None)
     monkeypatch.setattr(src.codex, '_poll_one', lambda: None)
@@ -766,8 +761,6 @@ def test_native_voice_inactive_restore_recovers_current_context_without_replay(t
         src._handle_message_guarded(hook(p))
         append(p, line(voice_context()) + line(voice_context(False, turn=TURN2)) +
                line(native_response('Already captured.')))
-        if outside_window:
-            append(p, line({'type': 'unrelated', 'payload': {'padding': 'x' * METADATA_CAP}}))
         src._handle_message_guarded(hook(p))
         src.codex.stop(); src.codex.join()
         state = src._snapshot_state()
@@ -793,20 +786,17 @@ def test_native_voice_inactive_restore_recovers_current_context_without_replay(t
         dst._handle_message_guarded(hook(p, 'Stop', last_assistant_message='Voice fallback.'))
         assert texts(dst) == ['Already captured.', 'While offline.', 'After activation.', 'Voice fallback.']
         automatic = [i.text for i in dst._stream(KEY).queue._items if i.text in texts(dst)]
-        # red-probe: characterization for legacy + outside_window. Bounded
-        # recovery cannot invent missing metadata; unknown keeps normal speech.
-        # New snapshots retain the flag independently of transcript distance.
-        assert automatic == (['After activation.', 'Voice fallback.']
-                             if legacy and outside_window else [])
+        # A legacy snapshot's flags stay unknown (no recovery since trim wave 2),
+        # so normal speech applies; new snapshots retain the flag.
+        assert automatic == (['After activation.', 'Voice fallback.'] if legacy else [])
         assert dst.history.current_turn(KEY) == 1
     finally:
         src.codex.stop(); src.codex.join()
         dst.codex.stop(); dst.codex.join()
 
 
-@pytest.mark.parametrize('legacy', [False, True])
 @pytest.mark.parametrize('old_flag,new_flag', [(True, False), (False, True)])
-def test_native_voice_restore_does_not_regress_to_delayed_hook_watermark(tmp_path, monkeypatch, old_flag, new_flag, legacy):
+def test_native_voice_restore_does_not_regress_to_delayed_hook_watermark(tmp_path, monkeypatch, old_flag, new_flag):
     from tests.daemon_helpers import make_daemon
     from test_codex_coordinator import KEY, TURN, hook, native_response, voice_context
     from test_codex_reader import rollout, append, line
@@ -827,17 +817,9 @@ def test_native_voice_restore_does_not_regress_to_delayed_hook_watermark(tmp_pat
         attachment = state['codex_attachments'][KEY]
         saved_cursor = attachment['reader']['cursor']
         assert saved_cursor > old_hook['attachment']['size']
-        if legacy:
-            for turn in attachment['mapper']['turns'].values():
-                turn.pop('realtime_active', None)
-            for record in attachment['reader']['metadata']:
-                record['payload'].pop('realtime_active', None)
-            assert all('realtime_active' not in turn for turn in attachment['mapper']['turns'].values())
-            assert all('realtime_active' not in record['payload'] for record in attachment['reader']['metadata'])
         src._store.save(state)
         dst._restore_state()
-        assert dst.codex.snapshot()[KEY]['mapper']['turns'][TURN]['realtime_active'] is (
-            None if legacy else new_flag)
+        assert dst.codex.snapshot()[KEY]['mapper']['turns'][TURN]['realtime_active'] is new_flag
         assert dst._handle_message_guarded(old_hook) == {'ok': True}
         activated = dst.codex.snapshot()[KEY]
         assert activated['reader']['cursor'] == saved_cursor
@@ -910,8 +892,7 @@ def test_store_supported_versions_require_exact_integers(tmp_path, version, acce
     assert path.read_bytes() == before
 
 
-@pytest.mark.parametrize('legacy', [False, True])
-def test_native_reviewer_inactive_restore_recovers_consumed_policy(tmp_path, monkeypatch, legacy):
+def test_native_reviewer_inactive_restore_keeps_persisted_reviewer_policy(tmp_path, monkeypatch):
     from tests.daemon_helpers import make_daemon
     from test_codex_coordinator import KEY, hook, reviewer_context, texts
     from test_codex_reader import rollout, append, line
@@ -926,11 +907,6 @@ def test_native_reviewer_inactive_restore_recovers_consumed_policy(tmp_path, mon
         src.codex.submit_hook(hook(p))
         src.codex.stop(); src.codex.join()
         state = src._snapshot_state()
-        if legacy:
-            for turn in state['codex_attachments'][KEY]['mapper']['turns'].values():
-                turn.pop('approvals_reviewer', None)
-            for record in state['codex_attachments'][KEY]['reader']['metadata']:
-                record['payload'].pop('approvals_reviewer', None)
         src._store.save(state); dst._restore_state()
         assert not dst.codex._attachments[KEY].active
         reply = dst.codex.submit_hook(hook(p, 'PermissionRequest', tool_name='exec_command', tool_input={}))
@@ -942,9 +918,8 @@ def test_native_reviewer_inactive_restore_recovers_consumed_policy(tmp_path, mon
         dst.codex.stop(); dst.codex.join()
 
 
-@pytest.mark.parametrize('legacy', [False, True])
 @pytest.mark.parametrize('old_reviewer,new_reviewer', [('auto_review', 'user'), ('user', 'auto_review')])
-def test_native_reviewer_restore_uses_saved_scan_and_preserves_known_voice(tmp_path, monkeypatch, old_reviewer, new_reviewer, legacy):
+def test_native_reviewer_restore_uses_saved_scan_and_preserves_known_voice(tmp_path, monkeypatch, old_reviewer, new_reviewer):
     from tests.daemon_helpers import make_daemon
     from test_codex_coordinator import KEY, TURN, hook, reviewer_context, voice_context
     from test_codex_reader import rollout, append, line
@@ -962,9 +937,6 @@ def test_native_reviewer_restore_uses_saved_scan_and_preserves_known_voice(tmp_p
         state = src._snapshot_state()
         attachment = state['codex_attachments'][KEY]
         saved_cursor = attachment['reader']['cursor']
-        if legacy:
-            for turn in attachment['mapper']['turns'].values(): turn.pop('approvals_reviewer', None)
-            for record in attachment['reader']['metadata']: record['payload'].pop('approvals_reviewer', None)
         src._store.save(state); dst._restore_state()
         assert dst.codex.submit_hook(old_hook) == {'ok': True}
         restored = dst.codex.snapshot()[KEY]
@@ -979,12 +951,9 @@ def test_native_reviewer_restore_uses_saved_scan_and_preserves_known_voice(tmp_p
         dst.codex.stop(); dst.codex.join()
 
 
-@pytest.mark.parametrize('known_key,known_value', [
-    ('realtime_active', True), ('realtime_active', False),
-    ('approvals_reviewer', 'auto_review'), ('approvals_reviewer', 'user'),
-])
-def test_native_restore_recovers_one_unknown_field_without_overwriting_other_known_policy(tmp_path, monkeypatch, known_key, known_value):
+def test_legacy_snapshot_flags_stay_unknown_after_activation(tmp_path, monkeypatch):
     from tests.daemon_helpers import make_daemon
+    from sonari.daemon.codex import CodexCoordinator
     from test_codex_coordinator import KEY, TURN, hook, reviewer_context, voice_context, native_response
     from test_codex_reader import rollout, append, line
     src, *_ = make_daemon(foreground=None)
@@ -993,27 +962,26 @@ def test_native_restore_recovers_one_unknown_field_without_overwriting_other_kno
     monkeypatch.setattr(dst.codex, '_poll_one', lambda: None)
     try:
         p = rollout(tmp_path); src.codex.submit_hook(hook(p))
-        file_voice = not known_value if known_key == 'realtime_active' else False
-        file_reviewer = ('user' if known_value == 'auto_review' else 'auto_review') if known_key == 'approvals_reviewer' else 'auto_review'
-        append(p, line(voice_context(file_voice)) + line(reviewer_context(file_reviewer)))
+        append(p, line(voice_context(True)) + line(reviewer_context('auto_review')))
         src.codex.submit_hook(hook(p)); src.codex.stop(); src.codex.join()
         state = src._snapshot_state()
-        turn = state['codex_attachments'][KEY]['mapper']['turns'][TURN]
-        # The known persisted policy is authoritative. Only the other field was
-        # absent in an old snapshot and is eligible for bounded file recovery.
-        unknown_key = 'approvals_reviewer' if known_key == 'realtime_active' else 'realtime_active'
-        turn[known_key] = known_value; turn.pop(unknown_key, None)
+        attachment = state['codex_attachments'][KEY]
+        # A 0.13.0/0.13.1-shaped snapshot: both flags absent although the file has them.
+        for turn in attachment['mapper']['turns'].values():
+            turn.pop('realtime_active', None); turn.pop('approvals_reviewer', None)
+        for record in attachment['reader']['metadata']:
+            record['payload'].pop('realtime_active', None)
+            record['payload'].pop('approvals_reviewer', None)
         src._store.save(state); dst._restore_state()
         dst.codex.submit_hook(hook(p))
-        append(p, line(native_response('After independent metadata recovery.')))
-        dst.codex.submit_hook(hook(p, 'SessionStart'))
-        queue = dst._stream(KEY).queue._items
-        expected_voice = known_value if known_key == 'realtime_active' else file_voice
-        assert any(i.text == 'After independent metadata recovery.' for i in queue) is (not expected_voice)
-        expected_reviewer = known_value if known_key == 'approvals_reviewer' else file_reviewer
-        reply = dst.codex.submit_hook(hook(p, 'PermissionRequest', tool_name='exec_command', tool_input={}))
-        assert (reply == {'decision': None}) is (expected_reviewer == 'auto_review')
-        assert (KEY in dst._pending_decisions) is (expected_reviewer != 'auto_review')
+        turn = dst.codex.snapshot()[KEY]['mapper']['turns'][TURN]
+        assert turn['realtime_active'] is None
+        assert turn['approvals_reviewer'] is None
+        append(p, line(native_response('Fresh.')))
+        CodexCoordinator._poll_one(dst.codex)
+        assert 'Fresh.' in [i.text for i in dst._stream(KEY).queue._items]
+        dst.codex.submit_hook(hook(p, 'PermissionRequest', tool_name='exec_command', tool_input={}))
+        assert KEY in dst._pending_decisions
     finally:
         src.codex.stop(); src.codex.join()
         dst.codex.stop(); dst.codex.join()
