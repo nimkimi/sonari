@@ -121,7 +121,11 @@ def test_native_voice_replacement_uses_matching_turn_context(daemon, tmp_path, f
     replacement.write_bytes(line(dict(type='session_meta', payload=dict(id=SID))) +
         line(started()) + line(voice_context(flag)))
     replacement.replace(p)
+    queued = list(daemon._stream(KEY).queue._items)
     daemon._handle_message_guarded(hook(p))
+    # red-probe: characterization — a same-turn replacement does not repeat the Submit.
+    assert list(daemon._stream(KEY).queue._items) == queued
+    assert daemon.history.current_turn(KEY) == 1
     append(p, line(native_response('Replacement output.')))
     daemon._handle_message_guarded(hook(p, 'Stop'))
     assert texts(daemon) == ['Replacement output.']

@@ -1021,11 +1021,12 @@ existing owner; no new test file.
   narrator); staging-failure atomicity in
   `test_history_stage_failure_after_one_record_preserves_preexisting_history`; the
   mapper's retained per-turn `model` key in `test_codex_adapter.py` (untouched).
-  Incidental half lost with the model pins (no exact survivor): a same-turn file
-  replacement leaves the queue and `current_turn` unchanged
-  (`test_native_voice_replacement_uses_matching_turn_context` still pins that it adds
-  no duplicate history). The other half — a timed-out SessionStart publishes no
-  attachment — is owned again by the 1g review pins below.
+  Both incidental halves lost with the model pins are owned again after review: a
+  same-turn file replacement leaves the queue and `current_turn` unchanged
+  (`test_native_voice_replacement_uses_matching_turn_context` now asserts both; a fresh
+  mapper on replacement fails it on `current_turn == 2` — the queue is empty at that point
+  in both rows, so `current_turn` carries the teeth), and a timed-out SessionStart
+  publishes no attachment (the 1g review pins below).
 - **1b — 0.13.0/0.13.1 snapshot recovery and `legacy_history` removed.** Extended:
   `test_persistence.py` (+1: `test_legacy_snapshot_flags_stay_unknown_after_activation`
   — a flag-less snapshot activates with both flags unknown, so fresh prose is queued and
