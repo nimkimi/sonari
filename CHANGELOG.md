@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.15.0 — 2026-10-04
+
+- Codex catch-up always uses the local digest. The summarizer was pinned to
+  Codex 0.153.4 and never ran on 0.154, so it is gone.
+- The Codex helper sleeps while no Codex session is open instead of polling.
+- Claude Code hooks skip the capability check, so a daemon older than the hooks
+  plays its version-drift cue instead of going silent.
+- A malformed saved session is dropped on its own at restore instead of
+  emptying the whole restore; the drop is logged.
+- Codex permission prompts, tool lines and final replies still speak when the
+  transcript can't be read, for any turn Sonari saw start.
+- Holding ⌃⌘Tab keeps the voice where it is; chooser previews say ", decision"
+  for a session waiting on one.
+- Agents can no longer invoke `/sonari:uninstall`.
+- Install names the configured voice (or the system default) instead of
+  guessing a "best" voice.
+
 ## 0.14.0 — 2026-10-03
 
 - Remove the `sonari minqueue` command and `/sonari:minqueue`. `minqueue` stays
