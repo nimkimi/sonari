@@ -46,9 +46,35 @@ public enum Install {
 
     /// The inverse. Config and token stay: the user's settings, and the file their
     /// shell profile's export line reads.
+    /// The token leaves the login session after the app that sets it is gone.
     public static func uninstallPlan(paths p: Paths, realHome: Bool, uid: Int) -> [InstallAction] {
-        (realHome ? [.launchctl(["bootout", service(uid)])] : [])
+        (realHome ? [.launchctl(["bootout", service(uid)]), .launchctl(["unsetenv", tokenVar])] : [])
             + [.removeLink(p.cliLink, to: p.binary), .remove(p.plist), .remove(p.binary), .rmdir(p.binDir)]
+    }
+
+    static let tokenVar = "SONARI_TOKEN"
+
+    /// What a starting app runs: a real one hands its token to the login session,
+    /// so apps opened later (the Claude app, which reads no shell profile) send it.
+    public static func startPlan(token: String, shadow: Bool) -> [[String]] {
+        shadow ? [] : [["setenv", tokenVar, token]]
+    }
+
+    /// The `launchctl` door's allow-list: `enable`, `bootout` and `bootstrap` of
+    /// exactly this build's own label, as a service (`gui/501/com.sonari`) or its
+    /// plist (`/x/com.sonari.plist`), and `setenv`/`unsetenv` of the token variable
+    /// alone. The label is a prefix of Sonari 0.x's agents' (`com.sonari.speechd`),
+    /// so it is matched whole.
+    public static func doorAllows(_ args: [String]) -> Bool {
+        if args.count == 3 && args[0] == "setenv" && args[1] == tokenVar { return !args[2].isEmpty }
+        if args == ["unsetenv", tokenVar] { return true }
+        guard let verb = args.first, ["enable", "bootout", "bootstrap"].contains(verb) else { return false }
+        let rest = args.dropFirst()
+        func own(_ a: String) -> Bool {
+            a.hasSuffix("/" + Identity.launchAgentLabel) || a.hasSuffix("/" + Identity.launchAgentLabel + ".plist")
+        }
+        func domain(_ a: String) -> Bool { a.hasPrefix("gui/") && !a.dropFirst(4).isEmpty && a.dropFirst(4).allSatisfy(\.isNumber) }
+        return rest.contains(where: own) && rest.allSatisfy { own($0) || domain($0) }
     }
 
     static func service(_ uid: Int) -> String { "gui/\(uid)/\(Identity.launchAgentLabel)" }

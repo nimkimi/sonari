@@ -139,6 +139,10 @@ PY
   done
   HOME="$H" "$BIN" status > "$H/status.txt" || fail "$label: status failed"
   kill $PID; wait $PID 2>/dev/null || true
+  # A shadow run never hands its token to the login session: the app logs every launchctl call it makes.
+  grep -q 'listening' "$H/Library/Logs/sonari.log" || fail "$label: no app log to check for setenv"
+  grep -q 'launchctl setenv' "$H/Library/Logs/sonari.log" && fail "$label: a shadow run called launchctl setenv"
+  echo "[$label] no launchctl setenv in the shadow run's log"
 
   python3 - "$OUT" "$H/lat" "$label" "$t0" "$t1" "$H/status.txt" "$H/clat" "$H/cbig" "$H/tlat" <<'PY' || FAIL=1
 import json, sys

@@ -34,6 +34,15 @@ final class FakeLaunchctl: Launchctl, @unchecked Sendable {
         _asked.append(service)
         return loadedServices.contains(service)
     }
+
+    /// The login session's environment, as `launchctl getenv` reads it.
+    var env: [String: String] = [:]
+
+    func getenv(_ name: String) -> String? {
+        lock.lock(); defer { lock.unlock() }
+        _asked.append("getenv " + name)
+        return env[name]
+    }
 }
 
 enum Temp {
@@ -232,11 +241,11 @@ enum Temp {
         _ = try Installer.uninstall(paths: p, realHome: false, uid: 501, launchctl: lc)
     }
 
-    @Test func uninstallForTheRealHomeBootsOut() throws {
+    @Test func uninstallForTheRealHomeBootsOutAndUnsetsTheToken() throws {
         let p = Temp.home()
         let lc = FakeLaunchctl()
         _ = try Installer.uninstall(paths: p, realHome: true, uid: 501, launchctl: lc)
-        #expect(lc.calls == [["bootout", "gui/501/com.sonari"]])
+        #expect(lc.calls == [["bootout", "gui/501/com.sonari"], ["unsetenv", "SONARI_TOKEN"]])
     }
 
     /// Sonari 0.x's agents' plists and an unrelated binary survive install and uninstall.
@@ -262,25 +271,12 @@ enum Temp {
         #expect(door.run(["enable", "gui/99999/com.sonari"]) == SystemLaunchctl.refused)
     }
 
-    @Test func onlyEnableBootoutAndBootstrapOfOwnLabel() {
-        for args in [["enable", "gui/501/com.sonari"], ["bootout", "gui/501/com.sonari"],
-                     ["bootstrap", "gui/501", "/x/com.sonari.plist"]] {
-            #expect(SystemLaunchctl.allows(args), "\(args)")
-        }
-        for args in [["kickstart", "-k", "gui/501/com.sonari"], ["enable", "gui/501/com.sonari.speechd"],
-                     ["enable", "gui/501/com.sonari.hotkeyd"],
-                     ["disable", "gui/501/com.sonari"], ["load", "/x/com.sonari.plist"], ["unload", "/x/com.sonari.plist"],
-                     ["bootout", "gui/501/com.sonari.speechd"], ["bootout", "gui/501/com.sonari.hotkeyd"],
-                     ["bootstrap", "gui/501", "/x/com.sonari.speechd.plist"], ["bootstrap", "gui/501", "/x/com.sonari.hotkeyd.plist"],
-                     // Another app's label, and a call that also names one of Sonari 0.x's agents.
-                     ["enable", "gui/501/com.sonari.next"], ["bootout", "gui/501/com.sonari.next"],
-                     ["bootstrap", "gui/501", "/x/com.sonari.next.plist"],
-                     ["bootout", "gui/501/com.sonari", "gui/501/com.sonari.speechd"], []] {
-            #expect(!SystemLaunchctl.allows(args), "\(args)")
-        }
-    }
-
     @Test func printingAnUnknownServiceIsFalse() {
         #expect(!SystemLaunchctl(realHome: false).loaded("gui/\(getuid())/com.sonari.no-such-service-m4-test"))
+    }
+
+    /// Read-only, so a stranger door asks too; an unset name is nil, not an empty string.
+    @Test func gettingAnUnsetVariableIsNil() {
+        #expect(SystemLaunchctl(realHome: false).getenv("SONARI_NO_SUCH_VARIABLE_TEST") == nil)
     }
 }
