@@ -372,6 +372,8 @@ PY
   grep -q '^ok    App: version' "$H/doctor.txt" || fail "trust: complete settings: app row not ok"
   grep -q '^ok    Last utterance' "$H/doctor.txt" || fail "trust: complete settings: last utterance row not ok"
   grep -q '^ok    Chords' "$H/doctor.txt" || fail "trust: complete settings: chords row not ok"
+  # A sacrificial HOME's token is not the session's: never asked, never a warning.
+  grep -q '^?     App token: not checked' "$H/doctor.txt" || fail "trust: app token row not unknown under a sacrificial HOME"
   # Sonari 0.x's agents are loaded on a machine that still has it, and not on a clean one: either is right.
   if grep -q '^warn  Sonari 0.x: Sonari 0.x still loaded' "$H/doctor.txt"; then
     tail -1 "$H/doctor.txt" | grep -qx 'Sonari needs attention: Sonari 0.x still loaded.' || fail "trust: verdict with Sonari 0.x loaded: $(tail -1 "$H/doctor.txt")"

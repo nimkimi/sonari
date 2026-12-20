@@ -12,15 +12,16 @@ import Testing
     }
 
     func facts(_ settings: String? = "complete", status: StatusReport?? = nil, old: Bool = false,
-               sandboxed: Bool = false) -> DoctorFacts {
-        DoctorFacts(status: status ?? report(), settings: settings.map(settingsFixture), oldSonariLoaded: old, sandboxed: sandboxed)
+               sandboxed: Bool = false, appToken: (launchd: String?, file: String?)? = ("t", "t")) -> DoctorFacts {
+        DoctorFacts(status: status ?? report(), settings: settings.map(settingsFixture), oldSonariLoaded: old, sandboxed: sandboxed,
+                    appToken: appToken)
     }
 
     func statuses(_ f: DoctorFacts) -> [Doctor.Status] { Doctor.rows(f).map(\.status) }
 
     @Test func healthy() {
         let rows = Doctor.rows(facts())
-        #expect(rows.map(\.name) == ["App", "Hooks", "Last hooks", "Last utterance", "Chords", "Sonari 0.x"])
+        #expect(rows.map(\.name) == ["App", "Hooks", "Last hooks", "Last utterance", "Chords", "Sonari 0.x", "App token"])
         #expect(rows.allSatisfy { $0.status == .ok })
         #expect(Doctor.verdict(facts()) == "Sonari is healthy.")
     }
@@ -35,13 +36,13 @@ import Testing
     /// The milestone's done-when: Sonari 0.x still loaded is the one expected warning.
     @Test func oldSonariLoadedWarns() {
         let f = facts(old: true)
-        #expect(statuses(f) == [.ok, .ok, .ok, .ok, .ok, .warn])
+        #expect(statuses(f) == [.ok, .ok, .ok, .ok, .ok, .warn, .ok])
         #expect(Doctor.verdict(f) == "Sonari needs attention: Sonari 0.x still loaded.")
     }
 
     @Test func missingEvents() {
         let f = facts("missing-events")
-        #expect(statuses(f) == [.ok, .fail, .ok, .ok, .ok, .ok])
+        #expect(statuses(f) == [.ok, .fail, .ok, .ok, .ok, .ok, .ok])
         #expect(Doctor.verdict(f) == "Sonari needs attention: hooks missing for Stop and SessionEnd.")
     }
 
@@ -80,7 +81,7 @@ import Testing
     /// The app down: the rows it reports are unknown, not failures of their own.
     @Test func appDown() {
         let f = facts(status: .some(nil))
-        #expect(statuses(f) == [.fail, .ok, .unknown, .unknown, .unknown, .ok])
+        #expect(statuses(f) == [.fail, .ok, .unknown, .unknown, .unknown, .ok, .ok])
         #expect(Doctor.verdict(f) == "Sonari needs attention: app not reachable.")
     }
 
@@ -156,7 +157,7 @@ import Testing
         h.claude(Hook.event("UserPromptSubmit", "A"))
         h.claude(Hook.event("Stop", "A"))
         let f = facts(status: StatusReport(state: h.state, version: Identity.version, now: h.at, unregistered: ["hush", "stop"]))
-        #expect(statuses(f) == [.ok, .ok, .ok, .fail, .warn, .ok])
+        #expect(statuses(f) == [.ok, .ok, .ok, .fail, .warn, .ok, .ok])
         #expect(Doctor.verdict(f) == "Sonari needs attention: last utterance failed; chords not registered: hush and stop.")
         // Nothing spoken yet is fine.
         let fresh = StatusReport(state: State(), version: Identity.version)
@@ -170,10 +171,28 @@ import Testing
         #expect(Doctor.verdict(f) == "Sonari doctor ran in the sandbox and can't see everything; rerun it outside.")
     }
 
+    /// Apps opened from the Dock get the token only from the login session
+    /// (`launchctl getenv`); a shell's export line does not reach them.
+    @Test func appTokenRow() {
+        let ok = Doctor.Row(name: "App token", status: .ok, detail: "apps get the token")
+        #expect(Doctor.rows(facts(appToken: ("abc", "abc")))[6] == ok)
+        let lacks = Doctor.Row(name: "App token", status: .warn, detail: "apps lack the token, restart Sonari, then the Claude app")
+        for t: (String?, String?) in [("old", "abc"), (nil, "abc"), (nil, nil), ("abc", nil)] {
+            let f = facts(appToken: t)
+            #expect(Doctor.rows(f)[6] == lacks, "\(t)")
+            #expect(Doctor.verdict(f) == "Sonari needs attention: apps lack the token, restart Sonari, then the Claude app.")
+            #expect(!(Doctor.text(f) + Doctor.verdict(f)).contains("abc"))
+        }
+        // Not asked (the sandbox, or a HOME not the account's): unknown, never a warning.
+        let none = facts(appToken: nil)
+        #expect(Doctor.rows(none)[6] == Doctor.Row(name: "App token", status: .unknown, detail: "not checked"))
+        #expect(Doctor.verdict(none) == "Sonari is healthy.")
+    }
+
     @Test func printedRows() {
         let text = Doctor.text(facts(old: true))
         let lines = text.split(separator: "\n")
-        #expect(lines.count == 6)
+        #expect(lines.count == 7)
         #expect(lines[0] == "ok    App: version \(Identity.version)")
         #expect(lines[5] == "warn  Sonari 0.x: Sonari 0.x still loaded")
         #expect(Doctor.text(facts(status: .some(nil))).contains("?     Last hooks: app not reachable"))
