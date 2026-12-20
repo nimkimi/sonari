@@ -1,0 +1,339 @@
+{
+  "model": "opus",
+  "permissions": {
+    "allow": [
+      "Bash(ls *)"
+    ]
+  },
+  "sandbox": {
+    "enabled": true,
+    "network": {
+      "allowedDomains": [
+        "github.com",
+        "127.0.0.1:47780"
+      ]
+    }
+  },
+  "hooks": {
+    "MessageDisplay": [
+      {
+        "hooks": [
+          {
+            "type": "http",
+            "url": "http://127.0.0.1:47790/claude",
+            "timeout": 2,
+            "headers": {
+              "X-Sonari-Token": "$SONARI_TOKEN",
+              "X-Sonari-Child": "$CLAUDE_CODE_CHILD_SESSION"
+            },
+            "allowedEnvVars": [
+              "SONARI_TOKEN",
+              "CLAUDE_CODE_CHILD_SESSION"
+            ]
+          }
+        ]
+      }
+    ],
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "http",
+            "url": "http://127.0.0.1:47790/claude",
+            "timeout": 2,
+            "headers": {
+              "X-Sonari-Token": "$SONARI_TOKEN",
+              "X-Sonari-Child": "$CLAUDE_CODE_CHILD_SESSION"
+            },
+            "allowedEnvVars": [
+              "SONARI_TOKEN",
+              "CLAUDE_CODE_CHILD_SESSION"
+            ]
+          }
+        ]
+      }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "~/.claude/hooks/guard.sh",
+            "timeout": 5
+          }
+        ]
+      },
+      {
+        "matcher": "AskUserQuestion|ExitPlanMode",
+        "hooks": [
+          {
+            "type": "http",
+            "url": "http://127.0.0.1:47790/claude",
+            "timeout": 2,
+            "headers": {
+              "X-Sonari-Token": "$SONARI_TOKEN",
+              "X-Sonari-Child": "$CLAUDE_CODE_CHILD_SESSION"
+            },
+            "allowedEnvVars": [
+              "SONARI_TOKEN",
+              "CLAUDE_CODE_CHILD_SESSION"
+            ]
+          }
+        ]
+      }
+    ],
+    "PermissionRequest": [
+      {
+        "hooks": [
+          {
+            "type": "http",
+            "url": "http://127.0.0.1:47790/claude",
+            "timeout": 2,
+            "headers": {
+              "X-Sonari-Token": "$SONARI_TOKEN",
+              "X-Sonari-Child": "$CLAUDE_CODE_CHILD_SESSION"
+            },
+            "allowedEnvVars": [
+              "SONARI_TOKEN",
+              "CLAUDE_CODE_CHILD_SESSION"
+            ]
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "hooks": [
+          {
+            "type": "http",
+            "url": "http://localhost:9999/log",
+            "timeout": 5
+          },
+          {
+            "type": "http",
+            "url": "http://127.0.0.1:47790/claude",
+            "timeout": 2,
+            "headers": {
+              "X-Sonari-Token": "$SONARI_TOKEN",
+              "X-Sonari-Child": "$CLAUDE_CODE_CHILD_SESSION"
+            },
+            "allowedEnvVars": [
+              "SONARI_TOKEN",
+              "CLAUDE_CODE_CHILD_SESSION"
+            ]
+          }
+        ]
+      }
+    ],
+    "PostToolUseFailure": [
+      {
+        "hooks": [
+          {
+            "type": "http",
+            "url": "http://127.0.0.1:47790/claude",
+            "timeout": 2,
+            "headers": {
+              "X-Sonari-Token": "$SONARI_TOKEN",
+              "X-Sonari-Child": "$CLAUDE_CODE_CHILD_SESSION"
+            },
+            "allowedEnvVars": [
+              "SONARI_TOKEN",
+              "CLAUDE_CODE_CHILD_SESSION"
+            ]
+          }
+        ]
+      }
+    ],
+    "PermissionDenied": [
+      {
+        "hooks": [
+          {
+            "type": "http",
+            "url": "http://127.0.0.1:47790/claude",
+            "timeout": 2,
+            "headers": {
+              "X-Sonari-Token": "$SONARI_TOKEN",
+              "X-Sonari-Child": "$CLAUDE_CODE_CHILD_SESSION"
+            },
+            "allowedEnvVars": [
+              "SONARI_TOKEN",
+              "CLAUDE_CODE_CHILD_SESSION"
+            ]
+          }
+        ]
+      }
+    ],
+    "Elicitation": [
+      {
+        "hooks": [
+          {
+            "type": "http",
+            "url": "http://127.0.0.1:47790/claude",
+            "timeout": 2,
+            "headers": {
+              "X-Sonari-Token": "$SONARI_TOKEN",
+              "X-Sonari-Child": "$CLAUDE_CODE_CHILD_SESSION"
+            },
+            "allowedEnvVars": [
+              "SONARI_TOKEN",
+              "CLAUDE_CODE_CHILD_SESSION"
+            ]
+          }
+        ]
+      }
+    ],
+    "ElicitationResult": [
+      {
+        "hooks": [
+          {
+            "type": "http",
+            "url": "http://127.0.0.1:47790/claude",
+            "timeout": 2,
+            "headers": {
+              "X-Sonari-Token": "$SONARI_TOKEN",
+              "X-Sonari-Child": "$CLAUDE_CODE_CHILD_SESSION"
+            },
+            "allowedEnvVars": [
+              "SONARI_TOKEN",
+              "CLAUDE_CODE_CHILD_SESSION"
+            ]
+          }
+        ]
+      }
+    ],
+    "Notification": [
+      {
+        "matcher": "permission_prompt|elicitation_dialog|elicitation_url_dialog|quota_auto_resume_stale",
+        "hooks": [
+          {
+            "type": "http",
+            "url": "http://127.0.0.1:47790/claude",
+            "timeout": 2,
+            "headers": {
+              "X-Sonari-Token": "$SONARI_TOKEN",
+              "X-Sonari-Child": "$CLAUDE_CODE_CHILD_SESSION"
+            },
+            "allowedEnvVars": [
+              "SONARI_TOKEN",
+              "CLAUDE_CODE_CHILD_SESSION"
+            ]
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "~/.claude/hooks/stop.sh"
+          }
+        ]
+      },
+      {
+        "hooks": [
+          {
+            "type": "http",
+            "url": "http://127.0.0.1:47790/claude",
+            "timeout": 2,
+            "headers": {
+              "X-Sonari-Token": "$SONARI_TOKEN",
+              "X-Sonari-Child": "$CLAUDE_CODE_CHILD_SESSION"
+            },
+            "allowedEnvVars": [
+              "SONARI_TOKEN",
+              "CLAUDE_CODE_CHILD_SESSION"
+            ]
+          }
+        ]
+      },
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "$HOME/.sonari/bin/sonari ping",
+            "timeout": 2
+          }
+        ]
+      }
+    ],
+    "StopFailure": [
+      {
+        "hooks": [
+          {
+            "type": "http",
+            "url": "http://127.0.0.1:47790/claude",
+            "timeout": 2,
+            "headers": {
+              "X-Sonari-Token": "$SONARI_TOKEN",
+              "X-Sonari-Child": "$CLAUDE_CODE_CHILD_SESSION"
+            },
+            "allowedEnvVars": [
+              "SONARI_TOKEN",
+              "CLAUDE_CODE_CHILD_SESSION"
+            ]
+          }
+        ]
+      }
+    ],
+    "Interrupt": [
+      {
+        "hooks": [
+          {
+            "type": "http",
+            "url": "http://127.0.0.1:47790/claude",
+            "timeout": 2,
+            "headers": {
+              "X-Sonari-Token": "$SONARI_TOKEN",
+              "X-Sonari-Child": "$CLAUDE_CODE_CHILD_SESSION"
+            },
+            "allowedEnvVars": [
+              "SONARI_TOKEN",
+              "CLAUDE_CODE_CHILD_SESSION"
+            ]
+          }
+        ]
+      }
+    ],
+    "SessionEnd": [
+      {
+        "hooks": [
+          {
+            "type": "http",
+            "url": "http://127.0.0.1:47790/claude",
+            "timeout": 2,
+            "headers": {
+              "X-Sonari-Token": "$SONARI_TOKEN",
+              "X-Sonari-Child": "$CLAUDE_CODE_CHILD_SESSION"
+            },
+            "allowedEnvVars": [
+              "SONARI_TOKEN",
+              "CLAUDE_CODE_CHILD_SESSION"
+            ]
+          }
+        ]
+      }
+    ],
+    "SessionStart": [
+      {
+        "matcher": "startup",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "echo hi"
+          }
+        ]
+      },
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "$HOME/.sonari/bin/sonari ping",
+            "timeout": 2
+          }
+        ]
+      }
+    ]
+  }
+}

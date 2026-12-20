@@ -1,5 +1,4 @@
-.venv/
-.venv39/
-__pycache__/
-*.pyc
-.sonari/
+.build/
+.swiftpm/
+.claude/
+CLAUDE.local.md
