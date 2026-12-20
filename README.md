@@ -26,7 +26,7 @@ scripts/build.sh /tmp/sonari-build/sonari
 
 `install` copies the binary to `~/.sonari/bin/sonari`, creates a config file and a private token, writes a LaunchAgent (`com.sonari`) and links `~/.local/bin/sonari`. Make sure `~/.local/bin` is on your `PATH`. It never edits your Claude Code settings.
 
-Claude Code sends the token with each hook. When Sonari starts, it hands the token to your login session, so apps opened after that, the Claude app included, get it on their own. An app that was already open when Sonari first started needs one restart.
+Claude Code sends the token with each hook. When Sonari starts, it hands the token to your login session, so apps opened after that, the Claude app included, get it on their own. The login session forgets it at logout, so this happens on every login: an app that opens before Sonari has started, such as one macOS reopens at login, misses it until you restart that app. `sonari doctor` checks it, and the dead-man hook says "token missing" when a session lacks it.
 
 Shells that do not inherit it, such as an ssh session, need the token from your shell profile:
 
@@ -105,7 +105,7 @@ A mode change applies from each session's next turn.
 
 ## How it works
 
-Claude Code posts each hook event to `127.0.0.1:47780`. The listener is loopback only. It checks a 32-byte token, the `Host` header and the absence of an `Origin` header before it reads a body, so a web page cannot talk to it. The reply goes back at once and is always empty: Sonari never answers a permission or a question for you.
+Claude Code posts each hook event to `127.0.0.1:47780`. The listener is loopback only. It checks a 32-byte token, the `Host` header and the absence of an `Origin` header before it reads a body, so a web page cannot talk to it. The token is in the environment of every app opened after Sonari starts, so any program you run can send it; the worst such a program can do is make Sonari speak or press its controls. The reply goes back at once and is always empty: Sonari never answers a permission or a question for you.
 
 A pure core turns events into one state machine: `reduce(state, input)` returns a new state and a list of effects. The shell runs the effects: speak, stop, play a sound, set a timer. Because there is one queue and one voice, speech never overlaps, and nothing cuts speech except you or your own Esc in that session.
 
