@@ -75,7 +75,8 @@ enum Installer {
         if !realHome { lines.append("launchctl skipped: HOME is not this account's home, so files only.") }
         lines += ["",
                   "Next:",
-                  "  1. Add this line to your shell profile, then restart Claude Code:",
+                  "  1. Apps opened after Sonari starts get the token on their own; restart the Claude app once if it",
+                  "     is already open. For shells that do not inherit it (ssh), add this line to your shell profile:",
                   "       \(Hooks.exportLine)",
                   "  2. sonari hooks    prints the hook block to paste into ~/.claude/settings.json",
                   "  3. sonari doctor   checks the result"]

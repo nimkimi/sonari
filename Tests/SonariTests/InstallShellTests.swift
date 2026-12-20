@@ -107,7 +107,7 @@ enum Temp {
         let tokenData = try #require(Files.read(p.token))
         let token = String(decoding: tokenData, as: UTF8.self)
         #expect(token.count == 64 && !out.contains(token))
-        #expect(out.contains(Hooks.exportLine) && out.contains("restart Claude Code"))
+        #expect(out.contains(Hooks.exportLine) && out.contains("restart the Claude app once"))
     }
 
     @Test func installForTheRealHomeEnablesBootsOutThenBootstraps() throws {
