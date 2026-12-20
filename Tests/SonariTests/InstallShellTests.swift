@@ -248,6 +248,17 @@ enum Temp {
         #expect(lc.calls == [["bootout", "gui/501/com.sonari"], ["unsetenv", "SONARI_TOKEN"]])
     }
 
+    /// A refused unsetenv must not strand the files: the agent is already booted out.
+    @Test func aFailedUnsetenvStillRemovesTheFiles() throws {
+        let p = Temp.home()
+        _ = try Installer.install(paths: p, binary: Temp.binary(p), realHome: false, uid: 501, launchctl: FakeLaunchctl())
+        let lc = FakeLaunchctl()
+        lc.failing = ["unsetenv"]
+        let out = try Installer.uninstall(paths: p, realHome: true, uid: 501, launchctl: lc)
+        #expect(out.contains("launchctl unsetenv SONARI_TOKEN (failed)"))
+        #expect(!FileManager.default.fileExists(atPath: p.binary) && !FileManager.default.fileExists(atPath: p.plist))
+    }
+
     /// Sonari 0.x's agents' plists and an unrelated binary survive install and uninstall.
     @Test func legacyAgentsAndStrangersAreNeverTouched() throws {
         let p = Temp.home()

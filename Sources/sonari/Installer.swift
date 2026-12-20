@@ -14,7 +14,8 @@ enum Installer {
     static let bootstrapAttempts = 5
 
     /// Runs `plan` in order and returns one line per step. A failing `bootout`
-    /// means the agent was not loaded; a `bootstrap` that still fails after
+    /// means the agent was not loaded, and a failing `unsetenv` does not keep
+    /// uninstall from removing the files; a `bootstrap` that still fails after
     /// `bootstrapAttempts` tries, `retryDelay` seconds apart, is an error.
     static func run(_ plan: [InstallAction], paths: Paths, launchctl: Launchctl, retryDelay: Double = 0.5) throws -> [String] {
         var said: [String] = []
@@ -51,10 +52,11 @@ enum Installer {
                         status = launchctl.run(args)
                     }
                 }
-                if status != 0 && args.first != "bootout" {
+                if status != 0 && args.first != "bootout" && args.first != "unsetenv" {
                     throw Failure(description: "launchctl \(args.joined(separator: " ")) failed (\(status))")
                 }
-                said.append("launchctl \(args.joined(separator: " "))" + (status == 0 ? "" : " (not loaded)"))
+                said.append("launchctl \(args.joined(separator: " "))"
+                            + (status == 0 ? "" : args.first == "bootout" ? " (not loaded)" : " (failed)"))
             case let .remove(path):
                 if unlink(path) == 0 { said.append("removed \(path)") }
             case let .removeLink(path, target):
