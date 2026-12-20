@@ -22,7 +22,7 @@ usage: sonari <command>
   install           copy the binary, make token and config, write the LaunchAgent and the CLI link
   uninstall         remove the link, LaunchAgent and binary; config and token stay
   hooks             print the hook block, the shell export line and the sandbox entry
-  doctor            check the app, hooks, last hooks, last utterance, chords and Sonari 0.x
+  doctor            check the app, hooks, last hooks, last utterance, chords, Sonari 0.x and the app token
   ping              dead-man check for the hooks; always exits 0 and prints nothing to stdout
   version
 """
@@ -131,9 +131,10 @@ func main() {
         case let .success(r): status = try? JSONDecoder().decode(StatusReport.self, from: r.body)
         case let .failure(f): failure = f
         }
+        let door = SystemLaunchctl.forAccount(home: Files.home)
         let facts = DoctorRun.facts(paths: paths, status: status,
                                     sandboxed: DoctorRun.sandboxed(env: ProcessInfo.processInfo.environment, failure: failure),
-                                    launchctl: SystemLaunchctl.forAccount(home: Files.home), uid: Int(getuid()))
+                                    realHome: door.realHome, launchctl: door, uid: Int(getuid()))
         print(DoctorRun.report(facts))
         // One spoken verdict, through the app when it is up.
         if status != nil { _ = Client.call(paths, "POST", "/say", ["text": Doctor.verdict(facts)]) }

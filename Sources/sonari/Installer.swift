@@ -14,7 +14,8 @@ enum Installer {
     static let bootstrapAttempts = 5
 
     /// Runs `plan` in order and returns one line per step. A failing `bootout`
-    /// means the agent was not loaded; a `bootstrap` that still fails after
+    /// means the agent was not loaded, and a failing `unsetenv` does not keep
+    /// uninstall from removing the files; a `bootstrap` that still fails after
     /// `bootstrapAttempts` tries, `retryDelay` seconds apart, is an error.
     static func run(_ plan: [InstallAction], paths: Paths, launchctl: Launchctl, retryDelay: Double = 0.5) throws -> [String] {
         var said: [String] = []
@@ -51,10 +52,11 @@ enum Installer {
                         status = launchctl.run(args)
                     }
                 }
-                if status != 0 && args.first != "bootout" {
+                if status != 0 && args.first != "bootout" && args.first != "unsetenv" {
                     throw Failure(description: "launchctl \(args.joined(separator: " ")) failed (\(status))")
                 }
-                said.append("launchctl \(args.joined(separator: " "))" + (status == 0 ? "" : " (not loaded)"))
+                said.append("launchctl \(args.joined(separator: " "))"
+                            + (status == 0 ? "" : args.first == "bootout" ? " (not loaded)" : " (failed)"))
             case let .remove(path):
                 if unlink(path) == 0 { said.append("removed \(path)") }
             case let .removeLink(path, target):
@@ -75,7 +77,8 @@ enum Installer {
         if !realHome { lines.append("launchctl skipped: HOME is not this account's home, so files only.") }
         lines += ["",
                   "Next:",
-                  "  1. Add this line to your shell profile, then restart Claude Code:",
+                  "  1. Apps opened after Sonari starts get the token on their own; restart the Claude app once if it",
+                  "     is already open. For shells that do not inherit it (ssh), add this line to your shell profile:",
                   "       \(Hooks.exportLine)",
                   "  2. sonari hooks    prints the hook block to paste into ~/.claude/settings.json",
                   "  3. sonari doctor   checks the result"]

@@ -235,7 +235,7 @@ import SonariCore
     @Test func factsReadSettingsUnderThatHomeAndAskLaunchctlReadOnly() throws {
         let p = Temp.home()
         let lc = FakeLaunchctl()
-        let none = DoctorRun.facts(paths: p, status: nil, sandboxed: false, launchctl: lc, uid: 501)
+        let none = DoctorRun.facts(paths: p, status: nil, sandboxed: false, realHome: false, launchctl: lc, uid: 501)
         #expect(none.settings == nil && !none.oldSonariLoaded)
         #expect(lc.asked == ["gui/501/com.sonari.speechd", "gui/501/com.sonari.hotkeyd"] && lc.calls.isEmpty)
 
@@ -243,14 +243,30 @@ import SonariCore
             .deletingLastPathComponent().appendingPathComponent("Fixtures/settings/complete.json"))
         try Files.write(fixture, to: p.home + "/.claude/settings.json")
         lc.loadedServices = ["gui/501/com.sonari.hotkeyd"]
-        let facts = DoctorRun.facts(paths: p, status: nil, sandboxed: false, launchctl: lc, uid: 501)
+        let facts = DoctorRun.facts(paths: p, status: nil, sandboxed: false, realHome: false, launchctl: lc, uid: 501)
         #expect(facts.settings == fixture && facts.oldSonariLoaded && !facts.sandboxed)
+    }
+
+    /// The login session's token is read (never set) only for the account's own HOME.
+    @Test func theAppTokenIsAskedOnlyForTheRealHomeOutsideTheSandbox() throws {
+        let p = Temp.home()
+        try Files.write(Data("file-token".utf8), to: p.token)
+        let lc = FakeLaunchctl()
+        lc.env = ["SONARI_TOKEN": "file-token"]
+        let real = DoctorRun.facts(paths: p, status: nil, sandboxed: false, realHome: true, launchctl: lc, uid: 501)
+        #expect(real.appToken?.launchd == "file-token" && real.appToken?.file == "file-token")
+        #expect(lc.asked.contains("getenv SONARI_TOKEN") && lc.calls.isEmpty)
+        for (sandboxed, realHome) in [(false, false), (true, true)] {
+            let quiet = FakeLaunchctl()
+            let f = DoctorRun.facts(paths: p, status: nil, sandboxed: sandboxed, realHome: realHome, launchctl: quiet, uid: 501)
+            #expect(f.appToken == nil && !quiet.asked.contains("getenv SONARI_TOKEN"))
+        }
     }
 
     @Test func inTheSandboxLaunchctlIsNeverAsked() {
         let lc = FakeLaunchctl()
         lc.loadedServices = ["gui/501/com.sonari.speechd"]
-        let facts = DoctorRun.facts(paths: Temp.home(), status: nil, sandboxed: true, launchctl: lc, uid: 501)
+        let facts = DoctorRun.facts(paths: Temp.home(), status: nil, sandboxed: true, realHome: true, launchctl: lc, uid: 501)
         #expect(lc.asked.isEmpty && !facts.oldSonariLoaded && facts.sandboxed)
     }
 

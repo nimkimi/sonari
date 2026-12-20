@@ -139,6 +139,10 @@ PY
   done
   HOME="$H" "$BIN" status > "$H/status.txt" || fail "$label: status failed"
   kill $PID; wait $PID 2>/dev/null || true
+  # A shadow run never hands its token to the login session: the app logs every launchctl call it makes.
+  grep -q 'listening' "$H/Library/Logs/sonari.log" || fail "$label: no app log to check for setenv"
+  grep -q 'launchctl setenv' "$H/Library/Logs/sonari.log" && fail "$label: a shadow run called launchctl setenv"
+  echo "[$label] no launchctl setenv in the shadow run's log"
 
   python3 - "$OUT" "$H/lat" "$label" "$t0" "$t1" "$H/status.txt" "$H/clat" "$H/cbig" "$H/tlat" <<'PY' || FAIL=1
 import json, sys
@@ -368,6 +372,8 @@ PY
   grep -q '^ok    App: version' "$H/doctor.txt" || fail "trust: complete settings: app row not ok"
   grep -q '^ok    Last utterance' "$H/doctor.txt" || fail "trust: complete settings: last utterance row not ok"
   grep -q '^ok    Chords' "$H/doctor.txt" || fail "trust: complete settings: chords row not ok"
+  # A sacrificial HOME's token is not the session's: never asked, never a warning.
+  grep -q '^?     App token: not checked' "$H/doctor.txt" || fail "trust: app token row not unknown under a sacrificial HOME"
   # Sonari 0.x's agents are loaded on a machine that still has it, and not on a clean one: either is right.
   if grep -q '^warn  Sonari 0.x: Sonari 0.x still loaded' "$H/doctor.txt"; then
     tail -1 "$H/doctor.txt" | grep -qx 'Sonari needs attention: Sonari 0.x still loaded.' || fail "trust: verdict with Sonari 0.x loaded: $(tail -1 "$H/doctor.txt")"

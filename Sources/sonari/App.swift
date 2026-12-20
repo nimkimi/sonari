@@ -77,6 +77,11 @@ final class App {
         handleSignals()
         watchdog.start()
         let token = try Files.ensureToken(paths)
+        // The door is this HOME's, so a run under a sacrificial HOME changes nothing.
+        let door = SystemLaunchctl.forAccount(home: paths.home)
+        for args in Install.startPlan(token: String(decoding: token, as: UTF8.self), shadow: options.shadow) {
+            Log.write("launchctl \(args[0]) \(door.run(args))")
+        }
         voices = VoiceCatalog.all()
         let port = options.port ?? (options.shadow ? 0 : Identity.port)
         let listener = try Listener(port: port, token: token) { [unowned self] head, route, body in

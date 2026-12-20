@@ -34,7 +34,56 @@ import Testing
             .launchctl(["bootstrap", "gui/501", "/tmp/h/Library/LaunchAgents/com.sonari.plist"]),
         ])
         #expect(plan(realHome: true).dropLast(3) == plan(realHome: false)[...])
-        #expect(Install.uninstallPlan(paths: p, realHome: true, uid: 501).first == .launchctl(["bootout", "gui/501/com.sonari"]))
+        // The token leaves the login session after the app that sets it is gone.
+        #expect(Install.uninstallPlan(paths: p, realHome: true, uid: 501).prefix(2) == [
+            .launchctl(["bootout", "gui/501/com.sonari"]),
+            .launchctl(["unsetenv", "SONARI_TOKEN"]),
+        ])
+        #expect(Install.uninstallPlan(paths: p, realHome: true, uid: 501).dropFirst(2)
+            == Install.uninstallPlan(paths: p, realHome: false, uid: 501)[...])
+        // Every call a plan makes is one the door lets through.
+        for case let .launchctl(args) in plan(realHome: true) + Install.uninstallPlan(paths: p, realHome: true, uid: 501) {
+            #expect(Install.doorAllows(args), "\(args)")
+        }
+    }
+
+    /// A real app hands its token to the login session, so apps opened later
+    /// (the Claude app, not a shell) send it; a shadow run never does.
+    @Test func startPlanSetsTheTokenOnlyOutsideShadow() {
+        #expect(Install.startPlan(token: "abc", shadow: false) == [["setenv", "SONARI_TOKEN", "abc"]])
+        #expect(Install.startPlan(token: "abc", shadow: true) == [])
+        for args in Install.startPlan(token: "abc", shadow: false) { #expect(Install.doorAllows(args)) }
+    }
+
+    @Test func doorAllowsOnlyEnableBootoutAndBootstrapOfOwnLabel() {
+        for args in [["enable", "gui/501/com.sonari"], ["bootout", "gui/501/com.sonari"],
+                     ["bootstrap", "gui/501", "/x/com.sonari.plist"]] {
+            #expect(Install.doorAllows(args), "\(args)")
+        }
+        for args in [["kickstart", "-k", "gui/501/com.sonari"], ["enable", "gui/501/com.sonari.speechd"],
+                     ["enable", "gui/501/com.sonari.hotkeyd"],
+                     ["disable", "gui/501/com.sonari"], ["load", "/x/com.sonari.plist"], ["unload", "/x/com.sonari.plist"],
+                     ["bootout", "gui/501/com.sonari.speechd"], ["bootout", "gui/501/com.sonari.hotkeyd"],
+                     ["bootstrap", "gui/501", "/x/com.sonari.speechd.plist"], ["bootstrap", "gui/501", "/x/com.sonari.hotkeyd.plist"],
+                     // Another app's label, and a call that also names one of Sonari 0.x's agents.
+                     ["enable", "gui/501/com.sonari.next"], ["bootout", "gui/501/com.sonari.next"],
+                     ["bootstrap", "gui/501", "/x/com.sonari.next.plist"],
+                     ["bootout", "gui/501/com.sonari", "gui/501/com.sonari.speechd"], []] {
+            #expect(!Install.doorAllows(args), "\(args)")
+        }
+    }
+
+    /// The environment forms: exactly `setenv SONARI_TOKEN <value>` and `unsetenv SONARI_TOKEN`.
+    @Test func doorAllowsOnlyTheTokenVariable() {
+        #expect(Install.doorAllows(["setenv", "SONARI_TOKEN", "abc"]))
+        #expect(Install.doorAllows(["unsetenv", "SONARI_TOKEN"]))
+        for args in [["setenv", "PATH", "/x"], ["setenv", "DYLD_INSERT_LIBRARIES", "/x.dylib"], ["setenv", "sonari_token", "abc"],
+                     ["setenv", "SONARI_TOKEN"], ["setenv", "SONARI_TOKEN", ""], ["setenv", "SONARI_TOKEN", "abc", "PATH", "/x"],
+                     ["setenv", "SONARI_TOKEN", "abc", "extra"], ["setenv", "gui/501/com.sonari", "abc"],
+                     ["unsetenv", "PATH"], ["unsetenv", "SONARI_TOKEN", "PATH"], ["unsetenv"], ["setenv"],
+                     ["getenv", "SONARI_TOKEN"], ["unsetenv", "com.sonari"]] {
+            #expect(!Install.doorAllows(args), "\(args)")
+        }
     }
 
     /// Uninstall removes what install wrote, exactly, and keeps config and token

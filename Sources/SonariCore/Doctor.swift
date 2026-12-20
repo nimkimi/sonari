@@ -9,16 +9,21 @@ public struct DoctorFacts: Sendable {
     /// `launchctl print` found Sonari 0.x's agents (false when sandboxed).
     public var oldSonariLoaded: Bool
     public var sandboxed: Bool
+    /// The login session's token (`launchctl getenv`) and the token file's; nil
+    /// when not asked (the sandbox, or a HOME not the account's).
+    public var appToken: (launchd: String?, file: String?)?
 
-    public init(status: StatusReport?, settings: Data?, oldSonariLoaded: Bool, sandboxed: Bool) {
+    public init(status: StatusReport?, settings: Data?, oldSonariLoaded: Bool, sandboxed: Bool,
+                appToken: (launchd: String?, file: String?)? = nil) {
         self.status = status
         self.settings = settings
         self.oldSonariLoaded = oldSonariLoaded
         self.sandboxed = sandboxed
+        self.appToken = appToken
     }
 }
 
-/// Six rows and one spoken verdict.
+/// Seven rows and one spoken verdict.
 public enum Doctor {
     public enum Status: String, Sendable { case ok, warn, fail, unknown }
 
@@ -71,6 +76,10 @@ public enum Doctor {
             f.sandboxed ? Row(name: "Sonari 0.x", status: .unknown, detail: "not checked in the sandbox")
                 : f.oldSonariLoaded ? Row(name: "Sonari 0.x", status: .warn, detail: "Sonari 0.x still loaded")
                 : Row(name: "Sonari 0.x", status: .ok, detail: "not loaded"),
+            f.appToken.map { t in
+                t.file != nil && t.launchd == t.file ? Row(name: "App token", status: .ok, detail: "apps get the token")
+                    : Row(name: "App token", status: .warn, detail: "apps lack the token, restart Sonari, then the Claude app")
+            } ?? Row(name: "App token", status: .unknown, detail: "not checked"),
         ]
     }
 
