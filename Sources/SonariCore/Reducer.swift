@@ -253,7 +253,7 @@ public struct State: Sendable, Equatable {
     public var rate: Int
     /// back/replay: the reply sentence being read again, then the ones after it.
     var rewind: Rewind?
-    public var plan = VoicePlan(requested: nil, tiers: Tier.allCases, identifiers: [:])
+    public var plan = VoiceResolver.plan(for: nil, voices: [])
     public var tier: Tier = .av
     /// A self-test waits for the voice to be free; it never cuts.
     public var selfTestPending = false

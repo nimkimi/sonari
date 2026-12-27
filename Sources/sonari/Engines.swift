@@ -73,6 +73,60 @@ final class AVEngine: NSObject, Engine, AVSpeechSynthesizerDelegate {
     }
 }
 
+/// Siri voices, which AVSpeech never shows an app Apple did not sign. One
+/// synthesizer per sentence: its callbacks name no utterance, so a late finish
+/// from a stopped sentence would otherwise end the next one.
+@MainActor
+final class NSEngine: NSObject, Engine, NSSpeechSynthesizerDelegate {
+    var onSignal: (Int, SpeechSignal) -> Void = { _, _ in }
+    private var current: (id: Int, synth: NSSpeechSynthesizer, words: Int)?
+    private let volume: Float
+
+    init(volume: Float) { self.volume = volume }
+
+    func speak(id: Int, text: String, voice: String?, wpm: Int) {
+        guard let synth = NSSpeechSynthesizer(voice: voice.map(NSSpeechSynthesizer.VoiceName.init)) else {
+            return onSignal(id, .failed)
+        }
+        synth.delegate = self
+        synth.rate = RateMap.engineRate(wpm: wpm, tier: .ns)
+        synth.volume = volume
+        current = (id, synth, 0)
+        if synth.startSpeaking(text) {
+            onSignal(id, .started)
+        } else {
+            current = nil
+            onSignal(id, .failed)
+        }
+    }
+
+    func stop() {
+        let synth = current?.synth
+        current = nil
+        synth?.stopSpeaking()
+    }
+
+    private nonisolated func ifCurrent(_ s: NSSpeechSynthesizer, _ body: @escaping @MainActor (NSEngine, Int) -> Void) {
+        let ref = ObjectIdentifier(s)
+        onMain {
+            guard let c = self.current, ObjectIdentifier(c.synth) == ref else { return }
+            body(self, c.id)
+        }
+    }
+
+    nonisolated func speechSynthesizer(_ s: NSSpeechSynthesizer, willSpeakWord r: NSRange, of text: String) {
+        ifCurrent(s) { e, _ in e.current?.words += 1 }
+    }
+
+    nonisolated func speechSynthesizer(_ s: NSSpeechSynthesizer, didFinishSpeaking ok: Bool) {
+        ifCurrent(s) { e, id in
+            let words = e.current?.words
+            e.current = nil
+            e.onSignal(id, ok ? .finished(words: words) : .failed)
+        }
+    }
+}
+
 /// `/usr/bin/say`, one process per sentence. Launch is the start signal.
 @MainActor
 final class SayEngine: Engine {
@@ -150,6 +204,14 @@ enum VoiceCatalog {
     static func all() -> [VoiceEntry] {
         let av = AVSpeechSynthesisVoice.speechVoices().map { VoiceEntry(tier: .av, name: $0.name, identifier: $0.identifier) }
         return av + VoiceResolver.parseSayListing(sayListing())
+    }
+
+    /// The system voice, when macOS hides it from this app (the Siri voices).
+    static func hiddenSystemVoice() -> String? {
+        let selections = CFPreferencesCopyAppValue("SpokenContentDefaultVoiceSelectionsByLanguage" as CFString,
+                                                   "com.apple.Accessibility" as CFString) as? [Any]
+        let id = VoiceResolver.systemVoice(selections: selections ?? [], language: AVSpeechSynthesisVoice.currentLanguageCode())
+        return id.flatMap { AVSpeechSynthesisVoice(identifier: $0) == nil ? $0 : nil }
     }
 
     static func sayListing() -> String {

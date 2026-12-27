@@ -2,6 +2,8 @@ import Foundation
 
 /// Speech engines, best first.
 public enum Tier: String, Codable, Sendable, CaseIterable, Comparable {
+    /// NSSpeechSynthesizer, only for a Siri system voice: macOS hides those from AVSpeech.
+    case ns
     case av, say
 
     public static func < (a: Tier, b: Tier) -> Bool {
@@ -11,6 +13,7 @@ public enum Tier: String, Codable, Sendable, CaseIterable, Comparable {
     /// Spoken in the startup line.
     public var spokenName: String {
         switch self {
+        case .ns: "Siri engine"
         case .av: "modern engine"
         case .say: "say engine"
         }
@@ -60,9 +63,23 @@ public enum VoiceResolver {
         return n
     }
 
-    public static func plan(for requested: String?, voices: [VoiceEntry]) -> VoicePlan {
+    /// The tiers that speak the system voice when given no identifier.
+    static let systemTiers: [Tier] = [.av, .say]
+
+    /// The voice picked in System Settings for `language`, from the preference's
+    /// flat list: language, selection, language, selection.
+    public static func systemVoice(selections: [Any], language: String) -> String? {
+        for (key, value) in zip(selections, selections.dropFirst()) {
+            guard let key = key as? String, language == key || language.hasPrefix(key + "-") else { continue }
+            return (value as? [String: Any])?["voiceId"] as? String
+        }
+        return nil
+    }
+
+    public static func plan(for requested: String?, voices: [VoiceEntry], hiddenSystemVoice: String? = nil) -> VoicePlan {
         guard let requested, !requested.isEmpty else {
-            return VoicePlan(requested: nil, tiers: Tier.allCases, identifiers: [:])
+            guard let hidden = hiddenSystemVoice else { return VoicePlan(requested: nil, tiers: systemTiers, identifiers: [:]) }
+            return VoicePlan(requested: nil, tiers: [.ns] + systemTiers, identifiers: [.ns: hidden])
         }
         let want = normalize(requested)
         let exact = requested.trimmingCharacters(in: .whitespaces).lowercased()
@@ -80,7 +97,7 @@ public enum VoiceResolver {
             best[v.tier] = (v.identifier, sc)
         }
         let ids = best.mapValues(\.id)
-        let tiers = ids.isEmpty ? Tier.allCases : Tier.allCases.filter { ids[$0] != nil }
+        let tiers = ids.isEmpty ? systemTiers : Tier.allCases.filter { ids[$0] != nil }
         return VoicePlan(requested: requested, tiers: tiers, identifiers: ids)
     }
 
@@ -113,7 +130,7 @@ public enum RateMap {
     public static func engineRate(wpm: Int, tier: Tier) -> Float {
         let w = Double(Config.clampRate(wpm))
         switch tier {
-        case .say: return Float(w)
+        case .ns, .say: return Float(w)
         case .av:
             // The clamp keeps w inside the measured span (90…785), so a
             // bracketing pair always exists.

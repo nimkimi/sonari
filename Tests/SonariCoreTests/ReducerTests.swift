@@ -93,13 +93,21 @@ import Testing
     }
 
     /// An engine that reports one word callback and finishes early has
-    /// played no audio (NSSpeechSynthesizer did, since dropped). Too few words steps down.
+    /// played no audio (NSSpeechSynthesizer did, so it serves only Siri voices). Too few words steps down.
     @Test func silentEngineWithTooFewWordsStepsDown() {
         var h = Harness()
         h.send(.boot(plan: testVoice, startTier: nil, speak: true))
         h.send(.speech(.started, utterance: 1))
         let fx = h.send(.speech(.finished(words: 1), utterance: 1))
         #expect(fx.contains(.speak(utterance: 2, text: "Sonari ready, Test Voice, say engine.", tier: .say)))
+    }
+
+    @Test func silentSiriEngineStepsDownToAV() {
+        var h = Harness()
+        h.send(.boot(plan: VoiceResolver.plan(for: nil, voices: [], hiddenSystemVoice: "siri"), startTier: nil, speak: true))
+        h.send(.speech(.started, utterance: 1))
+        let fx = h.send(.speech(.finished(words: 0), utterance: 1))
+        #expect(fx.contains(.speak(utterance: 2, text: "Sonari ready, system voice, modern engine.", tier: .av)))
     }
 
     /// A finish faster than any real reading played no audio (NS "finished"
