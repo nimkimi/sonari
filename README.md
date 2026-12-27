@@ -109,7 +109,7 @@ Claude Code posts each hook event to `127.0.0.1:47780`. The listener is loopback
 
 A pure core turns events into one state machine: `reduce(state, input)` returns a new state and a list of effects. The shell runs the effects: speak, stop, play a sound, set a timer. Because there is one queue and one voice, speech never overlaps, and nothing cuts speech except you or your own Esc in that session.
 
-Speech uses two engines, best first: AVSpeech, then `/usr/bin/say`. At start Sonari speaks a self-test line. If an engine does not start, or finishes without audio, Sonari steps down to the next one. A Bluetooth keep-alive plays silence while sessions are live, so a sleeping headset does not swallow the first word.
+Speech uses two engines, best first: AVSpeech, then `/usr/bin/say`. macOS hides Siri voices from AVSpeech, so when your system voice is one, NSSpeechSynthesizer goes first. At start Sonari speaks a self-test line. If an engine does not start, or finishes without audio, Sonari steps down to the next one. A Bluetooth keep-alive plays silence while sessions are live, so a sleeping headset does not swallow the first word.
 
 Two guards cover the cases where hooks would fail silently. `sonari ping` runs from the SessionStart and Stop hooks and sounds an alarm if the app is down. A hang watchdog aborts a stuck app so launchd restarts it. Sonari keeps no conversation text on disk; the only persisted state is `~/.sonari/config.json`.
 

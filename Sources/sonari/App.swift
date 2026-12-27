@@ -43,8 +43,9 @@ final class App {
         watchdog = HangWatchdog(onHang: Self.onHang(shadow: options.shadow, config: config))
         let volume: Float = options.realSpeech ? 0 : 1
         let all: [Tier: Engine] = options.shadow && !options.realSpeech
-            ? [.av: RecorderEngine(), .say: RecorderEngine()]
-            : [.av: AVEngine(volume: volume),
+            ? [.ns: RecorderEngine(), .av: RecorderEngine(), .say: RecorderEngine()]
+            : [.ns: NSEngine(volume: volume),
+               .av: AVEngine(volume: volume),
                .say: SayEngine(silentTo: options.realSpeech ? NSTemporaryDirectory() + "sonari-say-\(getpid()).aiff" : nil)]
         for (tier, engine) in all {
             engine.onSignal = { [unowned self] id, signal in
@@ -144,7 +145,7 @@ final class App {
     /// The startup line is the self-test; in a crash loop it speaks at most
     /// once a minute and the last settled tier is reused.
     func boot() {
-        let plan = VoiceResolver.plan(for: config.voice, voices: voices)
+        let plan = VoiceResolver.plan(for: config.voice, voices: voices, hiddenSystemVoice: VoiceCatalog.hiddenSystemVoice())
         let last = options.shadow ? nil : Files.readStamp(paths.startupStamp)
         let recent = (last?.age ?? .infinity) < 60
         // A note is a clean exit; a marker with no note is a crash. Only after the bind

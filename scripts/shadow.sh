@@ -550,7 +550,7 @@ else
   run_pass recorded '{"voice": "Test Voice"}'
   ask_pass
   run_pass real-speech '{"voice": "Test Voice"}' --real-speech
-  # No voice set: the default config, which starts on the AVSpeech tier.
+  # No voice set: the default config, which starts on the system voice's tier.
   run_pass real-default '{}' --real-speech
   restart_pass
   trust_pass

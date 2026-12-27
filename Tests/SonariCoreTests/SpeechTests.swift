@@ -59,13 +59,31 @@ import Testing
 
     @Test func unknownVoiceFallsBackToAllTiers() {
         let plan = VoiceResolver.plan(for: "Nobody", voices: VoiceResolver.parseSayListing(Self.listing))
-        #expect(plan.fellBack && plan.tiers == Tier.allCases && plan.spokenVoice == "system voice")
+        #expect(plan.fellBack && plan.tiers == [.av, .say] && plan.spokenVoice == "system voice")
     }
 
     @Test func noVoiceUsesSystemVoice() {
         let plan = VoiceResolver.plan(for: nil, voices: [])
-        #expect(!plan.fellBack && plan.tiers == Tier.allCases && plan.spokenVoice == "system voice")
+        #expect(!plan.fellBack && plan.tiers == [.av, .say] && plan.spokenVoice == "system voice")
         #expect(VoiceResolver.plan(for: "", voices: []).requested == nil)
+    }
+
+    @Test func hiddenSystemVoiceLeadsTheLadder() {
+        let siri = "com.apple.siri.natural.Aaron"
+        let plan = VoiceResolver.plan(for: nil, voices: [], hiddenSystemVoice: siri)
+        #expect(plan.tiers == [.ns, .av, .say] && plan.identifiers == [.ns: siri] && !plan.fellBack)
+        // A voice he picked wins over the system voice.
+        let ava = [VoiceEntry(tier: .av, name: "Ava", identifier: "ava")]
+        #expect(VoiceResolver.plan(for: "Ava", voices: ava, hiddenSystemVoice: siri).tiers == [.av])
+    }
+
+    @Test func systemVoiceIsReadForTheCurrentLanguage() {
+        let list: [Any] = ["nb", ["voiceId": "nora"], "en", ["voiceId": "aaron"]]
+        #expect(VoiceResolver.systemVoice(selections: list, language: "en-US") == "aaron")
+        #expect(VoiceResolver.systemVoice(selections: list, language: "nb-NO") == "nora")
+        #expect(VoiceResolver.systemVoice(selections: list, language: "fr-FR") == nil)
+        #expect(VoiceResolver.systemVoice(selections: ["en"], language: "en-US") == nil)
+        #expect(VoiceResolver.systemVoice(selections: [], language: "en-US") == nil)
     }
 
     @Test func firstOfEqualMatchesWins() {
@@ -75,6 +93,7 @@ import Testing
 
     @Test func wpmPassesThroughForSay() {
         #expect(RateMap.engineRate(wpm: 225, tier: .say) == 225)
+        #expect(RateMap.engineRate(wpm: 225, tier: .ns) == 225)
         #expect(RateMap.engineRate(wpm: 50, tier: .say) == 100)
         #expect(RateMap.engineRate(wpm: 900, tier: .say) == 400)
     }
@@ -98,9 +117,8 @@ import Testing
     }
 
     @Test func tierOrder() {
-        // NSSpeechSynthesizer is gone: it faked Test Voice twice and failed live.
-        #expect(Tier.allCases == [.av, .say] && Tier.av < Tier.say)
-        #expect(Tier.allCases.map(\.spokenName) == ["modern engine", "say engine"])
+        #expect(Tier.allCases == [.ns, .av, .say] && Tier.av < Tier.say)
+        #expect(Tier.allCases.map(\.spokenName) == ["Siri engine", "modern engine", "say engine"])
     }
 }
 
